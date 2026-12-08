@@ -1,0 +1,64 @@
+import { ICardData } from '@/app/_components/_sharedcomponents/Cards/CardTypes';
+
+export type IParticipantType = 'player' | 'opponent';
+
+export interface IParticipant {
+    id: string;
+    name: string;
+    type: IParticipantType;
+    initiative: boolean | null;
+    deckSize: number;
+    cards: ICardData[];
+    fullDeck: ICardData[];
+}
+
+/** Who is watching the game, merged into every gamestate by the server's Lobby (absent from older servers). */
+export interface ISpectatorSummary {
+    count: number;
+}
+
+export interface IChatDrawerProps {
+    sidebarOpen: boolean;
+    toggleSidebar: () => void;
+    preferenceToggle: () => void;
+}
+
+export interface IPlayerCardTrayProps {
+    trayPlayer: string;
+}
+
+export interface IOpponentCardTrayProps {
+    trayPlayer: string;
+}
+
+export interface IBoardProps {
+    sidebarOpen: boolean;
+}
+
+export interface IDeckDiscardProps {
+    trayPlayer: string;
+    cardback?: string;
+}
+
+export interface IResourcesProps {
+    trayPlayer: string;
+}
+
+export interface ICreditsProps {
+    trayPlayer: string;
+}
+
+export interface IUnitsBoardProps {
+    sidebarOpen: boolean;
+    arena: string;
+}
+
+export interface IPlayerHandProps {
+    cards: ICardData[];
+    clickDisabled?: boolean;
+    allowHover?: boolean;
+    maxCardOverlapPercent?: number; 
+    scrollbarEnabled?: boolean;
+    cardback?: string;
+    showCardCount?: boolean;
+}

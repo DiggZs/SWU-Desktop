@@ -1,0 +1,2840 @@
+# LKI Redesign — Decisions and Insights
+
+**Status:** living document. Updated as the design progresses. Last reviewed for handoff on
+2026-11-01 against `main` at `445792e61`. Updated on 2026-11-05 by the new feature owner: D-36 decided, and
+D-37 to D-39 decided from the behavior-delta audit (register §G.2). Re-checked on 2026-11-13 after
+merging `main` into the branch (register §I). Step 3.1 built on 2026-11-16, on the same branch.
+
+Companion to [lki-redesign-special-cases.md](./lki-redesign-special-cases.md), which analyses specific
+code sites needing special handling, and [lki-migration-register.md](./lki-migration-register.md), the
+per-site work list. This file tracks **what we have decided** and **what we have learned about how the
+engine actually behaves today**.
+
+---
+
+## Start here
+
+> **Step 3.1 is built; next is the codemod (step 3.2), after one decision.** D-36 to D-39 are built on
+> the branch `ammayberry1/lki-refactor-3`, which is not merged yet. On 2026-11-18 D-37 was revised: a
+> card has two views, and each answers about one moment. The last-known view (`getLastKnownProperties`)
+> holds characteristics only; the current view (`getCurrentProperties`) holds the card as it is now,
+> presence included. Before, one view mixed members that answered about different moments, and nothing
+> at the call site said which. The full suite passes, and the behavior-delta audit (register §G.2)
+> checks the built getter against D-37 to D-39 at every site the suite reaches: none of the 237
+> disagrees. An independent review (2026-11-17) found a bug and gaps in the tests and documents, now
+> fixed on the branch, and three cases where the default reads a card wrongly in the zone it went to
+> (F1 to F3), which are open with pending specs (register §B.3).
+>
+> The decision left is how a selector receives its candidate (D-38). The review proposed a third option,
+> (c), a rule by when a reference was bound, which would also fix F1 to F3. The audit measured it: in the
+> suite it changes 26 answers and improves none. [Step 3.1](#31--widen-the-properties-surface) has the
+> options, the measurement, and a recommendation: (a), with narrower fixes for F1 to F3. A maintainer
+> decides before the codemod is written.
+
+**Reading order.** This section, then §1 and §1.1 (the design), then §7 (the plan and where it stands),
+then the register (the work list). Everything else is reference: §2–§6 hold the reasoning behind each
+decision, and the special-cases document opens with an index of its analyses. Much of that reasoning
+was written before the code existed, so where a decision was later dropped or changed it carries a
+*Status* note. Trust those notes, and [Decided but not built](#decided-but-not-built), over the prose.
+
+### What has merged
+
+| Change | What it delivered |
+|---|---|
+| [#2931](https://github.com/SWU-Karabast/forceteki/pull/2931), commit [`49405da2d`](https://github.com/SWU-Karabast/forceteki/commit/49405da2d2bbcef67a4180e4f8ed081cbd33e4cd), 2026-10-12, "LKI Refactor - Part 1" | Phases 0 and 1: the baselines, the `server/game/core/lki/` module (registry, `CardRef`, live and recorded properties, the getter), the record lifecycle, `Card.identityId`, the third setup parameter, seven migrated cards, and these three documents. |
+| [#3030](https://github.com/SWU-Karabast/forceteki/pull/3030), commit [`19421b9f3`](https://github.com/SWU-Karabast/forceteki/commit/19421b9f3fb6f8dc6250ea814d63fb57c5367b84), 2026-10-26, "LKI refactor pt 2" | Step 3.0, the opt-in flag (`Card.usesLkiRegistry`, `ICardStateInternal.forCard`, `LiveOnlyCardStateGetter`) with its five specs; a Commandeer spec and a pending Maul spec; and a correction pass over all three documents (D-34, D-35, SC-21, register §I). It also reordered the plan to 0 → 1 → 3 → 2 → 4. |
+
+Nothing else for this work has landed. Step 3.1 is built on the branch and not merged yet. Phase 2, phase
+4 and steps 3.2–3.4 are planned, not built.
+
+### Where the plan stands
+
+| Phase | State |
+|---|---|
+| 0 — baselines and gates | ✅ done ([#2931](https://github.com/SWU-Karabast/forceteki/pull/2931)) |
+| 1 — core components, seven migrated cards | ✅ done ([#2931](https://github.com/SWU-Karabast/forceteki/pull/2931)) |
+| 3.0 — the opt-in flag | ✅ done ([#3030](https://github.com/SWU-Karabast/forceteki/pull/3030)) |
+| 3.1 — widen the properties surface, and build D-37 to D-39 | ✅ built on 2026-11-16, on the branch, not merged. The two views cover every member card code reads, apart from engine machinery. Reviewed on 2026-11-17: fixes made, three findings open (register §B.3). D-37 revised and rebuilt on 2026-11-18: two views, one moment each. Reviewed twice more on 2026-11-19, with fixes made (step 3.1) |
+| 3.2–3.4 — the codemod, its verification, authoring guidance | Not started |
+| 2 — event plumbing | Not started; runs after phase 3 |
+| 4 — grow the opted-in set | Not started |
+
+### Open decisions
+
+| Decision | Tracked in | State |
+|---|---|---|
+| How a selector receives its candidate: (a) the engine passes the callback a current view, (b) a `getCurrentProperties` call in card code, or (c) a rule by when a reference was bound | D-38, [step 3.1](#31--widen-the-properties-surface), register §G.2 | **Open.** Recommended: (a). (c) was measured: 26 answers change in the suite, none for the better. A maintainer decides before step 3.2 |
+| Reading a card in the zone it went to, in the action it left play (F1 to F3 from the review) | register §B.3, [step 3.1](#31--widen-the-properties-surface) | **Open.** Each has a pending spec and a proposed fix; F2's belongs in the codemod |
+| Fix for Maul, Master of the Shadow Collective's wrong-copy bug (DJ - Blatant Thief shares the cause and is unverified) | register §B.1 | Deferred by decision on 2026-10-23: "We'll do the fix later." The bug predates the LKI work. A candidate fix is identified and not applied |
+| Real identity counters for event cards, bases and tokens | D-8, phase 4 | Deferred to phase 4 |
+| An event-level identity check | D-34, SC-21 | Not built. Only if wanted, and in shadow mode first |
+| Turning on the departure assertion (`LkiRegistry.hasRecordFor`). Its 27 failures are all test-harness moves, so the harness has to declare them | D-22, register §G.1 | Not scheduled. Independent of the phases |
+
+### Working agreements
+
+These are the conventions the work so far followed. Keep to them so that the evidence stays comparable.
+
+- **Engine changes are behavior-preserving; card changes are where behavior moves** (§7).
+- **Every new test is mutation-verified.** Break the production line the test covers, confirm the test
+  fails for the expected reason, and restore the line. Several phase-1 tests passed under their first
+  mutation, which showed they were not testing what they claimed.
+- **"Verified" means a committed test backs the claim.** Where a spec would assert a bug, write an
+  `xit` that asserts the correct behavior and record the finding. The Maul spec is the model.
+- **No benchmarking or performance measurement anywhere in this project** (project decision,
+  2026-10-23). Design rationale about cost stays qualitative. One exception so far: a rough profiling pass
+  of the LKI changes, approved by a maintainer on 2026-11-19 (register §G.3). The rule still stands, and
+  each further pass needs a maintainer's explicit approval, because passes take a long time to run.
+  Optimizations such as memoizing derived values belong to a separate project, not this one.
+- **`file:line` anchors drift.** They were checked by reading the line each one points at, against
+  `445792e61`. The linked file and the quoted content are the authority, not the number.
+- **Gates for an LKI PR:** `npx eslint --quiet`, `npm run validate-cards`, `npm run validate-specs`,
+  `npm run capture-states -- --check`, and the full suite in normal and undo mode. CI runs
+  `npm run test-parallel` and `npm run test-parallel-undo`. Locally, run `npm test` and `npm run test-undo` serially: parallel mode
+  may name only the failing suite. In undo mode each test runs twice with a rollback between.
+- **Fast loop:** `npm run test-fast build/test/scenarios/lki/LkiOptIn.spec.js`. The path must be the
+  compiled `build/test/...spec.js` file (see `CLAUDE.md`).
+- **Measure any change to what the getter answers.** Run `npm run lki-audit` before and after it, and
+  record the result in register §I. `npm run lki-audit -- --self-check` first shows the audit still works
+  (register §G.2).
+
+### Environment gotchas
+
+- **`build/` is never cleaned.** Compiled specs from another branch linger and fail spuriously. Delete
+  `build/`, or the stale file, when a failing spec has no `.ts` source (register §H).
+- **Card data is generated and gitignored.** A fresh checkout or worktree, or a change to
+  `card-data-version.txt` or `scripts/mockdata.js`, needs `npm run get-cards`. Without it every spec fails
+  with "Card data hash mismatch". `npm run check-card-data` says whether the card data is current, without
+  a download. Run it after switching branches or pulling.
+- **Fast builds never refresh `build/test/json`.** They copy the card data into `build/` only when that
+  folder is missing, so after `npm run get-cards` the copy is stale, and the mock-card import spec fails
+  with "Card data for … not found". Delete `build/test/json` and run `npx cpy ./test/json/ ./build/`, or
+  run a full `npm run build-test`. `npm run lki-audit` checks for this, and for compiled files with no
+  source.
+- **Undo mode replays a spec body against the same objects.** `spyOn` cannot be installed twice on the
+  same registry, so [LastKnownInformation.spec.ts](../test/scenarios/lki/LastKnownInformation.spec.ts)
+  patches by hand and keys its probes by `WeakMap`.
+- **The action-boundary flush fires when the acting player's action completes.** A spec has to make the
+  *game* observe the difference inside that action, because anything asserted after the last click
+  has already seen the flush (SC-16).
+
+### Rules sources
+
+SWU rules 8.5 (copy, including the "new copy" rule these documents cite as 8.5.4) and 8.11 (last known
+information) are summarised in
+[09-special-rules.md](../.claude/reference/swu-rules/09-special-rules.md). The official rulings the
+specs rely on are in
+[admiral-control-lki-effects.md](../.claude/reference/swu-rules/clarifications/admiral-control-lki-effects.md).
+
+### Terminology
+
+This document grew while the design was still moving, and D-32 renamed the stored state late. Older
+sections use the left-hand terms. The right-hand terms are what the code calls them.
+
+| In older sections | In the code |
+|---|---|
+| footprint; "captured" properties | **record** — `IRecordedCardState`, read through `LastKnownFromRecord` (D-32). `RecordedCardProperties` and its unit and upgrade subclasses until 2026-11-19 |
+| mint, minted, minting | **write a record**: `LkiRegistry.recordPending` stages it at `preResolutionEffects`, `commitPending` keeps it just before the handler (D-30) |
+| accessor, live accessor | a view **from the card** — `LastKnownFromCard` and `CurrentFromCard`, sharing their reads through `ViewFromCard`. `LiveCardProperties` and its subclasses until 2026-11-19. Through a reference to a copy that no longer exists, the current view is `CurrentOfFormerCopy` |
+| `IUnitPropertiesCaptured`, `…Recorded`, `…Accessor` (D-26) | `ILastKnownUnitProperties` on the last-known view, implemented by `LastKnownFromRecord` and `LastKnownFromCard`; `ICurrentUnitProperties` on the current view, implemented by `CurrentFromCard`. The last-known family was `ICardProperties`, `IUnitProperties` and so on until 2026-11-19 |
+| instance, instance number, copy id | **identity** — `Card.identityId`, backed by the existing `InPlayCard._mostRecentInPlayId` counter. `inPlayId` and `mostRecentInPlayId` are the older zone-gated accessors |
+| handle, reference | **reference** — card code holds an `ICardReference`, which has no way back to the card; the engine's side of it is `CardRef`, interned per `(card, identityId)`. Obtained with `getIdentity(card)` |
+| `cardStates.getCardProperties`, `getLiveCard` (D-19 sketches) | `getLastKnownProperties` (D-24); `deref` is the engine-only escape hatch |
+| flush | `LkiRegistry.flushRecords()`; `clearForRollback()` on rollback |
+| legacy LKI | `event.lastKnownInformation`, built by `buildLastKnownInformation`; removed in phase 4 |
+
+D-37 gives these terms their meaning, built in step 3.1 and revised on 2026-11-18. A **characteristic**
+is what SWU 8.11.1 lists. **Presence** means whether a card is in play, attached, a resource or in an
+attack, and where it is. A card has two **views**, each answering about one moment. The **last-known
+view**, from `getLastKnownProperties` (`ILastKnownCardProperties`), holds characteristics as of the
+moment its reference represents, and has no presence members. The **current view**, from
+`getCurrentProperties`, holds the card as it is now, presence included: `ICurrentCardProperties` when
+asked about a `Card`, and through a reference `ICurrentRefProperties`, which needs `isSameCopy()` before
+anything but whether the copy is in play, attached or a resource. The in-play guard is `wasInPlay()` /
+`asInPlay()` on the last-known view and `isInPlay()` / `asInPlay()` on the current view. It was
+`isInPlay()` on the one view before step 3.1, `hasInPlayStats()` from 2026-11-16 to 2026-11-18, and the
+last-known view's asserting form was `asWasInPlay()` until 2026-11-19. `arena` is the location that is a
+characteristic.
+
+---
+
+## 1. Problem statement
+
+Cards that leave the arena may still be referred to by lingering triggers. Per SWU 8.11, those
+triggers refer to the card's *last known* state before it left, not its current state.
+
+Today this is handled by an opt-in mechanism
+([LastKnownInformation.ts](../server/game/core/event/LastKnownInformation.ts)): game systems
+choose to attach an `ILastKnownInformation` struct to an event, and card implementations choose to
+read it. Both halves are manual, so both can be forgotten.
+
+Goals of the redesign:
+
+- Correct LKI by **default**, not opt-in
+- A single mechanism, rather than LKI structs plus a parallel state-watcher copy
+- First-class **card identity** (SWU 8.5.4 — a card re-entering play becomes a new copy)
+- Card implementations interact with an accessor layer, not raw card objects
+
+### 1.1 The design in brief
+
+Three object kinds, with a strict separation of who may hold which:
+
+| | What it is | Who holds it | Lifetime |
+|---|---|---|---|
+| **`Card`** | the live, mutable game object | engine only | the game |
+| **`ICardReference`** (the engine's side: `CardRef`) | an opaque token, `(card, identity)`, interned by the registry | events, contexts, engine; card code as `ICardReference`, which cannot reach the card | transient — never in tracked state (D-23) |
+| **`ILastKnownCardProperties`**, **`ICurrentCardProperties`** (`ICurrentRefProperties` through a reference) | read-only views: last known, and current | **card authors** | one evaluation |
+
+**Card authors never touch a `Card`.** They receive a reference and exchange it for properties. That is
+the end state: today events and contexts still carry live `Card` objects, so the getter accepts either,
+and `event.card` becoming a reference is phase 4 (D-28). Card code sees references only as
+`ICardReference`, which has no members, and the `forceteki/no-lki-engine-access` lint rule refuses the
+engine-side members in card files (step 3.1, second review).
+
+```ts
+const props = cardStates.getLastKnownProperties(context.event.card);
+if (props.isUnit() && props.wasInPlay()) {
+    /* props.power is reachable only here */
+}
+
+// whether the card is in play now is asked of the current view
+const survived = cardStates.getCurrentProperties(context.source).isInPlay();
+```
+
+`wasInPlay()` asks about the represented moment, so it is true for a unit that left play. Whether the card
+is in play now is asked of the current view, whose `isInPlay()` means what it means on `Card` (D-37).
+
+**Two views, each answering about one moment** (D-37). The last-known view (`ILastKnownCardProperties`,
+from `getLastKnownProperties`) holds characteristics only, as of the moment the reference represents.
+The current view (`ICurrentCardProperties`, from `getCurrentProperties`) holds the card as it is now,
+presence included. The call names the moment, so a reader can see which one each line reads.
+
+A reference can name a copy that no longer exists: the card has since re-entered play or moved into a
+hidden zone (SWU 8.5.4). So through a reference the current view is `ICurrentRefProperties`, which answers
+only whether the copy is in play, attached or a resource, until `isSameCopy()` or `asSameCopy()` narrows
+it to the full view, as the in-play guard narrows a unit to its stats. A `Card` is always its own current
+copy, so asked about one the getter returns the full view directly.
+
+```ts
+const now = cardStates.getCurrentProperties(context.event.cardRef);
+if (now.isSameCopy() && now.zoneName === ZoneName.Discard) { … }
+```
+
+**And three backings** (D-25, D-26). Each class is named for its view first and its backing second:
+
+- `LastKnownFromRecord` — the last-known view of a card that left play during the current action, from
+  its record. The record is immutable; the view is not retained (D-16).
+- `LastKnownFromCard` — the last-known view of every other card: it has no record, so its last known
+  characteristics are its current ones, read from the live card.
+- `CurrentFromCard` — the current view of a card's current copy, always the live card.
+- `CurrentOfFormerCopy` — the current view through a reference to a copy that no longer exists. It
+  answers that the copy is not in play, attached or a resource, and refuses everything else.
+
+The two card-backed classes share every read through their abstract base, `ViewFromCard`, and add only
+what their view needs: the in-play guard, the narrowing types, and for the current view, presence. Each
+class holds the members of every kind of card, declares that it implements every kind's interface, and
+the view interfaces decide which members a caller can reach. The views are cheap and must not be
+retained.
+
+The getter builds the views; the registry only stores references and records. For the last-known view
+the getter picks the backing: a record exists → from the record; otherwise → from the card. The current
+view is from the card, or `CurrentOfFormerCopy` for a copy that no longer exists. Because one backing is
+immutable and the others always read current state, **no cache invalidation is needed anywhere**. A card
+that has not opted in always reads from the card, as its current copy (D-35).
+
+**Records** are written when a card leaves play, or moves from a visible zone to a hidden one (R4). Each
+is staged at the event window's `preResolutionEffects` step, so everything leaving in one window is
+recorded before any of it moves, and committed just before the event's handler runs, so an event that
+never resolves leaves none (D-30). They are keyed by `(card, identity)`, so several identities coexist
+within one action (SC-13). They are flushed at the action boundary, because no ability resolution spans
+one (D-20), and cleared on rollback (D-29). An identity keeps the first record it gets within an
+action, which is the one its departure's triggers need (register §B). There are no tombstones: D-21
+added them so a stale read would throw, and D-39 removed them, because they cannot tell a stale read from
+a legitimate one.
+
+**Two axes govern what a reference can answer:**
+
+| | identity matches | identity stale |
+|---|---|---|
+| **record exists** | recorded values | recorded values |
+| **no record** | live values | **throws** (orphaned) |
+
+A flushed record leaves nothing behind, so a later read of a still-current identity reads the card as it
+is now (D-39).
+
+**What the default answers (D-37 to D-39).** The last-known view answers about the moment its reference
+represents: the instant of departure if the card left play during the action, and now otherwise. It
+holds what SWU 8.11.1 lists: attributes, controller, modifiers, damage, exhausted status, upgrades, and
+for an upgrade the card it was attached to. The location that is a characteristic is `arena`, the arena
+the card was in. Presence is only on the current view: `isInPlay()`, `zoneName`, `zone`, whether the
+card is attached, a resource, attacking or defending, and `isSameCopy()`. A question about now therefore
+cannot be asked of the last-known view: it does not compile. A selector's candidate always reads the present (D-38), and a
+still-current identity whose record was flushed reads the present instead of throwing (D-39).
+
+D-37 replaced D-31, under which one view answered every question, location included, about the moment it
+represented. The behavior-delta audit showed that every presence read of a card that had left play
+wanted the present (register §G.2). D-37's first form (2026-11-05) kept one view and made its presence
+members read now. Its revision (2026-11-18) moved them onto the current view, because a reader could not
+tell from a call which moment a member answered about.
+
+**Dereference is engine-only, and nothing calls it yet.** `ICardStateInternal.deref(ref)` returns the
+live card, or `null` when the reference names an identity the card has since left. The original design
+had the framework call it at the system boundary, so that a stale reference would fizzle (D-6, D-7). That
+was **not built**: an audit showed it would break 23 events that are meant to outlive their subject's
+identity (D-34, SC-21). Legality still comes from `canAffect` and `checkEventCondition`, as it did
+before this work.
+
+> **Status.** Two parts of this design are not built:
+> - the identity fizzle above, which was dropped;
+> - `event.card` holding a `CardRef` (phase 4, D-28).
+>
+> The registry, `CardRef`, both views and their backings, the getter, the opt-in flag and the record
+> lifecycle are built. Step 3.1 (2026-11-16, revised 2026-11-18, not merged) built the full properties
+> surface (D-36) and the defaults of D-37 to D-39. One part of D-38 is open: how a selector receives its
+> candidate. See [Decided but not built](#decided-but-not-built).
+>
+> The default is known to answer wrongly in one shape of read: a card read in the zone it went to, in
+> the action it left play, outside a selector. The review of 2026-11-17 found three cases (F1 to F3,
+> register §B.3), none of which any card hits yet. Step 3.1 proposes a fix for each.
+
+---
+
+## 2. Decision log
+
+Rows are in the order they were recorded, not numeric order: D-32 to D-39 follow D-19. A decision that is
+still waiting for an answer has the status **Open**. One part of D-38 is open: how a selector receives its
+candidate. The spike in step 3.1 recommends an answer, and a maintainer confirms it before step 3.2.
+
+| ID | Question | Decision | Status |
+|---|---|---|---|
+| D-0 | Does the LKI registry need to be rollback-safe / tracked state? | **No — transient**, but it must be *cleared* on rollback (D-29). An earlier formulation ("every snapshot is taken against a clean registry") was wrong: mid-action rollback is a first-class path, so what matters is that every **restore** leaves a clean registry. Undo remains out of scope as a feature. | Decided |
+| D-1 | Is a snapshot a materialized value, or a reference? | **Reference handle** ("Model B"). Property reads dispatch through the registry at read time: read through to the live card while it is current, serve a frozen footprint once it has departed. | **Superseded by D-18** — the registry and read-through dispatch are retained, but authors hold materialized values rather than references |
+| D-2 | Support on-demand point-in-time capture (`pin()`)? | **Deferred.** Scope is "current state, or last known state if departed". See special-cases D-2. | Deferred |
+| D-3 | What discriminates a frozen read from a live read? | **Nothing — every property is a characteristic of the represented moment.** An earlier draft carved out "location" as a separate always-live category; **superseded by D-31**. A live accessor's represented moment *is* now, so `zoneName` / `isInPlay()` answer currently for it and answer as-of-capture for a footprint. | **Superseded by D-31**, and D-31 by D-37, which restores the split in [D-3 in detail](#d-3-in-detail) |
+| D-5 | Is "left play" the same event as "became a new copy"? | **No — two independent lifecycle events.** See below. | Decided |
+| D-6 | Who converts a reference back to a live `Card` for game systems to mutate? | **Automatic at the system boundary.** Card implementations pass references; the framework dereferences internally and fizzles when the identity no longer matches. Preserves "correct by default" and matches today's behavior, where fizzling already happens invisibly via `canAffect`. | Decided, except the identity-fizzle, which is **not built** — see D-34 |
+| D-7 | *Where* exactly does the automatic dereference happen? | **Superseded by D-28.** References are carried on the event and dereferenced late — at `checkEventCondition` (fizzle) and `eventHandler` (mutation) — not at `generatePropertiesFromContext`. `properties.target` still holds live cards during generation. | Superseded |
+| D-8 | Where does card identity live, and what is its value representation? | **Universal counter on `Card`, plus registry-vended interned references.** See below. | Decided |
+| D-9 | Is a `Proxy` pass-through viable for migration? | **No — ruled out entirely**, including as a measurement tool. See below. | Decided |
+| D-10 | How is the properties type hierarchy expressed? | **Hybrid** — hand-write the type-guard signatures, derive the data surface from existing card interfaces via mapped types with a "characteristics only" filter. Refined by D-26 (two concrete types) and D-27 (in-play split). | Decided |
+| D-11 | Is identity-aware equality a deliberate behavior change? | **Yes — identity-aware equality is the default.** Rules-correct per SWU 8.5.4, already hand-rolled at 75 sites, and low-risk because most comparisons occur within a single ability resolution. See below. | Decided |
+| D-12 | Which engine internals need *physical-card* identity rather than card identity? | **Deferred** — expected to exist, but needs investigation. See special-cases D-12. | Deferred |
+| D-13 | Do footprints capture the full derived characteristic set, or an enumerated subset? | **Enumerated subset.** Nuances must be explicitly considered whenever a new field is added — see below. | Decided. D-36 fixes the subset: every characteristic the interface exposes |
+| D-14 | What happens when a read cannot be served? | **Throw.** Applies to uncaptured fields and to orphaned references (case ④). Dereference failure is *not* an error — it fizzles (D-6). In-play-only properties are additionally guarded at compile time (D-27), leaving the throw as a runtime backstop. | Decided |
+| D-15 | Shape of location queries on a handle (`currentZone` vs `isStillInPlay()`) | **Superseded by D-31.** Location is a characteristic of the represented moment, read from the properties object like any other. No separate live-query API is needed in card code. | **Superseded by D-31** |
+| D-16 | Is a reference an independent copy, or a lookup into the live registry? | **A lookup.** A reference holds only `(card, identity)` and carries no data, so it is a *name*, not a *value* — with direct consequences for retention. D-18 then moved card authors onto values; D-25 refined *how* those values are backed. | Decided |
+| D-17 | Are footprints mutable once minted? | **No — deeply immutable.** Collection reads return frozen collections or defensive copies. See below. | Decided |
+| D-18 | Do card authors hold references or materialized values? | **Values.** This revises D-1. Authors extract a properties object and read from it; the reference itself is an opaque token. See below. | Decided |
+| D-19 | How is extraction expressed? | **An external getter keyed by the reference** — `cardStates.getLastKnownProperties(cardRef)` — not a method on the reference. | Decided |
+| D-32 | Vocabulary for the stored state | **"record" / "recorded"**, not "captured" or "snapshot". "Capture" is an SWU game mechanic and "snapshot" belongs to the undo system, so either would be ambiguous in this codebase. "Discard" is avoided for the drop operation for the same reason. | Decided |
+| D-33 | How does a card implementation obtain the getter? | **A third parameter on the setup methods** — `setupCardAbilities(registrar, AbilityHelper, cardStates)` — since setup is the only point at which it is relevant. Non-migrated cards are unaffected, because TypeScript permits an override to declare fewer parameters than its base. | Decided |
+| D-34 | Is the automatic identity fizzle built — D-6's "fizzles when the identity no longer matches", and the `deref` in `checkEventCondition` from D-28? | **No.** A log-only audit across the full suite (9,633 specs) compared each card-targeted event's target identity when the event was created with its identity when its condition is checked. It fired **23** times, and every hit is an event that is *meant* to resolve after its subject has moved on: 20 `onCardReadied` events from `ResourceCardSystem` (put a card into play as a resource, then ready it — Superlaser Technician, and a Clone of it) and 3 `onBountyCollected` events from Spare the Target (collect a bounty on a unit it has just returned to hand). A blanket fizzle would break all of them. The seam was also wrong: seven systems override `checkEventCondition`, so the universal place is `GameSystem.updateEvent`. If a check is wanted later it should ship in shadow mode first, with an explicit way for an event to declare that it follows its subject (SC-21). Today's real protection is `Attack`'s own guard and the engine dropping delayed effects when their target leaves play, which has one known hole — `WhileSourceInPlay` effects, a confirmed bug for Maul (SC-18, register §B.1). | Decided |
+| D-35 | How does a card opt in to last known information, and what does a card that has not opted in get? | **`Card.usesLkiRegistry`** (public, default `false`) selects the getter passed to the card's setup: `game.cardStates.forCard(card)` returns the registry-backed getter for an opted-in card and a **live-only** getter for every other. The live-only getter reads the card as it is now — it never consults records, tombstones or identity, so a reference to an earlier identity reads the card instead of throwing. That is what lets every card's reads be rewritten through the getter before the card is migrated, with no change in behavior. `getIdentity` works for every card either way, because identity does not depend on the timeline. When one card runs another's setup (Clone, copied triggered abilities) the getter follows the card whose *code* is running, not the card receiving the abilities. The flag is transitional and is removed in phase 4. | Decided |
+| D-36 | How much of the `Card` surface must the properties object cover before the sweep (phase 3), and how is it built? | **Every member card code reads, apart from engine machinery, written by hand, under `Card`'s names.** The interface had 19 members where card code reads about 76 (§3.20), and a read can be rewritten through the getter only if its member exists. The five questions of [step 3.1](#31--widen-the-properties-surface), answered: (1) **Coverage:** every member in §3.20's categories except engine machinery, so the sweep can rewrite every read. (2) **The recorded side:** every *characteristic* the interface exposes is recorded at departure, so a card that opts in never meets a field that was not recorded. Presence members are never recorded: they are only on the current view, which reads the live card (D-37). Register §G.2 lists the characteristics read on departed cards. (3) **Names:** `Card`'s (`isUnit`, `isUpgrade`, `isNonLeaderUnit`, `isBase` …), so most rewrites only swap the receiver; `isUnitCard` and `asUnitCard` become `isUnit` and `asUnit`. D-37 adds: the in-play guard is `wasInPlay()` / `asInPlay()` on the last-known view (the asserting form was `asWasInPlay()` until 2026-11-19) and `isInPlay()` / `asInPlay()` on the current view, where `isInPlay()` means what it means on `Card`; and `arena` is new. The last-known family is named for its moment: `ILastKnownCardProperties`, `ILastKnownUnitProperties` and so on (`ICardProperties`, `IUnitProperties` until 2026-11-19). (4) **Built by hand:** under D-37 every member is one of three kinds — a characteristic on both views, a presence member on the current view only, or excluded — which a mapped type would have to restate member by member, and hand-writing keeps mutators and engine machinery out by construction (D-28). The spike step 3.1 proposed was not run; this requirement settled it. (5) **Kinds:** on the current view, `isInPlay()` means for every kind what it means on `Card`, and on the last-known view `wasInPlay()` asks the same about the represented moment. Card, unit and upgrade come first, with `parentCard`, `parentUnit` and `parentCardController` recorded for upgrades; other kinds follow when a read needs them. | Decided 2026-11-05. Built 2026-11-16 (step 3.1), with bases as a kind as well |
+| D-37 | Which reads default to last known information, and which to the present? | **Characteristics default to last known information; presence reads the present. Each is read from its own view, and each view answers about one moment.** Card implementers are not expected to know when last known information applies, so the default has to be right nearly everywhere and the exceptions few and named. The **last-known view** (`getLastKnownProperties`, `ILastKnownCardProperties`) is the default. It holds characteristics only — what SWU 8.11.1 lists: attributes, controller, modifiers, damage, exhausted status, upgrades, and for an upgrade the card it was attached to (the Gar Saxon ruling) — as of the moment its reference represents. The **current view** (`getCurrentProperties`, `ICurrentCardProperties`) holds the card as it is now: the same characteristics, and presence — `isInPlay()`, `zoneName`, `zone`, `isAttached()`, `isResource()`, `isAttacking()`, `isDefending()`, `activeAttack`. Through a reference it is `ICurrentRefProperties` until `isSameCopy()` confirms the copy still exists (2026-11-19). Presence is not on the last-known view, so a question about now does not compile there, and the call names the moment each read answers about. The last known location is a characteristic of its own, `arena`. D-27's guard is `wasInPlay()` on the last-known view; `isInPlay()` keeps `Card`'s meaning on the current view. Measured by the behavior-delta audit (register §G.2): every one of the 30 presence reads of a departed card wanted the present, and the five characteristic answers that change are each correct or without effect. Two exceptions need an explicit present read (register §F.1). Supersedes D-31, and restores the split in [D-3 in detail](#d-3-in-detail). See [below](#d-37-to-d-39-in-detail--the-default-measured). | Decided 2026-11-05, revised 2026-11-18: the first form kept one view and had its presence members read now, which left a reader unable to tell from a call which moment a member answered about. Built 2026-11-16 (step 3.1); the revision built 2026-11-18 |
+| D-38 | What does a selector's candidate read? | **The present.** The card a selector callback is asked about — in `cardCondition`, `matchTarget`, `attackerCondition` or a cost adjuster's match — comes from a live zone query, so it never consults records or tombstones. Only the candidate: other cards the callback reads, such as `context.source`, follow D-37. The audit found 25 candidate reads that would have thrown, and two whose answer would have changed. How the candidate reaches the present-state read is settled by the spike in step 3.1. | Decided 2026-11-05. The present-state read, `getCurrentProperties`, built 2026-11-16; since D-37's revision it returns the current view. How the candidate reaches it is **open**, between (a), (b) and the review's (c). [Step 3.1](#31--widen-the-properties-surface) recommends (a), the engine passing a current view, extended to cards that card code takes from a zone (F2); its measurement of (c) found no gain in the suite |
+| D-39 | What does a read of a tombstoned identity return? | **The card as it is now. Tombstones are dropped.** A tombstone cannot tell a reference held past its action, the bug D-21 targets, from a card someone has picked up again from the zone it went to, because interning makes the two the same reference. The audit found 55 legitimate reads in 41 card files that the throw would have broken: discard-pile selectors, triggers on a card played back from the discard pile, a leader reading itself after its unit side was defeated. Reading the present is today's behavior, so nothing regresses. What D-21 guarded becomes guidance (requirement 11, SC-20). The orphan throw stays (D-14, case ④). Supersedes D-21. | Decided 2026-11-05. Built 2026-11-16 (step 3.1) |
+| D-20 | When are footprints flushed? | **At the action boundary.** LKI is only meaningful between a trigger and its resolution, and no ability resolution spans an action boundary — so after it, any LKI read through a reference is definitionally a bug. Retention would mask those bugs. | Decided |
+| D-21 | How is a flushed-but-referenced identity detected? | **Tombstones** — retain the identity key after dropping its data, so a stale read throws instead of silently reading live. Tombstones persist for the game but are **cleared on rollback** (D-29). | **Superseded by D-39** |
+| D-22 | Is minting universal or opt-in? | **Universal**, and the trigger is **information loss**, not merely leaving play: an in-play footprint when a card leaves the arena, and an out-of-play footprint when it moves from a visible zone to a hidden one. Both are minted at `preResolutionEffects` (SC-14, R4). | Decided |
+| D-23 | May a `CardRef` enter tracked state? | **No — refs are transient** and must never appear in undo snapshots. Tracked state stores `(uuid, identityId)` primitives and rehydrates on read. | Decided |
+| D-24 | API surface: getter name, type name, relation traversal, location queries | `getLastKnownProperties(ref)` returning `IUnitProperties`; getter supplied as a **setup-time parameter**; card-valued relations routed **through the getter**; location questions asked of the game, not the properties object. See below. | Decided — the location part is superseded by D-31, and D-31 by D-37 |
+| D-25 | How is the cost of materializing properties controlled? | **Polymorphic properties object**: a *live* variant holding a card reference with lazy pass-through getters, or a *snapshot* variant holding frozen captured values. No global memoization or invalidation. See below. | Decided |
+| D-26 | Are the two variants one type or two? | **Two concrete types sharing one interface** — `IUnitPropertiesRecorded` and `IUnitPropertiesAccessor`, both satisfying `IUnitProperties`. Consumers that require durability (state watchers) declare the captured type explicitly. Names were provisional; they shipped as `RecordedUnitProperties` and `LiveUnitProperties` (`RecordedCardProperties` and `LiveCardProperties` for the non-unit base). See below. | Decided. Since step 3.1 a recorded view reads presence from the live card, so it is not durable either: a consumer that keeps values copies them (D-16) |
+| D-27 | How are in-play-only properties (`power`, `upgrades`, `activeAttack`) exposed? | **Type-level split with a narrowing guard**, preserving the existing `isInPlay()` guards and upgrading them from runtime throw to compile-time error. `power` and `printedPower` stay distinct concepts. See SC-17. | Decided. Step 3.1 renamed the guard `hasInPlayStats()` (D-37), because `isInPlay()` means "in play now" |
+| D-28 | How is the live `Card` kept out of reach of card authors? | **No live card on the event at all.** `event.card` is the single field and holds a `CardRef` whose `_card` is private. Engine code obtains the live object via a `deref` capability that is absent from the card-facing facade. Enforced by facade typing plus two lint rules; typed events are explicitly **not** a prerequisite. See below. | Decided |
+| D-29 | What happens to the registry on rollback? | **Footprints and tombstones are cleared; the intern map survives.** Rollback restores tracked state only, and mid-action rollback is a first-class path, so without this a footprint from an abandoned timeline would be served for a re-created identity. See below. | Decided. The tombstones went with D-39 (step 3.1) |
+| D-30 | When is a minted footprint committed? | **Two-phase: capture at `preResolutionEffects`, commit at handler execution.** An event that is replaced (step 3) or cancelled (step 6) never commits. Capture timing preserves simultaneity (SC-5); commit timing ensures only events that actually resolve produce a footprint. | Decided |
+| D-31 | Is `isInPlay()` — and location generally — a characteristic or a live query? | **A characteristic of the represented moment**, with one name and one meaning: *"at the moment this object represents, was the card in play?"* For a live accessor that moment is now; for a footprint it is the capture instant. Supersedes D-3's characteristics/location split and D-15/D-24's "ask the game" rule. See below. | **Superseded by D-37** |
+| D-4 | How is current location expressed on a handle? | **Resolved by D-15, D-24 and D-27.** Location questions are asked of the game, not the properties object; the properties object exposes `isInPlay()` only as a type-narrowing guard. | Decided |
+
+### Decided but not built
+
+The log above records what was decided. This table records where the code stops short of it. The review
+for the handoff compared each *Decided* row with the code: rows not listed here are built as written,
+apart from the naming differences in the [terminology table](#terminology).
+
+| Decision | What exists | What does not |
+|---|---|---|
+| D-6, D-7, D-28 and requirement 6 — a stale reference fizzles at the system boundary | `deref` on `LkiRegistry` and `ICardStateInternal`, returning `null` for a stale identity. One spec calls it | **Dropped (D-34).** No system calls it, and `checkEventCondition` is unchanged |
+| D-28 — `event.card` is a `CardRef`, with no live card on the event | `CardRef` hides its card. `event.cardRef` is bound at seven call sites (phase 2, item 1). The getter accepts a `Card` or a `CardRef` | Phase 4. Today `event.card` is a live `Card` |
+| D-28 — two lint rules enforcing the facade | — | Phase 4, at the end |
+| D-8 — an identity counter on every card | `Card.identityId` is total and never throws. Units, upgrades and leader units have the real counter | Event cards, bases and Force/Credit tokens report a constant — phase 4 (a TODO on `Card.identityId`) |
+| D-11 — identity-aware equality across the ~359 `===` sites | References are interned, and Mon Mothma uses them | It takes effect only once events and contexts carry references — phase 4 |
+| D-24 — the getter reaches every setup entry point | `setupCardAbilities`, `setupLeaderSideAbilities` and `setupLeaderUnitSideAbilities` | `setupStateWatchers`, because watchers keep their own extracts (D-16) |
+| D-22 — a record for every departure that loses information | Records at the seven capture points, plus visible → hidden moves (R4) | Unverified for engine paths no spec exercises. The assertion that would check it fails 27 specs, all of them test-harness moves (register §G.1) |
+| D-20 — flush wherever no trigger can still be pending | Between actions, and at each phase start | The end of the action phase, and after the phase-start and phase-end windows — phase 2, item 4 |
+| D-38 — a selector's candidate reads the present | `getCurrentProperties` on both getters returns the current view, the card as it is now (step 3.1) | How a selector receives its candidate: **open**, see [step 3.1](#31--widen-the-properties-surface), item 6. Until step 3.2, card code reads the candidate from the `Card`, which is the present |
+
+### D-5 in detail — two independent lifecycle events
+
+This corrects an earlier conflation. Leaving play and losing copy identity are **orthogonal**:
+
+| Event | Trigger | Consequence |
+|---|---|---|
+| **Footprint mint** | Leaving *play* (arena → anywhere) | Characteristics frozen per SWU 8.11.1 |
+| **Copy identity break** | Re-entering play, **or** entering a hidden zone (Hand / Resource / Deck) | Old handles no longer resolve |
+
+Verified against
+[InPlayCard.initializeForCurrentZone](../server/game/core/card/baseClasses/InPlayCard.ts) and
+[EnumHelpers.isHiddenFromOpponent](../server/game/core/utils/EnumHelpers.ts): only `Hand`,
+`Resource` and `Deck` are hidden. **Discard and Capture are visible zones, so arena → discard
+preserves copy identity.**
+
+Therefore a unit defeated into the discard is simultaneously:
+
+- **Historical** in its characteristics — `power`, `upgrades`, `controller` resolve to the
+  footprint, per 8.11.1 ("a snapshot of its status immediately before it left play")
+- **Live-resolvable** — it is still the same copy, alive in the discard, so effects can act on it
+- **Locatable** — its current zone is the discard
+
+If it later moves to hand, is played, or is resourced, its copy id increments and handles held from
+before stop resolving — which is exactly the fizzle behavior the rules require.
+
+**Consequence for the design:** a footprint does *not* mean "this reference is now historical and
+unusable". Footprint presence and reference validity are separate questions with separate answers.
+
+### D-6 / D-7 in detail — dereference
+
+Two distinct operations on a handle, which earlier drafts conflated under the word "resolution":
+
+| Operation | Meaning | Returns | Status |
+|---|---|---|---|
+| **Property read** — `handle.power` | Registry serves footprint or reads through to live | a value | Settled by D-1 |
+| **Dereference** — `handle` → `Card` | Recover the live object so a system can mutate it | the card, or failure | D-6 / D-7 |
+
+Dereference is required because game systems do not read properties, they mutate:
+
+```ts
+// DefeatCardSystem.eventHandler
+card.moveTo(ZoneName.Discard);
+
+// CaptureSystem.eventHandler
+event.card.moveToCaptureZone(event.captor.captureZone);
+```
+
+A footprint cannot do this, and per SWU 8.11.2 must not.
+
+**D-6 (decided):** dereference is automatic. A card implementation passes a handle as a target
+exactly as it passes a card today, and the framework converts it. If the identity no longer
+matches, the effect fizzles.
+
+**D-7 (deferred):** the seam at which conversion happens. Candidates in the current pipeline:
+
+| Seam | Note |
+|---|---|
+| `generatePropertiesFromContext` | Where target properties are materialized |
+| `canAffect` / `canAffectInternal` | **Where fizzle decisions already live today** |
+| `addPropertiesToEvent` / `createEvent` | Event generation |
+| `eventHandler` | Too late — mutation has begun |
+
+`canAffect` is the apparent natural home, since it already decides "can this effect apply to this
+card" and is what makes today's LKI-as-target pattern (SC-2) accidentally work. Confirming this
+requires auditing existing systems: which ones take cards as targets, which read properties off
+targets before mutating, and which (like `CaptureSystem`, see §3.8) have gaps in their legality
+checks today.
+
+### D-8 in detail — card identity
+
+**The counter moves to `Card`.** Today `_mostRecentInPlayId` lives on `InPlayCard`, so `BaseCard`
+and `EventCard` have no identity at all, and Force/Credit tokens (which are `InPlayCard`s sitting
+in the Base zone) would throw if asked (§3.18). A universal counter makes identity **total**.
+
+Increment triggers are unchanged — re-entering play, or entering a hidden zone (Hand / Resource /
+Deck) — now applied uniformly:
+
+| Card kind | Behavior under a universal counter |
+|---|---|
+| `BaseCard` | never moves → permanently identity 0 |
+| `EventCard` | increments on entering a hidden zone |
+| Unit / upgrade | as today, plus correct coverage in non-arena zones |
+| Force / Credit token | works in the Base zone; no longer throws |
+
+**Extra increments are harmless.** Every one of the 75 existing usages (§3.17) is an equality
+comparison, never arithmetic. A unit going arena → discard → hand → played increments twice, and
+both increments correctly mean "a different identity".
+
+**Identity is vended as an interned reference.** The registry returns one canonical reference object
+per `(card, identity)` pair. Consequences:
+
+- `refA === refB` is automatically identity-aware, so the ~359 reference comparisons (SC-9) keep
+  working, and the 75 hand-rolled pair comparisons collapse to a single `===`
+- the reference is a natural registry key for footprint lookup
+- identity becomes readable without throwing, removing the 6 hand-rolled ternaries and fixing the
+  latent fragility in §3.19
+
+**Constraints this imposes:**
+
+1. **References must only ever come from the registry.** An ad-hoc constructed reference would break
+   `===`. This needs enforcement — a private constructor, a factory-only API, or a lint rule.
+2. **Interning needs a lifecycle.** The canonical-reference map is keyed by `(card, identity)` and
+   must not grow without bound across a long game. It is *not* the footprint cache and does not
+   share its flush boundary: it holds identity only, so it is immune to the stale-timeline hazard in
+   D-20 and can live for the game.
+3. **Mixed comparison during migration.** Partially migrated code will hold references in some
+   places and live `Card`s in others, and `ref === card` is always false with no error. D-10's
+   type-level separation turns this into a compile error; under D-18 the exposure is smaller than
+   first thought, because card authors hold properties objects rather than either.
+
+### D-9 in detail — why `Proxy` is ruled out
+
+A `Proxy` wrapping the live card would intercept property reads and serve footprint values,
+falling through to the live object otherwise. Its appeal was zero migration: the proxy is
+structurally a `Card`, so all ~1,675 read sites and the 27 type guards keep working untouched.
+
+There is precedent in the repo — [GameObjectUtils.ts:677](../server/game/core/GameObjectUtils.ts)
+uses proxies for undo-safe records. **Note it traps `set` and `deleteProperty` only, never `get`**:
+writes are rare, reads are the hot path.
+
+Rejected for five reasons:
+
+1. **Silent fall-through is the design.** Directly contradicts requirement 7. A missing footprint
+   field yields the live value — reproducing today's bug class rather than fixing it.
+2. **Identity breaks invisibly.** `new Proxy(card, …)` is a new object, so `proxy === card` is
+   always `false`. Interning fixes proxy-vs-proxy but not proxy-vs-card, and because the proxy is
+   type-compatible with `Card` the compiler cannot warn. This is D-8 constraint 3 made
+   *undetectable*, across ~359 comparison sites.
+3. **SWU 8.11.2 violation.** The proxy forwards methods too, re-exposing live ability machinery
+   (`getTriggeredAbilities()`, `hasOngoingEffect()`) through what must be inert reference data.
+4. **Performance on the hot path.** `get` traps are markedly slower than direct access, and the
+   reads land on `cardCondition` predicates that sweep every legal target on every ability
+   activation and UI legality check.
+5. **Mutation forwards too.** `handle.moveTo(...)` would silently work, undermining D-6's
+   controlled dereference.
+
+A stricter variant (throw on uncaptured properties) would fix (1) but not (2), (4) or (5). Using a
+permissive proxy purely as throwaway instrumentation was also considered and rejected.
+
+**Consequence:** the type boundary must be enforced structurally. Q1 narrows to type-level
+incompatibility, a lint rule, or both.
+
+### D-10 in detail — handle type hierarchy
+
+Handles are **not assignable to `Card`**, so the compiler enumerates migration sites and catches
+the D-8 constraint 3 mixed-comparison hazard. The hierarchy is built as a hybrid:
+
+- **Type guards are hand-written.** They are 26% of all card-member accesses (§3.20) and must
+  narrow to handle types rather than card types:
+  ```ts
+  interface CardRef {
+      isUnitCard(): this is UnitRef;
+      isUpgrade(): this is UpgradeRef;
+      // ~20 guard signatures
+  }
+  ```
+- **The data surface is derived** from existing card interfaces via mapped types, so handle types
+  stay in sync with card types automatically:
+  ```ts
+  type UnitRef = CardRef & ReadonlyCharacteristics<IUnitCard>;
+  ```
+
+The "characteristics only" filter in that mapped type is where **SWU 8.11.2 is enforced
+structurally** — engine machinery and mutation methods are excluded by construction, not by
+convention. §3.20 shows this costs almost nothing: card implementations touch engine machinery in
+only ~0.7% of accesses.
+
+**Types and lint are complementary, not alternatives:**
+
+| Mechanism | Enforces |
+|---|---|
+| Type system | Assignability; `handle === card` becomes a compile error |
+| Lint rule | D-8 constraint 1 — handles must come from the registry, never be constructed ad hoc (the type system cannot express this) |
+
+### D-11 in detail — identity-aware equality
+
+**Rules-correct.** SWU 8.5.4 says a card that left and re-entered play "does not regain any
+modifiers or reapply any effects from when it was previously in play", with Regional Governor as
+the worked example. Under physical-card equality a stale reference would still match the returned
+card and effects would incorrectly reattach.
+
+**Already the de facto behavior.** 75 sites hand-roll `entry.card === X && entry.inPlayId ===
+X.inPlayId` (§3.17), and [Attack.ts:22](../server/game/core/attack/Attack.ts) maintains a
+`Map<IAttackableCard, number>` purely to do identity checking:
+
+```ts
+this.targetInPlayMap = new Map(targets.filter((t) => t.isUnitCard()).map((t) => [t, t.inPlayId]));
+...
+// If inPlayId has changed, the target has left and re-entered play
+this.targetInPlayMap.get(target) === target.inPlayId
+```
+
+Under handles this Map becomes unnecessary.
+
+**Risk is narrower than the ~359 comparison count suggests.** Most comparisons happen inside a
+single ability resolution, where identities cannot change; the behavior only differs across a
+leave-and-return, which is exactly when 8.5.4 says it should. Card-keyed `Map`/`Set` containers are
+mostly engine-side and keep using live `Card`s; the three in `cards/`
+(`NuteGunrayPerfectlyLegal`, `FinalizerMightOfTheFirstOrder`, `LetsCallItWar`) build their sets from
+context within one resolution. Uniqueness checks compare `title`/`subtitle` and deck operations
+compare `id`/`internalName`, so neither uses reference equality.
+
+**Expected exceptions.** Engine internals are expected to need *physical-card* identity in places —
+zone membership, cleanup, ability registration, serialization. Deferred as D-12.
+
+**Cleanup opportunity:** once both sides of a comparison are handles, the 75 hand-rolled identity
+checks and `Attack`'s tracking Map become redundant. Their removal is a useful migration signal.
+`Attack`'s guard itself stays (D-34, register §B.1); only its bookkeeping simplifies.
+
+### D-13 / D-14 in detail — capture scope and failure semantics
+
+**D-13: enumerated field set.** Footprints capture an explicit list of characteristics rather than
+everything derivable from the type system. Today's `ILastKnownInformation` has 13 fields; the set
+will grow as cases demand.
+
+**This makes D-14 load-bearing.** With an enumerated set, "field not captured" is reachable, so it
+must fail loudly rather than silently fall through to live state (requirement 7, and consistent
+with why `Proxy` fall-through was rejected in D-9).
+
+**Nuances to consider explicitly whenever a field is added:**
+
+- Is it a *characteristic* (frozen) or *location* (live)? See D-3.
+- Is it derived from other captured fields (`remainingHp` = `getHp()` − `damage`), and should it be
+  stored or recomputed from the footprint?
+- Is it a collection of cards (`upgrades`, `parentCard`)? Those are captured as **handles**, so the
+  cycle in SC-4 stays lazy.
+- Does capturing it cost anything meaningful at mint time? Stats fold all ongoing effects.
+- Do the state watchers need it too? They keep a separate, lossier extract (SC-6).
+
+**D-14: throw.** Three failure situations, but only two are errors:
+
+| Situation | Response |
+|---|---|
+| Footprint exists but lacks the requested field | **Throw** — programming error |
+| Orphaned handle: identity mismatch *and* no footprint (case ④) | **Throw** — the handle outlived its data |
+| Dereference fails: identity no longer matches | **Fizzle**, not an error — this is the SWU fizzle rule (D-6) |
+
+The third row is the important distinction. A stale handle used as a mutation target is a
+*legitimate game outcome*, not a bug; a stale handle used to read a characteristic means the data
+should have been there.
+
+**Constraint:** throwing on case ④ is only safe if long-lived handles cannot routinely become
+orphaned. See SC-15.
+
+### D-16 / D-17 in detail — references are names, not values
+
+A reference holds only `(card, identity)`. It carries no data, so resolving one is always a lookup
+into the registry.
+
+**The governing principle:**
+
+> A reference is a **name**, not a **value**. A name is only meaningful while the registry that
+> resolves it retains the binding. Anything that must outlive the registry's retention window needs
+> a *value*, not a name.
+
+This is D-1's Model A / Model B choice resurfacing at the lifetime level, and it yields a clean
+rule for where each belongs:
+
+| Scope | Representation | Why |
+|---|---|---|
+| Within an action | **Reference**, resolved on demand | The registry retains the binding; cheap, automatic, correct |
+| Across actions | **Captured value** (`…PropertiesCaptured`) | The holder must materialize at capture time |
+
+**How D-18 and D-25 build on this.** D-18 moved card *authors* onto values so they never have to
+reason about retention. D-25 then split the value into two backings — a captured variant (frozen)
+and a live variant (lazy pass-through). The live variant is name-like in that it holds a card
+pointer, so the principle above still governs: only the **captured** variant is safe to retain, and
+D-26 makes that a type-level requirement rather than a convention.
+
+**This vindicates the state watchers' current design.** They eagerly extract values
+(`lastKnownInformation: { traits: …, power: … }`) rather than holding a reference, which is exactly
+why they are immune to the flush problem in SC-15. Their extract is *architecturally correct*, not
+a wart — what is wrong with it is only that the field set is hand-picked and incomplete
+(`// TODO: Add more fields if needed`). A shared, complete extraction helper would be the
+improvement, not unification onto the registry.
+
+**Two read-result nuances:**
+
+- **Primitives are independent once read.** `const p = handle.power` materializes a number that
+  survives a flush. The caller has taken a value.
+- **Objects are shared references.** `handle.traits` returns the `Set` stored in the footprint;
+  `handle.upgrades` returns its array. These point into registry-owned state.
+
+**D-17 follows from the second nuance.** A caller could otherwise corrupt a footprint for every
+other reader:
+
+```ts
+const traits = handle.traits;
+traits.add(Trait.Imperial);   // mutates the cached footprint
+```
+
+Footprints must therefore be deeply immutable once minted, with collection reads returning frozen
+collections or defensive copies. Note [getTraits()](../server/game/core/card/Card.ts) already
+allocates a fresh `Set` on every call, so defensive copying is no worse than current cost. The
+hazard exists today in narrower form: multiple readers of one event's `lastKnownInformation.traits`
+share a `Set`.
+
+**Consequence for tombstones (SC-15).** Tombstones do not *solve* retention — they make its failure
+loud instead of silent, which is D-14's purpose. The actual fix for a long-lived holder is to
+materialize a value.
+
+### D-18 / D-19 in detail — the value model
+
+**D-18 revises D-1.** Card authors do not hold references with property accessors; they extract a
+materialized properties object and read from that. The reference is an opaque token.
+
+Why the value model won:
+
+- **No D-16 trapdoor.** A value cannot silently start reading live state when the registry flushes,
+  so authors need no knowledge of registry lifetimes (SC-15).
+- **Internal coherence.** All fields in one extraction come from the same instant — which matters
+  because `power` is *derived from* `upgrades`.
+- **Immutability is natural** (D-17) — the caller holds their own copy.
+- **Uniform with state watchers**, which already materialize values (§3.12, D-16). Watchers stop
+  being a special case.
+- **The translation layer is visible**, which was the deciding factor: card authors are not expected
+  to understand engine internals, so a single consistent and explicit pattern is worth ceremony.
+
+Cost, accepted knowingly: a one-line predicate typically becomes three to five lines, including on
+the ~1,600 everyday reads where no translation is actually occurring (§3.20), and on the 347 files
+that read 2+ properties off one receiver.
+
+**D-19: extraction goes through an external getter**, not a method on the reference:
+
+```ts
+const card = cardStates.getCardProperties(cardRef);   // not cardRef.snapshot()
+```
+
+*These names were the early sketch. The getter shipped as `getLastKnownProperties` (D-24), and the
+symmetric bypass shipped as the engine-only `deref`, which is not in the card-facing interface.*
+
+- The reference stays a pure token with no readable surface, so it cannot be mistaken for the card
+- The lookup is syntactically visible — it reads as "ask the layer", not "ask the reference"
+- The bypass is symmetric and greppable: `cardStates.getLiveCard(ref)` beside
+  `cardStates.getCardProperties(ref)`
+- A single generic helper covers all card kinds, rather than a `snapshot()` method on each
+  reference type
+
+**Open sub-questions:**
+
+1. **Naming.** "LKI" is a misnomer for the common case: by SWU 8.11 it means information about a card
+   *no longer in play*, but this getter serves in-play cards in the large majority of calls. Prefer a
+   neutral getter name with the returned **type** carrying the semantics
+   (`const card: IUnitSnapshot = cardStates.getCardProperties(ref)`).
+2. **Where the getter comes from.** As a setup-time parameter alongside `registrar` and
+   `AbilityHelper` (capturable as `this.cardStates`, usable from private helpers such as
+   `AdmiralAckbarBrilliantStrategist.getDamageFromContext`), or from `context` (naturally current,
+   but must be threaded into helpers). A setup-time parameter must be a stable facade, since setup
+   runs once at card construction while the registry is per-game-state.
+3. **Card-valued relations.** `parentCard`, `parentUnit` and `upgrades` are characteristics, so they
+   carry the same now-versus-when-it-left-play distinction and must be read *through* the getter
+   rather than off the reference. That means traversing a relation costs two lookups
+   (`getCardProperties(getCardProperties(ref).parentUnit)`), across ~170 accesses. Correctness favours
+   routing through the getter; ergonomics will push back.
+
+These are resolved by D-24 below.
+
+### D-24 in detail — the author-facing API
+
+```ts
+public override setupCardAbilities(
+    registrar: IUpgradeAbilityRegistrar,
+    AbilityHelper: IAbilityHelper,
+    cardStates: ICardStateGetter
+) {
+    registrar.addWhenPlayedAbility({
+        title: 'Attached unit captures an enemy non-leader unit with less remaining HP than it',
+        targetResolver: {
+            controller: RelativePlayer.Opponent,
+            cardCondition: (cardRef, context) => {
+                const card = cardStates.getLastKnownProperties(cardRef);
+                const source = cardStates.getLastKnownProperties(context.source);
+                const attachedUnit = cardStates.getLastKnownProperties(source.parentUnit);
+                return card.isUnitCard() && card.remainingHp < attachedUnit.remainingHp;
+            },
+            immediateEffect: AbilityHelper.immediateEffects.capture((context) => ({
+                captor: cardStates.getLastKnownProperties(context.source).parentUnit
+            }))
+        }
+    });
+}
+```
+
+- **Getter name `getLastKnownProperties`** — provisional. It names the disjunction explicitly, which
+  favours visibility; the counter-argument is that D-18's premise is that authors should *not* need
+  to reason about which case they got. Left as-is for now.
+- **Type name `IUnitProperties`**, not `IUnitState`. `I*State` is an established convention in this
+  codebase for the `GameObjectBase` tracked-state bag (`IGameObjectState`, `IPlayerState`,
+  `IOngoingEffectState`, `ITriggeredAbilityState`, `IStateWatcherState`, …), which is exactly the
+  concept D-23 says the properties object must **not** be. Reusing the suffix would put two
+  opposite-lifetime concepts under one name.
+- **Setup-time parameter.** Non-breaking: TypeScript permits an override to declare fewer
+  parameters, so cards that do not need it are untouched. Two constraints: the facade must resolve
+  the registry lazily per call (it is captured once at construction, but the registry is
+  per-game-state and is replaced on rollback), and every setup entry point needs it consistently
+  (`setupCardAbilities`, `setupLeaderSideAbilities`, `setupLeaderUnitSideAbilities`,
+  `setupStateWatchers`).
+- **Relations route through the getter**, accepting the double lookup.
+- **Location questions are asked of the game**, per D-15's resolution: `player.discardZone.contains(ref)`,
+  `cardStates.isInPlay(ref)`. Well-defined for stale references (that identity is not in play →
+  `false`). This makes `cardStates` a general card-state accessor rather than a property-only getter,
+  consistent with the original "getter suite over a registry" framing.
+
+### D-25 in detail — polymorphic properties object
+
+Eager materialization is a real performance risk in target selection. `getPower()` / `getHp()` are
+not field reads — `getStatModifiers()` filters every ongoing effect, wraps each, then folds in
+upgrade bonuses, Grit and Raid. Paying that per candidate card on every legality check, plus D-24's
+two extra loop-invariant lookups per candidate, would be a significant regression.
+
+A global memo cache was considered and **rejected**: invalidating it would require a state-version
+signal that does not exist today, and any mutation path bypassing the decorated accessors would
+leave memos silently stale — trading a performance problem for a correctness one.
+
+**The chosen approach makes invalidation unnecessary rather than solving it.** `IUnitProperties` is
+an interface with two implementations, selected by the getter:
+
+```ts
+// departed card — footprint exists
+class SnapshotProperties implements IUnitProperties {
+    constructor(private readonly footprint: Footprint) {}
+    get power() { return this.footprint.power; }        // frozen
+}
+
+// current card — no footprint
+class LiveProperties implements IUnitProperties {
+    constructor(private readonly card: Card) {}
+    get power() { return this.card.getPower(); }        // lazy pass-through
+}
+```
+
+The invalidation problem splits, and both halves vanish:
+
+| Variant | Why no invalidation |
+|---|---|
+| Snapshot | Footprints are immutable once minted (D-17); the object dies at the action-boundary flush (D-20) |
+| Live | Reads current state on every access, so it cannot be stale |
+
+**Performance returns to today's baseline.** Getters are lazy, so
+`card.isUnitCard() && card.remainingHp <= 3` computes only `remainingHp` — exactly what the current code
+does. Both variants can also be cached per reference without any invalidation logic, since a
+snapshot is immutable and a live wrapper holds only a pointer.
+
+**This is not D-9's rejected `Proxy`.** The distinctions are structural:
+
+| | `Proxy` (D-9) | Live variant |
+|---|---|---|
+| Surface | forwards everything, including methods and mutation | explicit interface, curated read-only characteristics |
+| Type | structurally assignable to `Card` | not assignable to `Card` |
+| SWU 8.11.2 | re-exposes ability machinery | cannot — machinery is not on the interface |
+| Identity | `proxy === card` silently false | references are separate and interned (D-8) |
+
+**Consequence for D-16 / D-18.** The properties object is a *view* for live cards and a *value* for
+departed ones. Both implement the same interface, so this is invisible at the call site — it is not
+the rejected "two modes" problem. But two second-order effects follow:
+
+- **Coherence is per-read for the live variant**, not per-extraction. Reading `power` then `upgrades`
+  across an intervening mutation could yield an inconsistent pair. In practice properties objects are
+  short-lived (one predicate evaluation), so this is narrow.
+- **A live properties object cannot enter tracked state.** It holds a card pointer, so
+  `structuredClone` would throw — a loud failure, consistent with D-23. Watchers therefore still
+  need a *durable* materialization distinct from the view.
+
+**Open: zone-gated properties.** See SC-17 — the live variant inherits the throwing behavior of the
+underlying accessors, which affects §3.21's conclusion.
+
+### D-26 in detail — two concrete types, one interface
+
+```ts
+interface IUnitProperties { … }                                    // what card authors see
+class  UnitPropertiesCaptured implements IUnitProperties { … }     // frozen values
+class  UnitPropertiesAccessor implements IUnitProperties { … }     // live pass-through
+```
+
+`getLastKnownProperties(ref)` returns `IUnitProperties`; consumers that require durability declare
+`IUnitPropertiesRecorded` explicitly.
+
+**This collapses what looked like a third form.** D-25 noted that watchers need a "durable
+materialization distinct from the view" — but that durable form *is* the captured type. A footprint
+and a watcher's stored properties are the same concept, so there are two types, not three.
+
+**The main gain is compile-time enforcement of D-23:**
+
+| | One polymorphic type | Two types, one interface |
+|---|---|---|
+| Storing a live view in tracked state | `structuredClone` throws at runtime | **compile error** |
+| Watcher's declared intent | implicit | explicit in the signature |
+| What card authors write | unchanged | unchanged |
+
+**Capture becomes a named operation:** `cardStates.capture(properties): IUnitPropertiesRecorded` —
+identity for an already-captured object, full materialization for an accessor. This is what watchers
+call, and it is the one place the distinction surfaces for anyone outside the engine.
+
+**A serialization form still exists, but it is mechanical.** `IUnitPropertiesRecorded` holds
+card-valued relations (`parentCard`, `upgrades`) as references, which D-23 forbids in tracked state.
+Watchers therefore store a state form with `(uuid, identityId)` primitives and rehydrate on read —
+exactly the existing `GameObjectId` / `UnwrapRef` pattern already used for every watcher entry type.
+So: two conceptual types plus one mechanical serialization shape.
+
+**Liskov constraint.** A shared interface is only honest if both implementations answer the same way
+for the same question. This is satisfied under D-27: the availability of `power` depends on whether
+the object represents **in-play state**, not on which implementation is in use. A captured footprint
+of a departed unit and a live accessor for an in-play unit both expose `power`; a live accessor for
+a card in hand does not, and the type-level narrowing guard makes that explicit at compile time.
+
+**Naming.** "Captured" describes state while "Accessor" describes mechanism, so the pair is not
+parallel. Prefer symmetric naming — `…Captured` / `…Live`, or `…Snapshot` / `…View`.
+
+**Interaction with D-10.** Both types derive from the same mapped-type machinery over the card
+interfaces, with the "characteristics only" filter applied once and shared. Roughly 20 card
+interfaces yield ~40 generated types, which is mechanical rather than hand-maintained. (Note R7:
+this undercounts, because in-play/out-of-play is a third axis.)
+
+### D-28 in detail — keeping the live `Card` out of reach
+
+The risk: if the live card is reachable from card-implementation code, authors will use it to
+"cheat" past the properties layer, reintroducing the SC-3 failure mode the redesign exists to
+eliminate.
+
+**There is no live card on the event.** `event.card` is the single card field and holds a
+`CardRef`. The reference holds the card privately:
+
+```ts
+class CardRef {
+    private constructor(
+        private readonly _card: Card,        // nothing public to reach
+        private readonly _instance: number
+    ) {}
+}
+```
+
+Engine code obtains the live object through a capability that card code does not have:
+
+```ts
+// given to card implementations at setup
+interface ICardStateGetter {
+    getLastKnownProperties(ref: CardRef): IUnitProperties;
+    isInPlay(ref: CardRef): boolean;
+}
+
+// engine-only; not re-exported from card-facing modules
+interface ICardStateInternal extends ICardStateGetter {
+    deref(ref: CardRef): Card | null;
+}
+```
+
+**This works despite events being untyped.** `TriggeredAbilityContext.event` is `any` and
+`AbilityContext.events` is `any[]`, and typing them is out of scope. That does not weaken the
+facade: the getter is a separate parameter whose type is independent of `event`, so a card author
+simply has no `deref` to call. And because no live card is stored on the event, there is nothing
+for `any` to expose.
+
+**What untyped events do cost.** `event.card.power` compiles and yields `undefined` at runtime
+(then `NaN` through arithmetic); `event.card.getPower()` compiles and throws a bare `TypeError`.
+Neither is a compile error.
+
+**Mitigation — throwing decoy accessors on `CardRef`.** Define prototype getters for the known
+card property names that throw a directive message:
+
+```ts
+get power(): never {
+    throw new Error("'power' is not available on a CardRef — use cardStates.getLastKnownProperties(ref).power");
+}
+```
+
+Prototype-level, so there is no per-instance cost. This converts a silent `undefined` into a loud,
+self-documenting failure and substitutes for the missing compile-time check.
+
+**Two lint rules.** The config already scopes rules by path
+(`files: ["server/game/**/*.ts"]` with three custom rules), so this is idiomatic here:
+
+1. **`no-restricted-imports`** for `server/game/cards/**` — blocks importing the engine-internal
+   module that exports `deref`.
+2. **A custom AST rule** flagging direct member access on reference-valued expressions
+   (`event.card.<prop>`, `context.target.<prop>`) inside `cards/**`, directing authors to the
+   getter. [no-event-generated-tokens.mjs](../eslint-rules/no-event-generated-tokens.mjs) is the
+   template — it already matches `events[<idx>].generatedTokens` with the same AST shape, and its
+   header documents the team's practice of using a lint rule as a deliberate stopgap for a
+   type-safety gap.
+
+**Consequence for engine code.** ~86 sites gain an explicit `deref(event.card)` line. That is real
+churn on a controlled surface, and it makes "I am now touching the live object" visible at every
+point rather than implicit in a field read.
+
+**This also resolves R1.** No generation-time `canAffect` needs to be added. `checkEventCondition`
+is installed on every event by `updateEvent` and called by `EventWindow.resolveEvents` before each
+handler, so putting the identity check there gives identity-aware fizzling universally:
+
+```ts
+public override checkEventCondition(event, addlProps = {}): boolean {
+    const card = engine.deref(event.card);     // null if the identity changed
+    if (card == null) return false;            // identity-aware fizzle
+    return this.canAffect(card, event.context, addlProps, GameStateChangeRequired.MustFullyResolve);
+}
+```
+
+Adding a generation-time filter would be a behavior change, since today an illegal target produces
+an event that is later *cancelled*, and `ifYouDo` / `context.events` / trigger windows can observe
+that difference.
+
+> **Status (D-34).** The identity check shown above is **not built**. The rest of D-28 stands: a
+> private card on `CardRef`, the engine-only `deref`, and the facade split. `checkEventCondition` also
+> turned out not to be a universal seam — seven systems override it — so any future universal check
+> belongs in `GameSystem.updateEvent`.
+
+### D-20 to D-23, D-29 in detail — registry lifecycle
+
+**D-20: why footprints are flushed at the action boundary.** LKI only arises during the resolution
+of an ability, when something between the trigger and the resolution removes a card from play. No
+ability resolution spans an action boundary — once the action ends, every trigger has resolved, so
+a card that left play can never again be legitimately referred to in an LKI state through a
+reference.
+
+Retention is therefore not merely unnecessary, it is **actively harmful**: it would silently serve
+stale LKI to code that should not be asking, masking exactly the bugs D-14 exists to surface.
+
+The only legitimate long-lived consumers — state watchers, delayed effects, phase-long ongoing
+effects and cost adjusters — must **mint and hold their own captured copies** while the data is
+still available (requirement 11, D-16, D-26). They must not hold a reference and read through it
+later.
+
+An earlier draft justified the flush by rollback safety instead. That was the wrong justification:
+flushing is justified by **scope**, and rollback safety is a separate concern handled by D-29.
+
+> **Status (2026-11-05).** Superseded by D-39. The reasoning below assumes that anyone asking about a
+> departed identity after the flush wants last known information. But a card that left play for the
+> discard pile keeps its identity, and card code reads it there as it is now: selectors, triggers on a
+> card played back from the discard pile, a leader reading itself on its leader side. The behavior-delta
+> audit found 55 such reads in 41 card files that a tombstone would have turned into a throw
+> (register §G.2).
+
+**D-21: tombstones are required *because* we flush.** After a flush, a departed card whose identity
+never changed (arena → discard preserves identity, §3.14) would hit the "no footprint, instance
+matches" branch and be served a **live** read — SC-15's silent wrong answer. Retaining the instance
+key after dropping its data makes that branch sound:
+
+```ts
+read(ref, field) {
+    const fp = this.footprints.get(ref.key);
+    if (fp) return fp[field];
+    if (this.tombstones.has(ref.key)) throw new Error(`footprint for ${ref.key} was flushed`);
+    if (ref.instance === ref.card.instanceNumber) return ref.card[field];   // soundly current
+    throw new Error(`orphaned ref ${ref.key}`);
+}
+```
+
+D-27 already prevents the worst version of this for in-play-only properties: a live accessor for a
+card in the discard answers `isInPlay()` false, so `power` is not reachable. Tombstones cover the
+ungated characteristics — `traits`, `controller`, `type` — where a torn-down ongoing effect would
+otherwise produce a plausible but wrong value.
+
+**D-29: three lifetimes, not one.**
+
+| Structure | Contents | Flushed at action boundary | Cleared on rollback |
+|---|---|---|---|
+| Footprints | captured characteristics | **yes** | **yes** |
+| Tombstones | identity keys only | no — must outlive the flush to be useful | **yes** |
+| Intern map | canonical `CardRef` per `(card, identity)` | no | **no** |
+
+D-39 removed the tombstones row (step 3.1).
+
+**Why rollback must clear.** `GameStateManager.rollbackToSnapshot`
+([GameStateManager.ts:143-224](../server/game/core/snapshot/GameStateManager.ts)) restores tracked
+state by calling `go.setState(...)` on every `GameObjectBase`, then `afterSetAllState`. The registry
+is not a `GameObject`, so it is untouched. And mid-action rollback is a first-class path —
+`SnapshotManager.ts:335` has an explicit `// if we're in the middle of an action, revert to
+start of action` branch. Without clearing, a footprint minted in the abandoned portion of the
+current action would be served for a re-created identity:
+
+| Step | State |
+|---|---|
+| Timeline 1 | X is at instance 4 carrying an upgrade, leaves play → `footprint[X,4]` has power 5 |
+| Rollback | to start of the current action; the instance counter is restored (verified: `_mostRecentInPlayId` is `@statePrimitive()`) |
+| Timeline 2 | X leaves play again at instance 4, this time without the upgrade — power 4 |
+| Read | footprints are checked first, the timeline-1 entry is found → **5. Wrong.** |
+
+The end of `rollbackToSnapshot`, beside the `afterSetAllState` loop, is the natural hook.
+
+**Why tombstones must clear too.** A tombstone records "this instance departed and its data was
+dropped" — timeline-dependent knowledge. After rolling back into a timeline where the card never
+departed, a surviving tombstone would turn every read of a perfectly live card into a **throw**.
+Converting a wrong value into a crash on a legitimate game is worse than the gap it closes.
+
+**Why the intern map survives.** It holds only `(card, identity)` identity, which is
+timeline-independent: if the replayed timeline brings a card to instance 5 again, returning the same
+canonical reference is correct, because the same `(card, identity)` denotes the same identity. This
+is what D-8 constraint 2 claimed for identity-only structures — true for interning, **not** true for
+tombstones.
+
+**Accepted residual gap.** Clearing tombstones on rollback loses the backstop for departures that
+happened *before* the rollback point. A reference held across that boundary could then take the
+live-read branch. Accepted, because such a reference is already a requirement-11 violation, and
+because a false throw on a live card is the worse failure.
+
+**D-30: footprints are captured at `preResolutionEffects` but committed at handler execution.**
+
+An event can be dead before its handler runs by two routes, and the mint is currently unguarded at
+both:
+
+```ts
+// EventWindow.preResolutionEffects — no filter on cancelled/replaced events
+this._events.forEach((event) => event.preResolutionEffect());
+
+// GameEvent.preResolutionEffect — no canResolve check
+public preResolutionEffect() {
+    if (this._preResolutionEffect) { this._preResolutionEffect(this); }
+}
+```
+
+| Route | Where | Example |
+|---|---|---|
+| Replaced / cancelled at step 3 | `openReplacementEffectWindow` | [ChewbaccaFaithfulFirstMate](../server/game/cards/04_JTL/units/ChewbaccaFaithfulFirstMate.ts) — *"can't be defeated or returned to hand by enemy card abilities"* |
+| Cancelled at step 6 | `resolveEvents` → `event.checkCondition()` (EventWindow.ts:289) | another event in the window makes the target illegal |
+
+In both cases the card **survives**, but under a global registry it would carry a frozen footprint
+and answer with stale characteristics for the rest of the action. Today this is harmless only
+because `event.lastKnownInformation` is per-event and a dead event is never read — it never reaches
+`resolvedEvents` or `context.events`, and no trigger fires for it. Centralizing removes that
+isolation.
+
+**The fix separates capture timing from commit timing:**
+
+- **Capture** at `preResolutionEffects` into a pending map. Simultaneity (SC-5) is preserved because
+  the *data* still reflects pre-window state.
+- **Commit** in the `resolveEvents` loop, for each event that passes `checkCondition()`, immediately
+  before `executeHandler()`. Discard the remainder at window cleanup.
+
+A simple `canResolve` guard on `preResolutionEffect()` would fix only the step-3 route, since step-6
+cancellation happens after minting.
+
+**Note on `when` conditions.** Pass 1 is emitted before the `resolveEvents` loop, so it sees no
+committed footprint. This is correct: no handler has run yet, so the card is still in play and a
+live read returns values **identical** to the staged data. SC-10's determinism argument survives by
+value equality rather than by source identity.
+
+### D-31 in detail — location is a characteristic, not a live query
+
+> **Status (2026-11-05).** Superseded by D-37; see [D-37 to D-39 in detail](#d-37-to-d-39-in-detail--the-default-measured).
+> The consistency requirement below ("do not hold an LKI-eligible reference while asking a live
+> question") asks card implementers to know when last known information applies, which they are not
+> expected to. The cases listed as resolving on their own did not. Selector parameters do not always get
+> live accessors: one for a card in the discard pile got its record, or threw. And the "did it land in
+> the discard pile?" checks needed the identity check that D-34 dropped. The audit found 30 presence
+> reads of a departed card, all wanting the present.
+
+Every property, including `zoneName` and `isInPlay()`, answers about the **moment the properties
+object represents**:
+
+| Subject held | `isInPlay()` means |
+|---|---|
+| Live accessor (no footprint) | in play *now* — the represented moment **is** now |
+| Captured footprint | in play *at capture* |
+
+One name, one rule, identical in form to `power`. The load-bearing part is the **consistency
+requirement**: ask about the subject you hold, and do not hold an LKI-eligible reference while
+asking a live question.
+
+**This supersedes D-3's characteristics/location split and D-15/D-24's "ask the game" rule.** A
+separate live-query API (`cardStates.isInPlay(ref)`, `player.discardZone.contains(ref)`) is not
+needed in card code. The cases previously used to justify it resolve on their own:
+
+- **SC-12 play-origin branching** (`AFineAddition`, `GideonsLightCruiserDarkTroopersStation`,
+  `APrecariousPredicament`) — the targets never left play, so the getter returns a live accessor and
+  `zoneName` is current.
+- **Selector params** — always live accessors; 29 of the 43 `isInPlay()` sites.
+
+Divergence between the two readings occurs only when a footprint exists, which is exactly the LKI
+case — so it is the model working, not an edge case.
+
+**Consequence for migration.** Re-bucketing all 43 `isInPlay()` sites:
+
+| Category | Count | Fate |
+|---|---:|---|
+| Selector params | 29 | Live accessor — unchanged |
+| Accessor guards (`PerilousPosition`, `KillSwitch`, `Shield`, `MaceWinduVaapadFormMaster`) | 4 | Become properties guards |
+| SC-11 live/frozen fallbacks (`CalculatedLethality`, `TheGreatProgenitorFirstOfTheDrengir`, `RavagerFinalImperialCommand` ×2, `MonMothmaClingingToHope`, `LattsRazziDeadlyWhipmaster`) | 6 | **Disappear** |
+| **Survival checks / triggering hacks** (`PoeDameronOneHellOfAPilot`, `UnrefusableOffer`, `ReySkywalker`, `MillenniumFalconLandosPride`, `SneakAttack`, `LuthenRaelDontYouWantToFightForReal` ×2, `PunishingOne`) | ~8 | **Per-case review — must not be migrated mechanically** |
+
+The last row is R6's real content. These sites hold an LKI-eligible reference and ask a live
+question, so their behavior changes. They are workarounds for a separate triggering/rules problem —
+an ability continuing to resolve after its source has been defeated — which is tracked as future
+work and is explicitly **not** a case this design should accommodate.
+[PoeDameronOneHellOfAPilot](../server/game/cards/04_JTL/units/PoeDameronOneHellOfAPilot.ts) is the
+canonical example.
+
+**R7's ordering constraint is accepted.** `isInPlay()` can only be declared on the kind interfaces,
+not the base (declaring both is a hard `TS2320`), so `isUnitCard() && isInPlay()` compiles and the
+reverse does not. Zero bad-order sites exist today, and the failure is a compile error.
+
+**D-22: universal minting**, replacing the five scattered call sites (`DefeatCardSystem`,
+`DamageSystem`, `UseTheForceSystem`, `CardTargetSystem`, `AttackFlow`). Required by "correct by
+default", and affordable because the triggering transitions are rare.
+
+**The trigger is information loss, not merely leaving play** (R4, SC-14). Two cases, both minted at
+`preResolutionEffects`:
+
+| Transition | Footprint |
+|---|---|
+| Leaves play (arena → anywhere) | **in-play** — full characteristics |
+| Visible → hidden (discard/capture → hand/deck/resource) | **out-of-play** — reduced set |
+
+The second case is what R4 exposed: it breaks card identity
+([InPlayCard.ts:433-454](../server/game/core/card/baseClasses/InPlayCard.ts)) but is not a
+leave-play, so the original wording minted nothing and left any reference bound before the move
+unreadable. The reduced field set already exists as
+[buildLastKnownInformation](../server/game/core/event/LastKnownInformation.ts)'s non-arena branch,
+and matches D-27's not-in-play properties type.
+
+Volume stays low: deck → hand and hand → resource are hidden → hidden (no break), and deck →
+discard is hidden → visible (no break). Only discard/capture → hand/deck/resource qualifies.
+
+Cluster minting falls out for free — attached upgrades generate their own contingent leave-play
+events in the same window.
+
+**Mint at `preResolutionEffects`, not at event generation** (R9). `UseWhenDefeatedSystem.ts:75,102`
+construct defeat events for cards that are **still in play**, inside `canAffectInternal`, purely to
+probe `meetsRequirements`; those events never reach an `EventWindow`. Minting at generation would
+freeze a live card's characteristics from a UI legality sweep.
+
+**Footprints carry defeat provenance.** SWU 8.11.1 lists "how the card was defeated or removed from
+play" as part of LKI, and `CardsDefeatedThisPhaseWatcher` already persists
+`wasDefeatedWhileAttacking`, so demand outside the event context is proven.
+
+**D-23: references are transient.** A `CardRef` must never enter tracked state or an undo snapshot.
+The layering:
+
+| | Tracked / serialized | Transient |
+|---|---|---|
+| Card `uuid`, instance counter, watcher entries | ✅ | |
+| `CardRef`, footprints, tombstones, intern map, ability contexts | | ✅ |
+
+Verified that this is satisfiable: `AbilityContext` is a plain class (not a `GameObjectBase`), and
+`OngoingEffect.context` is a plain field, so delayed-effect closures holding references do not
+violate the rule.
+
+**This preserves D-8's interning.** The concern that interned object identity does not survive
+`structuredClone` is moot if references are never cloned. Watchers store `(uuid, instance)`
+primitives plus materialized values, and rehydrate to references and a values object in
+`mapCurrentValue` — the existing `GameObjectId` / `UnwrapRef` pattern.
+
+**Watchers store a complete properties snapshot** rather than hand-picked fields, removing the
+`// TODO: Add more fields if needed` friction and giving card authors one object shape everywhere.
+State growth is negligible at ~10–20 entries per phase.
+
+**Gap to fix during migration:** `IStateWatcherLKIEntry.upgrades` is stored as
+`GameObjectId<IUpgradeCard>[]` — uuid only, no instance — so rehydration yields whatever instance
+the upgrade is at now rather than the captured one. `CardLeftPlayEntry` gets this right by storing
+`card` and `inPlayId` separately; the nested entry does not.
+
+### D-37 to D-39 in detail — the default, measured
+
+**Why a default.** Most card implementers are not expected to know when last known information applies,
+or the rulings behind it. Left to them read by read, it would usually be forgotten, and code mixing the
+two styles would confuse the next reader. So the design needs one default that is right almost
+everywhere, with the exceptions recognized by the engine where it can and named where it cannot. The
+default is last known information, because that is what card text that refers to a departed card
+usually means.
+
+**What the default could not be.** Before step 3.1, the registry-backed getter answered every read of an
+identity with a record from that record, and threw for a tombstoned identity. That mixes two different
+questions about one identity: "what was this card when it left play?" and "what is this card now, in the
+zone it went to?". A card that leaves play for the discard pile keeps its identity (D-5), so both
+questions name the same reference, and the getter could only ever answer the first.
+
+**The measurement.** The behavior-delta audit (register §G.2) recorded every read, from card code, of a
+card that had left play during the action or whose identity was tombstoned, across all 9,012 game specs.
+It recorded the live value and the last known value side by side. With every card opted in, the design
+as built would have thrown at 55 sites, and answered wrongly at 32 presence or candidate sites, in 67
+card files in all.
+
+**The three rules.** Each removes one class of failure without the card implementer having to know
+about it:
+
+| Rule | Removes | Mechanism |
+|---|---|---|
+| D-37: characteristics as last known, presence as now | 30 presence answers that flip | Presence members exist only on the current view, which reads the live card. The last known location gets its own name, `arena` |
+| D-38: a selector's candidate reads the present | 2 candidate answers that change, and 25 throws | The candidate never consults records or tombstones |
+| D-39: no tombstones | the other 30 throws | A still-current identity with no record reads the card as it is now |
+
+Under the three rules the audit found five answers that change, all on characteristics read outside a
+selector. Each is correct or has no effect (register §G.2).
+
+**What the rules do not decide.** Two rulings ask for the present where the default gives last known
+information: an upgrade asking about its own current attachment after it was defeated mid-resolution
+(Darth Maul's Lightsaber, 2025-09-29), and a trait-based defeat trigger for a Clone (2024). Both are
+pending specs in register §F.1, and those cards read the present explicitly when they migrate.
+
+Card code that filters a zone itself, outside a selector, is also asking about the present. D-39 covers
+it when the card left play in an earlier action, and the audit found no case in the same action where the
+value differs. If one appears, D-38 extends to cards taken from a zone.
+
+**Two views, one moment each (the revision of 2026-11-18).** D-37's first form kept a single properties
+object and made its presence members read now, while its characteristics read the record. The answers
+were right at every site the audit checked, but the object mixed two moments with nothing to tell them
+apart: `controller` and `exhausted` answered as the card left play, `activeAttack` and `isInPlay()` as it
+is now. A reader could not tell from a call which moment a member answered about, and the split followed
+SWU 8.11.1's list, which a card author cannot be expected to know. So presence moved onto a view of its
+own. The last-known view (`getLastKnownProperties`) holds characteristics only; the current view
+(`getCurrentProperties`) holds the card as it is now, presence included. Every view answers about one
+moment, as under D-31, and the call names it. The answers did not change: the audit's getter check
+gives the same result as before the revision.
+
+The structure also catches the likelier mistake. Someone asking "did it survive?" of the default view
+cannot compile `getLastKnownProperties(x).isInPlay()`; the only way to ask is the current view. Under
+D-31 that line compiled and answered "yes" for a card that had just left play, and under D-37's first form
+it compiled and answered correctly but gave no sign of which moment it read.
+
+**Naming.** D-27's guard cannot be called `isInPlay()` on the last-known view. Card code uses that name
+for the presence question ("did it survive?"), as `Card` does, and the question has to stay off the
+last-known view. The guard is `wasInPlay()`, with `asInPlay()` as the asserting form; the tense says
+which moment it asks about. On the current view the guard is `isInPlay()`, with `Card`'s meaning, and
+`asInPlay()`. The asserting form is the same on both views, because it is always read after the call
+that names the view; it was `asWasInPlay()` on the last-known view until 2026-11-19.
+
+TypeScript's spelling hint points the likelier mistake the wrong way: on the last-known view,
+`.isInPlay()` fails with "Did you mean 'wasInPlay'?", and `wasInPlay()` is true for a unit that just left
+play. The second review of 2026-11-19 proposed declaring the presence methods there as uncallable entries
+whose error names `getCurrentProperties`, or renaming `wasInPlay()` away from `isInPlay()`. A maintainer
+chose to leave it as it is. The one location shape that wants last known information is setting a `zoneFilter` from a
+card's zone ("in the same arena"), and that is what `arena` is for. A lint rule from step 3.4 can point
+there.
+
+One data point shaped the name. #3167 (2026-11-13) added `defeated.isInPlay()` to HK-47 on a properties
+object, meaning "was it in play when it was defeated?", D-31's sense. So a developer working with
+properties objects read the name as the moment. D-37's first form renamed the guard `hasInPlayStats()`,
+which avoided the clash but described what the guard unlocks rather than the question it asks.
+`wasInPlay()` is the question HK-47's author was asking. Both mistakes fail loudly: asking the
+last-known view whether a card is in play now does not compile, and asking the current view whether a
+defeated card was in play answers no on the ability's main path, which its own spec catches.
+
+**The trade.** Card code that asks both kinds of question about one card makes two calls. That is the
+cost of seeing the moment of each read. The sweep can still map each existing read by its form:
+presence members go to the current view and everything else to the last-known view, a split the code
+base already makes informally (`lastKnownInformation.arena` beside `card.zoneName`, §3.11). No existing
+card needs a judgment call.
+
+### D-3 in detail
+
+A card reference answers two different kinds of question:
+
+**① "What was/is this card?" — characteristics.**
+`power`, `hp`, `cost`, `type`, `traits`, `controller`, `damage`, `exhausted`, the arena it was in,
+the upgrades it had, its parent card.
+
+Resolves to the card-copy's last known state — which, while the card is still current, *is* its
+live state. One timepoint per card-copy: the moment it departed. **Correct in every ability slot,
+with no slot awareness required.**
+
+**② "Where is this card now / act on it" — present game state.**
+`zone`, zone membership, and passing the card to a system as a target.
+
+Always live. Arguably not a property of a snapshot at all, but a query about present game state
+that merely uses the card as an identifier.
+
+### Framings that were considered and rejected
+
+- **Per-property freeze classification** — rejected; the discriminator is the *kind of question*,
+  not the property.
+- **Per-ability-slot timepoint** ("trigger code is frozen, effect code is live") — rejected on
+  evidence. Frozen reads dominate *late* slots too (~30 sites), and
+  [GarSaxonViceroyofMandalore.ts](../server/game/cards/02_SHD/leaders/GarSaxonViceroyofMandalore.ts)
+  needs both within a *single* `targetResolver`.
+- **Materialized value snapshots** ("Model A") — rejected; conflicts with passing references
+  around, and pays full derived-stat cost on every read.
+
+---
+
+## 3. Insights about current behavior
+
+### 3.1 Card properties are derived, not stored
+
+`getPower()` / `getHp()` do not read a field.
+[getModifiedStatValue](../server/game/core/card/propertyMixins/UnitProperties.ts) folds printed
+values with live ongoing effects, attached upgrades, Grit (reads current damage) and Raid (reads
+attacking status). `traits`, `type`, keywords and restrictions are similarly computed.
+
+**Consequence:** when a card leaves the arena its ongoing effects are torn down, so these values
+become **unrecoverable**. Any footprint must be *eagerly materialized* at capture time. This is
+the fundamental constraint that makes pure lazy evaluation impossible.
+
+### 3.2 Property access is zone-gated by assertion
+
+[assertPropertyEnabledForZone](../server/game/core/card/Card.ts) throws when a property is read in
+a zone where it does not apply. `parentCard`, `upgrades`, `inPlayId`, `damage` and others do this.
+
+**Consequence:** reading a departed card's state is frequently a hard crash, not merely a wrong
+value. This is the pressure that produced the opt-in LKI mechanism.
+
+### 3.3 `when` conditions are evaluated twice
+
+Trigger conditions run once **before** handlers (card still in arena) and again **after** handlers
+(card has moved), deduped by `(ability, event)`. See special-cases SC-10.
+
+**Consequence:** a `when` that reads live state is non-deterministic with respect to which pass
+evaluates it. Resolving characteristics to the event moment makes `when` deterministic — this is
+an argument *for* D-3, not merely a compatibility concern.
+
+### 3.4 LKI capture is window-batched, and that is load-bearing
+
+Capture happens at the event window's `preResolutionEffects` step — batched across every event in
+the window, before any handler runs. This is what makes simultaneously defeated units snapshot at
+the same instant. See special-cases SC-5.
+
+### 3.5 Today's LKI is shallow and opt-in
+
+- A flat 13-field struct built by three hardcoded branches (non-arena / unit / upgrade)
+- `upgrades` and `parentCard` are captured as **live card references**, not snapshots
+- Attached via two producers that capture at **different timepoints** (SC-1)
+
+### 3.6 There is a second, parallel LKI system
+
+State watchers keep their own lossier copy (`IStateWatcherLKIEntry`: traits, type, power, arena,
+upgrades, with a `TODO: Add more fields if needed`), scoped to an entire **phase** rather than an
+ability resolution. Unlike event LKI it **is** tracked state. See special-cases SC-6.
+
+### 3.7 Copy identity exists but is awkward to read
+
+`_mostRecentInPlayId` is exposed through two mutually exclusive accessors that **throw** outside
+their applicable zone. Callers work around this with
+`card.isInPlay() ? card.inPlayId : card.mostRecentInPlayId`. See special-cases SC-7.
+
+**Note:** the counter is incremented on entering play *and* on entering a hidden zone, but these
+are **not** two different concepts — both express the single idea "identity continuity is broken"
+(a new copy per SWU 8.5.4, or information loss). Fusing them is correct. What genuinely needs
+separating is *footprint minting* from *identity break* — see D-5.
+
+### 3.8 Idiom 1 is a reference-validity check, not a location read
+
+The "did it land in the discard?" checks catalogued in special-cases SC-12 are mostly a **hack to
+enforce fizzling**: an effect targeting a card in the discard must not resolve if the card has
+moved between the trigger and the effect's resolution.
+
+Re-classifying the 8 sites:
+
+- **Fizzle hacks (~5)** — `Bothan5NewRepublicPrisonShip`, `DisplayPiece`, `OldDakaOldestAndWisest`,
+  `OneMustDestroyToCreate`, and `BogaLoyalVaractyl` (a phase-scoped variant; since rewritten by #2997,
+  see SC-12). These are asking
+  *"is my reference still valid?"*, not *"where is this card?"*
+- **Play-origin branching (3)** — `AFineAddition`, `GideonsLightCruiserDarkTroopersStation`,
+  `APrecariousPredicament`. All choose between `PlayFromHand` and `PlayFromOutOfPlay` based on
+  which zone the card is being played from. These targets **never left play**, so no footprint is
+  involved and read-through gives live values anyway. **Zero impact.**
+
+The fizzle hacks decompose into two separate mechanisms:
+
+1. **Reference validity** — is this still the same copy? Comes **free** from copy-id comparison
+   under D-5.
+2. **Target legality** — does the card still satisfy the ability's stated zone requirement? A
+   framework concern.
+
+**Verified that (1) and (2) are not currently enforced for these cases.**
+[CaptureSystem.canAffectInternal](../server/game/gameSystems/CaptureSystem.ts) with
+`fromOutOfPlay: true` only checks `card.isUnitCard()` — it does not verify the card is still in the
+discard. So `Bothan5`'s manual zone check is **load-bearing**, and without it the capture would
+incorrectly succeed on a card that had since moved to hand.
+
+**Consequence:** most of Idiom 1 should become reference-validity checks rather than location
+reads, which shrinks D-4's scope considerably and promotes open question 7 (handle-to-live
+resolution) ahead of it.
+
+### 3.9 Rule 8.11 adds two requirements not currently captured
+
+From the official rules text:
+
+> 8.11.1. Last Known Information includes the attributes of the card, the controller of the card,
+> the modifiers applied to that card, the card's ready/exhausted status, upgrades attached to that
+> card, **and how the card was defeated or removed from play**.
+
+Defeat provenance is part of LKI by rule. Today it lives as *event-level* metadata
+(`defeatSource`, `isDefeatedByAttacker`, `isDefeatedWhileAttacking` set by
+[DefeatCardSystem](../server/game/gameSystems/DefeatCardSystem.ts)), separate from
+`ILastKnownInformation`. A footprint should arguably carry it.
+
+> 8.11.2. Last Known Information is **only reference information**. Other abilities that were on a
+> card that left play are not active while resolving its "When Defeated" abilities.
+
+A footprint must be **pure data** — it must not resurrect constant abilities or ongoing effects.
+This is a hard guardrail on any implementation that forwards unknown reads to the live card object
+(see open question 8, `Proxy` pass-through), which could accidentally re-expose ability machinery.
+
+Note also that 8.11.1 scopes LKI to a card "no longer **in play**" — confirming the mint trigger is
+*leaving play*, not *changing zone*.
+
+### 3.10 Engine-supplied selector params are live by construction
+
+In `cardCondition`, `matchTarget`, `attackerCondition` and similar, the `card` parameter is handed
+in by the engine *from a live zone query*. Such a card is present by definition, so frozen state
+never applies. This accounts for **~43% of all location reads** in card implementations and means
+they need no migration at all.
+
+### 3.11 The codebase already gropes toward the characteristics/location split
+
+`ILastKnownInformation` carries `arena` — the zone it was in, frozen — as a field *separate* from a
+live `card.zoneName` read. And
+[AsajjVentressIWorkAlone.ts](../server/game/cards/04_JTL/leaders/AsajjVentressIWorkAlone.ts) writes
+`lastKnownInformation?.arena ?? ifYouDoContext.target.zoneName`, explicitly treating them as two
+different things. D-3 formalizes a distinction the code already makes informally.
+
+### 3.12 Card authors are already hand-rolling read-through
+
+Seven cards manually implement "use last-known if present, otherwise live" — exactly the semantics
+D-1 provides automatically. See special-cases SC-11. This is the strongest evidence that D-1
+matches author intent.
+
+### 3.13 SWU 8.5 uses "copy" for two unrelated concepts
+
+This is a **naming hazard** for the design.
+
+**8.5.1–8.5.3 — "copy" = printed-attribute equivalence between different physical cards.**
+Two cards are copies if they share all printed attributes. Used by card text like
+[InspectorsShuttle](../server/game/cards/06_SEC/units/InspectorsShuttle.ts)
+("for each copy of the named card in their hand"),
+[JumpToLightspeed](../server/game/cards/04_JTL/events/JumpToLightspeed.ts)
+("the next time you play a copy of that unit"), and
+[Clone](../server/game/cards/03_TWI/units/Clone.ts) ("enters play as a copy of").
+
+**8.5.4 — "new copy" = a new instance of the *same* physical card**, created when it leaves and
+re-enters play. This is the identity concept our design needs.
+
+Naming a handle's identity field `copyId` / `CardCopyId` would collide with the 8.5.1 sense that
+card authors already use. Prefer a term like *instance* or *identity*.
+
+### 3.14 Identity break: re-entering play, or entering a hidden zone
+
+> 8.5.4. Whenever a card leaves and later re-enters play, it is considered a "new copy"…
+> **It continues to be considered a new copy even if it changes zones.**
+
+The rule ties identity break to **re-entering play**, and confirms that ordinary zone changes do
+not create further new copies.
+
+The engine also increments on entering a hidden zone
+([InPlayCard.ts](../server/game/core/card/baseClasses/InPlayCard.ts)), which is **correct and
+necessary**: once a card enters Hand, Resource or Deck, all tracking information about it is lost,
+so whenever it becomes visible again it must necessarily be treated as a new instance. For all
+practical purposes, entering a hidden zone amounts to becoming a new copy.
+
+So the two triggers are:
+
+| Trigger | Zones | Rationale |
+|---|---|---|
+| Re-enters play | any → arena | SWU 8.5.4, new copy |
+| Enters a hidden zone | any → Hand / Resource / Deck | Tracking information lost |
+
+Note that **Discard and Capture are visible**, so arena → discard preserves card identity: a
+defeated unit in the discard is still the same instance it was in the arena.
+
+### 3.17 Every `inPlayId` usage in the repo is an instance-equality comparison
+
+75 sites reference `inPlayId` / `mostRecentInPlayId`: **35** in state watchers, **22** in core,
+**18** in card implementations. Reviewing all of them, they do exactly one thing — compare a
+`(card, identityId)` pair against another to ask *"is this the same instance?"*
+
+> *Phase-0 inventory. Re-measured on 2026-11-01: 87 lines mention `inPlayId` or `mostRecentInPlayId`, of
+> which 48 are in state watchers, 27 in core and 12 in card files. Register §E lists the card files. Two
+> cards below no longer hand-roll it, and Mon Mothma has since been migrated.*
+
+Every site hand-writes the pair comparison:
+
+```ts
+// VanguardAce.ts:28, LothalInsurgent.ts:29
+cardPlay.card !== context.source || cardPlay.inPlayId !== context.source.inPlayId
+
+// MillenniumFalconLandosPride.ts:26
+entry.card === context.source && entry.inPlayId === context.source.inPlayId
+
+// UndercoverOperation.ts:28
+entry.card === card && card.canBeInPlay() && entry.inPlayId === card.inPlayId
+
+// AsajjVentressCountDookusAssassin.ts:31, AnakinsPodracerSoWizard.ts:28
+attackEvent.attacker !== context.source || attackEvent.attackerInPlayId !== context.source.inPlayId
+
+// LattsRazziDeadlyWhipmaster.ts:37
+x.card === thenContext.source && x.inPlayId === thenContext.source.mostRecentInPlayId
+
+// ObiWanKenobiFindingWhatDoesntExist.ts (since rewritten)
+!card.canBeInPlay() || card.mostRecentInPlayId === targetedCard.mostRecentInPlayId
+
+// TheEmperorsLegion.ts (since rewritten)
+unit.mostRecentInPlayId === defeatedInPlayId
+
+// KylosTieSilencerRuthlesslyEfficient.ts:28, SalvagedBlaster.ts:30
+entry.discardedPlayId === context.source.mostRecentInPlayId
+```
+
+The watchers additionally **store** the pair — `DefeatedCardEntry { card, inPlayId, ... }`,
+`CardLeftPlayEntry { card, inPlayId, ... }`, `InPlayUnit { unit, inPlayId }` — which is the handle
+concept, hand-rolled and duplicated per watcher.
+
+Six sites must additionally hand-roll the zone-gated accessor workaround (SC-7):
+`CardsDefeatedThisPhaseWatcher.ts:76`, `UnitsHealedThisPhaseWatcher.ts:41`,
+`UnitsDamagedThisPhaseWatcher.ts:41`, `MonMothmaClingingToHope.ts` (since migrated), and
+`LastKnownInformation.ts:64,81`.
+
+**Consequences for the design:**
+
+1. Instance identity must be a **first-class comparable value**, so all 75 sites collapse to a
+   single equality check rather than a hand-written pair comparison.
+2. It must be readable **without throwing**, regardless of zone (removing the 6 ternaries).
+3. Watcher entry types should store a handle rather than `(GameObjectId, number)` pairs.
+4. Because every existing usage is already identity-aware, making handle equality identity-aware
+   is **consistent with intent** at these 75 sites — the risk in open question 2 is confined to the
+   ~359 sites that compare bare card references *without* an identity check.
+
+---
+
+### 3.15 8.5.4 reinforces that footprints are pure data
+
+> …does not regain any modifiers or reapply any effects from when it was previously in play.
+
+Combined with 8.11.2 ("only reference information"), this is a second, independent statement that a
+returning card must not resurrect prior state — and that a footprint must never be a live view onto
+ability machinery.
+
+### 3.16 `MonMothma` already hand-rolls the handle concept
+
+[MonMothmaClingingToHope.ts:24-42](../server/game/cards/06_SEC/units/MonMothmaClingingToHope.ts)
+tracks chosen units as explicit `{ card, inPlayId }` pairs — a hand-rolled handle — and compares
+identity copy-aware:
+
+```ts
+private attackWithUnitAbility(chosenCards: { card: IUnitCard; inPlayId: number }[], ...)
+...
+cardCondition: (card, context) => card !== context.source &&
+    !chosenCards.some((chosen) => chosen.card === card && card.isUnitCard() && chosen.inPlayId === card.inPlayId),
+...
+const targetInPlayId = context.target.isUnitCard() && context.target.isInPlay()
+    ? context.target.inPlayId : context.target.mostRecentInPlayId;
+```
+
+The last line is also a hand-rolled workaround for the zone-gated accessors of SC-7. This card is
+strong evidence for both the handle abstraction and a total, never-throwing identity accessor.
+
+### 3.18 Only `InPlayCard` descendants have an identity counter
+
+The class hierarchy determines which cards can express card identity at all:
+
+| Card kind | Extends | Has counter? | Zones occupied |
+|---|---|---|---|
+| `BaseCard` | `Card` (via mixins) | ❌ | Base only — never moves |
+| `EventCard` | `PlayableOrDeployableCard` | ❌ | Hand, Deck, Discard, Resource |
+| `NonLeaderUnitCard` / `LeaderUnitCard` | `InPlayCard` | ✅ | Hand, Deck, Discard, Resource, Arenas, Capture |
+| `UpgradeCard` | `InPlayCard` | ✅ | …plus Arena (attached), Base (Fortify) |
+| `TokenUnitCard` / `TokenUpgradeCard` | `InPlayCard` | ✅ | Arena, OutsideTheGame |
+| `TokenCard` (Force / Credit) | `InPlayCard` | ✅ | **Base**, OutsideTheGame |
+
+Two structural problems:
+
+1. **`BaseCard` and `EventCard` have no identity concept at all.** Any universal handle type must
+   define what identity means for them.
+2. **Force and Credit tokens are `InPlayCard`s that live in the Base zone**, where
+   [isInPlay()](../server/game/core/card/baseClasses/InPlayCard.ts) returns `false` (it is true only
+   for arenas, or Base for an attached upgrade). So `inPlayId` would **throw** for them. They avoid
+   it today only because `buildLastKnownInformation`'s non-arena branch omits `inPlayId` entirely —
+   meaning **LKI for non-arena cards currently carries no identity at all**, including the Force
+   token captured by [UseTheForceSystem.ts:62](../server/game/gameSystems/UseTheForceSystem.ts).
+
+### 3.19 The zone-gated accessors have produced latent fragility
+
+[CardsPlayedThisPhaseWatcher.ts:71-72](../server/game/stateWatchers/CardsPlayedThisPhaseWatcher.ts):
+
+```ts
+parentCardInPlayId: event.card.isUpgrade() && event.card.parentCard?.canBeInPlay() ? event.card.parentCard.inPlayId : null,
+inPlayId: event.card.inPlayId ?? null,
+```
+
+- Line 72's `?? null` **cannot** protect against a throw. It works only because `EventCard` lacks
+  the property entirely (yielding `undefined`) while `InPlayCard` has a throwing getter — i.e. it
+  depends on two different failure modes coincidentally producing the same result.
+- Line 71 guards with `canBeInPlay()` (a type predicate, always true for `InPlayCard`) rather than
+  `isInPlay()` (a zone check). An `InPlayCard` parent that is not in an arena would throw.
+
+Both are symptoms of the same root cause as the 6 hand-rolled ternaries: there is no total,
+never-throwing way to ask a card for its identity.
+
+### 3.20 The properties interface is small, and card code barely touches engine machinery
+
+Frequency analysis of member accesses on card-typed receivers across `server/game/cards/**`
+(receivers: `context.source`, `context.target`, `thenContext.target`, `ifYouDoContext.target`,
+`event.card`, and `card` / `unit` / `upgrade` / `attacker` parameters):
+
+**76 distinct members, ~2,029 accesses.** The distribution is steeply power-law — the top 10
+members account for ~67% of all accesses, the top 20 for ~84%.
+
+By category:
+
+| Category | Accesses | Examples |
+|---|---:|---|
+| **Type guards** | ~530 (26%) | `isUnit` 338, `isUpgrade` 50, `isNonLeaderUnit` 37, `isBase` 17, `hasCost` 19, `canBeExhausted` 14 |
+| **Characteristics** | ~1,050 (52%) | `hasSomeTrait` 272, `controller` 139, `cost` 120, `title` 106, `getPower` 74, `damage` 54, `hasSomeAspect` 46, `exhausted` 40, `unique` 35, `remainingHp` 34, `upgrades` 29 |
+| **Relational** | ~176 | `parentCard` 121, `isUpgraded` 29, `parentUnit` 21 |
+| **Location** | ~134 | `zoneName` 78, `isInPlay` 37, `zone` 19 |
+| **Attack state** | ~74 | `activeAttack` 37, `isAttacking` 23, `isDefending` 14 |
+| **Identity** | ~17 | `inPlayId` 9, `mostRecentInPlayId` 5, `uuid` 3 |
+| **Engine machinery** | **~15 (0.7%)** | `getTriggeredAbilities` 5, `canAttach` 5, `canRegisterTriggeredAbilities` 3, `game` 1 |
+
+**Three consequences for the design:**
+
+1. **The properties interface can be much smaller than `Card`.** Card implementations touch engine
+   machinery in only ~0.7% of accesses, so excluding mutation and ability-registration methods
+   costs almost nothing — and directly satisfies SWU 8.11.2 (§3.15). This is what makes a parallel
+   properties hierarchy tractable rather than a full mirror of `Card`.
+2. **Type guards must be first-class on the properties object.** At 26% of all accesses they are
+   the single largest category after characteristics, so `isUnitCard()` and friends have to narrow to
+   properties types, not card types. This is the main mirroring work, and D-27 adds `isInPlay()` to
+   the same mechanism.
+3. **Properties objects need query methods, not just data fields.** `hasSomeTrait` (272) is the
+   second most common access overall, and `remainingHp` (34) is derived from `getHp()` and `damage`.
+   A plain frozen record would not serve these.
+
+### 3.21 Most `isInPlay()` calls are accessor guards, not game questions
+
+Of the 43 `isInPlay()` call sites in `server/game/cards/**`, the majority exist to prevent a
+zone-gated accessor from throwing (§3.2), not to ask a rules question:
+
+```ts
+matchTarget: (card, context) => card.isUnitCard() && card.isInPlay() && card.isAttacking() &&
+    card.activeAttack.getAllTargets().includes(context.source.parentUnit),
+//  ^^^^^^^^^^^^^^^ isInPlay() guards this from throwing
+```
+
+[activeAttack](../server/game/core/card/propertyMixins/Damage.ts) asserts
+`assertPropertyEnabledForZoneBoolean(this._attackEnabled, 'activeAttack')`, so reading it out of
+play is a crash rather than a wrong answer.
+
+| Category | Count | Fate under the snapshot model |
+|---|---:|---|
+| Guards against a throwing accessor | ~17 | **Evaporate** — captured characteristics never throw |
+| SC-11 hand-rolled live/frozen fallbacks | ~7 | **Collapse** — read-through removes the branch |
+| Genuine "did it survive?" questions | ~19 | Need an explicit live query |
+
+Guard breakdown: `activeAttack` / `isAttacking()` / `isDefending()` — 12 sites (`JynErsoResistingOppression`,
+`Electrostaff`, `DeadlyVulnerability`, `IHaveTheHighGround`, `VelSarthaOnePathOneChoice`,
+`ScionShuttleAtMorgansBidding`, `LandoCalrissianEyesOpen`, `CassianAndorLayLow`, `CloneDiveTrooper`,
+`AwakenedExogorth`, `GoldLeaderFastestShipInTheFleet`, `MirajScintelTheWeakDeserveToKneel`);
+`parentCard` — 3 (`PerilousPosition`, `KillSwitch`, `Shield`); `getPower()` / `damage` — 2
+(`InsurgentCamp`, `MaceWinduVaapadFormMaster`).
+
+**Consequence:** roughly 24 of 43 sites disappear rather than migrate. This is an argument for the
+snapshot model independent of LKI correctness — it removes a class of defensive boilerplate that
+exists only because live property access is zone-gated. Net line count in card implementations
+likely decreases.
+
+> **Correction (see SC-17 and D-27).** The conclusion above is wrong for the ~17 accessor guards.
+> Those guards encode a real semantic distinction — `power` is a property of a unit *in play* (or of
+> the LKI of a unit that was in play), while `printedPower` is the distinct concept for a card that
+> is not in play. The guards are therefore **preserved as type-narrowing guards** in nearly identical
+> syntax, and the gain is safety (compile-time instead of runtime) rather than line count. Only the
+> ~7 SC-11 fallbacks genuinely collapse.
+
+---
+
+## 4. Measurements
+
+Useful for sizing the migration and for sanity-checking claims. These are the phase-0 figures, taken on a
+tree with 2,058 card files; the card directory has since grown past 2,080. Re-measure before relying on
+one. Figures re-measured since are cited where they are used (§7, phase 3.2 and phase 4).
+
+| Metric | Value |
+|---|---:|
+| `.ts` files under `server/` | 2,455 |
+| Card implementation files | 2,058 |
+| Card files reading card properties directly | ~1,028 |
+| Direct property read sites in `cards/` | ~1,675 |
+| Spec files / `describe` blocks | 2,116 / 4,221 |
+| Type-guard methods on `Card` (`this is X`) | 27 |
+| LKI consumers (all slots) | ~50 across ~45 files |
+| — of which in `when` / `aggregateWhen` | ~21 |
+| — of which in late slots (`condition`, `then`, `ifYouDo`, `immediateEffect`, `contextTitle`, `targetResolver`) | ~30 |
+| Hand-rolled live/frozen fallbacks | 7 |
+| Hops through `lastKnownInformation.card` to live state | **1** (Dengar) |
+| Reference identity comparisons (`===`/`!==`/`includes`) | ~359 across ~323 files |
+| Location reads (`.zoneName`, `.zone`, `.isInPlay()`) | 144 |
+| — structurally immune (engine-supplied candidates) | ~62 |
+| — genuinely affected by freezing | **~16** |
+| `inPlayId` / `mostRecentInPlayId` sites | 75 |
+| — in state watchers | 35 |
+| — in `core/` | 22 |
+| — in `cards/` | 18 |
+| — hand-rolling the zone-gated accessor ternary | 6 |
+| Distinct members accessed on card receivers in `cards/` | 76 |
+| — total accesses | ~2,029 |
+| — share taken by top 10 members | ~67% |
+| — share that is engine machinery | **~0.7%** |
+| Files reading 2+ properties off one receiver in an expression | 347 |
+| `isInPlay()` sites in `cards/` | 43 |
+| — accessor guards that evaporate under snapshots | ~17 |
+| — SC-11 fallbacks that collapse | ~7 |
+| — genuine live "did it survive?" queries | ~19 |
+
+---
+
+## 5. Requirements
+
+1. **Correct by default.** A card implementation that does nothing special must get last-known
+   state for a departed card. *D-37 to D-39 say what the default is: characteristics read as last
+   known on the last-known view, while presence and a selector's candidate read the present, on the
+   current view.*
+2. **Eager materialization at departure.** Derived values cannot be reconstructed after ongoing
+   effects are torn down (§3.1), so a footprint must be captured while the card is still in play.
+3. **Window-batched capture.** Simultaneity semantics must be preserved (§3.4, SC-5).
+4. **References must survive being passed around** and stored across steps within an action.
+5. **Instance identity must be comparable** and available without throwing, for every card kind, so
+   the 75 hand-rolled pair comparisons (§3.17) collapse to one check.
+6. **References dereference back to live objects automatically** at the system boundary (D-6, D-7),
+   with fizzle semantics when the identity no longer matches. *Not built — dropped by D-34. The
+   engine-only `deref` exists, but nothing calls it.*
+7. **No silent fallback to live state.** A read that cannot be served correctly fails loudly rather
+   than returning a wrong value — this is the failure mode of the current design. *Relaxed by D-39 for
+   identities that are still current. After the flush they read live, which is how a card picked up
+   again from the discard pile has to be read. A reference to an identity that no longer exists still
+   throws.*
+8. **Incrementally migratable.** A big-bang change across ~1,028 files is not viable.
+9. **Reference validity is first-class.** Most "is it still in the discard?" checks are really "is
+   this reference still valid?" (§3.8, SC-12). Instance comparison answers this; the ability's own
+   zone requirements remain a framework concern.
+10. **Footprints are pure reference data** (SWU 8.11.2) — they must not reactivate abilities or
+    ongoing effects — and are **deeply immutable** once minted (D-17).
+11. **A `CardRef` must not outlive the action in which it was created, for the purpose of reading
+    properties.** LKI is scoped to the span between a trigger and its resolution, which never
+    crosses an action boundary. Any holder that persists beyond that — state watchers, delayed
+    effects, phase-long ongoing effects and cost adjusters — must **mint and hold its own captured
+    copy** while the data is still available (D-16, D-20, D-26). Identity comparison between
+    references remains valid indefinitely, because the intern map survives (D-29). *Since D-39 nothing
+    enforces this at runtime. It is guidance, and delayed effects are migrated by hand (SC-20).*
+12. **Multiple footprints for one card must coexist** within an action, keyed by instance, with
+    references bound at event time (SC-13).
+13. **No global cache requiring invalidation.** Live property reads pass through to the card;
+    captured values are immutable. Neither needs a state-version signal (D-25).
+14. **`power` and `printedPower` remain distinct concepts** (D-27, SC-17). In-play-only properties
+    are reachable only after narrowing, preserving the guard that reading `power` from a card in
+    hand is an error. *Under D-37 the guard is `wasInPlay()` on the last-known view and `isInPlay()` on
+    the current view.*
+
+---
+
+## 6. Review findings
+
+An adversarial review (2026-09-20) verified the plan against source and found **13 issues, 8 of
+them blocking**. Several invalidated claims made earlier in this document. All blocking findings are
+now resolved; three non-blocking items remain, noted inline.
+
+These are design history. R1 and R2 were closed by D-28's dereference design, and the identity check that
+design relied on was later dropped (D-34), while `event.card` becoming a reference is a phase-4 end state.
+Read "Resolved" as "the design now accounts for it", and see
+[Decided but not built](#decided-but-not-built) for what the code does today.
+
+### Blocking
+
+| ID | Finding | Affects |
+|---|---|---|
+| **R1** | ~~**D-7's stage-1 legality check does not exist for card targets.**~~ **Resolved by D-28.** The finding stands — `CardTargetSystem` overrides `queueGenerateEventGameSteps` (CardTargetSystem.ts:46) and pushes `generateRetargetedEvent` unconditionally at :127 and :132, never calling `canAffect`. But stage 1 does not need to be added: `checkEventCondition` is installed on every event and runs before every handler, so the identity check goes there. Adding a generation-time filter would be a behavior change. | D-7 → D-28 |
+| **R2** | ~~**Dereferencing at generation destroys the information needed to fizzle.**~~ **Resolved by D-28.** `event.card` holds a `CardRef`, not a live `Card`, so the instance survives to resolution. The three-audience conflict dissolves because there is no live card on the event: engine code derefs through a capability absent from the card-facing facade. | D-6, D-7 → D-28 |
+| **R3** | ~~**Mid-action rollback leaves stale footprints, and tombstones make it worse.**~~ **Resolved by D-29.** Both halves confirmed: rollback restores tracked state only (GameStateManager.ts:143-224) and mid-action rollback is first-class (SnapshotManager.ts:335). Fix: clear footprints **and** tombstones at the end of `rollbackToSnapshot`; the intern map survives because identity is timeline-independent. The residual `OngoingEffect.context` staleness is pre-existing and largely self-limiting — effects created in the abandoned portion are removed by rollback via `cleanupOnRemove`. | D-0, D-20, D-21 → D-29 |
+| **R4** | ~~**SC-14's "everything else: instance does not change" is false.**~~ **Resolved by D-22/SC-14 rewrite.** Confirmed: visible → hidden increments with no mint (InPlayCard.ts:433-454), and 15 card files perform discard → hand. Fix: generalize the mint trigger from "leaves play" to "information is lost", adding an out-of-play footprint — whose reduced field set already exists as `buildLastKnownInformation`'s non-arena branch. **Traced all plausible candidates: none breaks today** (the deck → discard direction does not increment; `ChewbaccaFaithfulFirstMate` is a pre-handler replacement effect; `PurrgilUltra` returns from the arena; no watcher listens to `OnCardMoved`). Latent gap, not an active regression. | SC-14, D-22 |
+| **R6** | ~~**`isInPlay()` is overloaded with two incompatible meanings.**~~ **Resolved by D-31.** There is one meaning — "at the moment this object represents, was it in play" — so no second API is needed. The real content is that **~8 sites** hold an LKI-eligible reference while asking a live question and will change behavior; they are workarounds for a separate triggering problem and need per-case review rather than mechanical migration. | D-27, SC-17, §3.21 → D-31 |
+| **R8** | ~~**§3.10 and D-24 directly contradict each other.**~~ **Resolved: selector params become `CardRef`**, consistent with D-24 and D-28. §3.10's *semantic* claim stands — a selector param is always present, so LKI never applies to it — but its *migration* claim ("no migration at all") was wrong, because the parameter's type changes. Live `Card` params were rejected because they break identity comparison against refs ([GarSaxon:39](../server/game/cards/02_SHD/leaders/GarSaxonViceroyofMandalore.ts), and Boga, whose comparison #2997 has since removed) — the D-8 constraint 3 hazard, silently. **Verified scale: 733 occurrences across 645 files**; §4's measurements and R13's sizing must be updated. | §3.10, D-24, §4 |
+| **R9** | ~~**"Universal minting on leave-play event *generation*" would poison the registry.**~~ **Resolved** in the D-22 detail section: minting is explicitly at `preResolutionEffects`, not at event generation. `UseWhenDefeatedSystem.ts:75,102` generate defeat events for in-play cards inside `canAffectInternal` purely to probe `meetsRequirements`, and those events never reach an `EventWindow`. | D-22 |
+| **R10** | ~~**A fourth SC-13 invariant is missing: footprints can be minted for events that never resolve.**~~ **Resolved by D-30.** Confirmed and broader than reported: `GameEvent.preResolutionEffect()` has **no `canResolve` guard** and `EventWindow.preResolutionEffects()` iterates all events unfiltered, so an event already replaced at **step 3** also mints. Real case: [ChewbaccaFaithfulFirstMate](../server/game/cards/04_JTL/units/ChewbaccaFaithfulFirstMate.ts) replaces an enemy defeat — the unit survives but would carry a frozen footprint for the rest of the action. | SC-13 → D-30 |
+| **R13** | **Requirement 8 (incremental migration) is asserted, not designed.** `tsc` enumeration is completeness, not incrementality. Under D-10, the moment `event.card` changes type every consuming site goes red at once — the big-bang requirement 8 rules out. No staging mechanism is described. | Requirement 8, Q1 |
+
+### Non-blocking
+
+| ID | Finding | Affects |
+|---|---|---|
+| **R5** | **D-25's "cached per reference" contradicts "no invalidation needed."** The *choice of backing* is not invariant: cache `ref → LiveProperties` before departure, mint a footprint, and the cache serves live values forever — requirement 7's exact failure mode. Same issue without a cache for any properties object held across a departure within one resolution. | D-25 |
+| **R7** | ~~**D-27 narrowing verified feasible, with caveats.**~~ **Accepted as a known constraint.** `isInPlay()` lives only on the kind interfaces (declaring it on both base and kind is a hard `TS2320`), so `isUnitCard() && isInPlay()` compiles and the reverse does not — **zero** bad-order sites exist today and the failure is a compile error. Remaining notes: `.filter()` needs an explicit type predicate to narrow elements, and D-26's "~40 types" undercounts because in-play is a third axis. | D-26, D-27 |
+| **R11** | ~~**D-22 drops two non-leave-play LKI producers, and two engine consumers are uncatalogued.**~~ **Resolved — no design change needed.** (1) `TriggeredAbility.ts:205-206`'s LKI special case **dissolves**: reading `controller` through the properties object returns the footprint value automatically. Confirms engine code needs both `getLastKnownProperties` and `deref`; note the `event.card === context.source` comparison is a high-traffic engine-side ref-vs-`Card` site. (2) `TargetedCostAdjuster.ts:507` already holds **captured values**, satisfying requirement 11 — it only lies about the type (`IUnitCard[]` then, `Card[]` now), and becomes `IUnitPropertiesRecorded[]`. Not phase-long: `playEvent.costs['exploit']` is read in the same action by [CountDookuFallenJedi](../server/game/cards/03_TWI/units/CountDookuFallenJedi.ts). (3) `DamageSystem.ts:348-350`'s damage-event LKI is **redundant and can be deleted** — its sole consumer [LetsCallItWar.ts:38-39](../server/game/cards/06_SEC/events/LetsCallItWar.ts) reads only `arena`, which is correct from either the defeat footprint or a live accessor. This also moots the D-3 timepoint concern, since no consumer depends on pre- versus post-damage capture. Also: `event.defendersLastKnownInformation` is built but consumed nowhere — dead code. | D-3, D-22, SC-2 |
+| **R12** | **SC-16 is specified against a card that does not exist.** "The Pointless Cycle" is hypothetical, so the test cannot "pass today" and cannot gate the migration until rebuilt from real cards. The scenario *shape* is validated (`TriggeredAbilityWindow.ts:22-27` forces the sub-window as described). | SC-16 |
+
+### Confirmed sound
+
+D-20's rollback premise (`_mostRecentInPlayId` is `@statePrimitive()` and **is** restored);
+D-5 / §3.14 (discard and capture are visible, so arena → discard preserves identity);
+SC-13 invariants 1–3 and the ordering argument (necessary, just not sufficient — see R10);
+D-2's attack-LKI deferral (exactly 3 consumers, all reading `arena`/`controller`);
+D-9's rejection of `Proxy` (all five reasons hold);
+D-11 / §3.17 (`Attack.targetInPlayMap` is exactly the hand-rolled handle described);
+§3.19's latent-fragility diagnosis.
+
+### Also worth confirming
+
+- `generatePropertiesFromContext` is called from **240 sites across 77 files** and re-invokes
+  `propertyFactory` each time, so dereference would re-evaluate at generation *and* resolution with
+  possibly differing results. A null `captor`/`upgrade`/`attacker` reaches `canAffectInternal` and
+  throws — caught by `canAffect`'s `try/catch`, which calls `game.reportError`. The failure mode is
+  **error reporting, not clean fizzle**.
+- `CardTargetSystem.generateEvent` does **not** degrade to "no target": after `filter(Boolean)`,
+  `Contract.assertTrue(target.length === 1, …)` (CardTargetSystem.ts:146-148) throws. D-7's
+  "degrades with no new machinery" claim is false for this path.
+- D-25's `structuredClone` backstop works only incidentally — `GameObjectBase.getObject` is an own
+  arrow property (GameObjectBase.ts:170). A plain nested object would clone silently. D-26's
+  compile-time enforcement is what actually carries this.
+- D-17's mutation hazard is **already live**: `CardsDefeatedThisPhaseWatcher.ts:134` and
+  `CardsLeftPlayThisPhaseWatcher.ts:112` store the event's `traits` `Set` instance directly into
+  tracked state.
+- SC-10 / D-27 interaction: a footprint exists during pass 1, so `when` becomes deterministic as
+  §3.3 hoped — but conditions that return `false` on pass 1 today may now return `true`, moving the
+  trigger into the earlier window and changing resolution ordering. Needs targeted tests.
+
+---
+
+---
+
+## 7. Migration plan
+
+Five phases, each its own PR (or PR series), executed in the order **0, 1, 3, 2, 4**. The governing
+principle is that the **syntactic** change and the **semantic** change are separated: phase 3 is
+mechanical and changes no behavior, phase 2 is engine plumbing that changes nothing for a card that has
+not opted in, and phase 4 is where card behavior actually moves, one card at a time.
+
+**Why phase 3 runs before phase 2.** The sweep used to follow phase 2, so that it would run against
+already-correct identity semantics. That reason is gone: D-34 dropped the automatic identity check, so
+phase 2 no longer changes any semantics for the sweep to run against. The two are independent in both
+directions — the codemod emits `event.card` uniformly and never `event.cardRef`, and nothing in phase 2
+needs the codemod — and the sweep is the PR that gets more expensive the longer it waits, since every
+card PR conflicts with it (the card directory holds over 2,000 `.ts` files and gains more every week).
+Running it first also means the three migrated cards that both phases touch are edited once instead of
+twice. It has two prerequisites: the opt-in flag (D-35, step 3.0, **done**) and a properties surface wide
+enough for the reads it will rewrite (D-36, step 3.1, **built** on the branch, not merged).
+
+A second principle governs the engine/card split:
+
+> **Engine changes must be behavior-preserving. Card changes are where behavior shifts.**
+
+Concretely, phase 1's minting should replicate today's LKI capture points *exactly*, so engine-side
+refactors (for example `TriggeredAbility.controllerMeetsRequirements` switching to
+`getLastKnownProperties`) are no-ops and can land globally without per-card opt-in. D-22's universal
+minting is a deliberate behavior change that comes later, with its own tests. R4's visible → hidden
+expansion was the first such change, and landed in phase 1 with its own test.
+
+### Phase 0 — baselines and gates ✅ complete
+
+Merged in [#2931](https://github.com/SWU-Karabast/forceteki/pull/2931)
+([`49405da2d`](https://github.com/SWU-Karabast/forceteki/commit/49405da2d2bbcef67a4180e4f8ed081cbd33e4cd)).
+No production code, so this is fast to review and safe to merge immediately. Outcomes recorded in
+[lki-migration-register.md](./lki-migration-register.md) §H.
+
+| | Item | Outcome |
+|---|---|---|
+| 0.1 | **SC-16 regression test from real cards** | Built as `test/scenarios/lki/LastKnownInformation.spec.ts`. The hypothetical "Pointless Cycle" is **not constructible** — no card performs "when defeated → replay from discard". The real analogue, documented at [UseWhenDefeatedSystem.ts:67-71](../server/game/gameSystems/UseWhenDefeatedSystem.ts), is [Helgait](../server/game/cards/08_ASH/units/HelgaitDookuWasAVisionary.ts) re-used via [ChimaeraReinforcingTheCenter](../server/game/cards/04_JTL/units/ChimaeraReinforcingTheCenter.ts) (source stays in play) and [GrandAdmiralThrawnHowUnfortunate](../server/game/cards/04_JTL/leaders/GrandAdmiralThrawnHowUnfortunate.ts) (source defeated). Both directions are now pinned: a source still in play yields **6 then 12** (fresh reading each time), a defeated source yields **7 then 7** (one snapshot, reused). |
+| 0.2 | **Characterization tests** | All 14 sites in scope already had specs. `PoeDameronOneHellOfAPilot.spec.ts:88` covers the defeated case directly; `PunishingOne` and `LuthenRael` are additionally pinned by the new LKI spec. No gaps required filling. |
+| 0.3 | **Undo baseline** | Green at **8,322 specs / 0 failures**. No bespoke rollback test was needed: `undoIt` already runs every assertion, rolls back to the start-of-test snapshot, and **runs it again**, so the LKI spec doubles as the D-29 guard. |
+| 0.4 | **Timing coverage** | Added a characterization test proving trigger conditions that read in-play-only state are evaluated **before** the defeat resolves (SC-10). |
+| 0.5 | **Per-case migration register** | [lki-migration-register.md](./lki-migration-register.md) — 8 sections covering behavior changes, known bugs, type corrections, deletions, expected simplifications, a known-broken disabled test, legality gaps, and the baseline. |
+
+Full suite baseline: **8,500 specs, 0 failures**, 9 pre-existing pending.
+
+### Phase 1 — core components, proven on a handful of cards ✅ complete
+
+Merged in [#2931](https://github.com/SWU-Karabast/forceteki/pull/2931)
+([`49405da2d`](https://github.com/SWU-Karabast/forceteki/commit/49405da2d2bbcef67a4180e4f8ed081cbd33e4cd)),
+with the opt-in flag following in [#3030](https://github.com/SWU-Karabast/forceteki/pull/3030)
+([`19421b9f3`](https://github.com/SWU-Karabast/forceteki/commit/19421b9f3fb6f8dc6250ea814d63fb57c5367b84)).
+
+Build the registry, `CardRef`, interning, the properties types and the getter. Cards not under test
+remain unchanged; cards opt in individually.
+
+**Delivered.** New module under `server/game/core/lki/`:
+
+| File | Contents |
+|---|---|
+| `CardRef.ts` | Opaque interned reference. The card is a **private** field, so implementations cannot reach the live object through one (D-28). |
+| `CardPropertiesInterfaces.ts` | `ICardProperties` → `IUnitProperties` → `IUnitPropertiesInPlay`. `isInPlay()` is declared only on the kind interface, per R7's `TS2320` constraint. |
+| `LiveCardProperties.ts` | Lazy pass-through variant. |
+| `RecordedCardProperties.ts` | Frozen-footprint variant, throwing on uncaptured fields (D-13, D-14). |
+| `LkiRegistry.ts` | Intern map, footprints, pending captures, tombstones, with the three lifetimes from D-29. |
+| `CardStateGetter.ts` | `ICardStateGetter` (card-facing), `ICardStateInternal` (adds `deref` and `forCard`), the registry-backed `CardStateGetter`, and `LiveOnlyCardStateGetter` for cards that have not opted in (D-35). |
+
+Step 3.1 changed the module since: `CardPropertiesInterfaces.ts` has the full surface as two views, the
+last-known and the current, with upgrade, base and capability kinds on each and the guard renamed
+`wasInPlay()` on the last-known view; the new `CardRecord.ts` builds records; `LkiRegistry.ts` keeps no
+tombstones (D-39); and the getters gained `getCurrentProperties`, which returns the current view (D-37,
+D-38). On 2026-11-19 the two variant files became one class per view and backing: `LastKnownFromRecord.ts`,
+`LastKnownFromCard.ts` and `CurrentFromCard.ts`, the last two sharing `ViewFromCard.ts`, with
+`ViewHelpers.ts` holding the narrowing and the presence refusal they share.
+
+**Lifecycle wiring**, all behavior-preserving because nothing read from the registry until the
+first card was migrated:
+
+- **Record** in `addDepartureRecordToEvent` ([LastKnownInformation.ts](../server/game/core/event/LastKnownInformation.ts)),
+  at the points that already produced last known information: [DefeatCardSystem](../server/game/gameSystems/DefeatCardSystem.ts),
+  [MoveCardSystem](../server/game/gameSystems/MoveCardSystem.ts), [UseTheForceSystem](../server/game/gameSystems/UseTheForceSystem.ts),
+  and the leave-play events built by [CardTargetSystem](../server/game/core/gameSystem/CardTargetSystem.ts)
+- **Commit** in [`EventWindow.resolveEvents`](../server/game/core/event/EventWindow.ts), immediately before
+  `executeHandler` (D-30)
+- **Drop** in `EventWindow.cleanup` for events that never resolved, scoped to that window's own events (D-30)
+- **Flush** in [`ActionPhase.queueNextAction`](../server/game/core/gameSteps/phases/ActionPhase.ts) and
+  [`Phase.startPhase`](../server/game/core/gameSteps/phases/Phase.ts) (D-20)
+- **Clear** in [`GameStateManager.rollbackToSnapshot`](../server/game/core/snapshot/GameStateManager.ts) (D-29)
+
+The specs for all of this are [LastKnownInformation.spec.ts](../test/scenarios/lki/LastKnownInformation.spec.ts)
+(11: a source's information read while it is in play and after it is defeated, trigger timing, one card
+leaving play twice in an action, defeats that are replaced or cancelled leaving no record, damage a unit
+survives, a visible → hidden move, and the flush at the action boundary) and
+[LkiOptIn.spec.ts](../test/scenarios/lki/LkiOptIn.spec.ts) (5), plus the migrated cards' own specs.
+
+**Identity.** `Card.identityId` is a total, never-throwing accessor; `InPlayCard` overrides it with
+the existing `_mostRecentInPlayId` counter. Giving event cards and bases a real counter is deferred
+to phase 4 and marked with a TODO — no phase-1 card exercises it.
+
+**Opt-in.** `setupCardAbilities`, `setupLeaderSideAbilities` and `setupLeaderUnitSideAbilities` take the
+getter as a third parameter; a card that does not need it declares fewer, which TypeScript permits for an
+override (D-33). Declaring it does not opt a card in: a card opts in by setting `usesLkiRegistry = true`, and
+until it does it receives the live-only getter (D-35, "The opt-in mechanism" below).
+`getLastKnownProperties` transitionally accepts a live `Card` as well as a `CardRef`, since most events
+still carry card objects until phase 4.
+
+**Cards migrated so far:**
+
+| Card | Exercises |
+|---|---|
+| [HelgaitDookuWasAVisionary](../server/game/cards/08_ASH/units/HelgaitDookuWasAVisionary.ts) | `power` from a record; the same ability re-read twice in one action |
+| [CalculatedLethality](../server/game/cards/02_SHD/events/CalculatedLethality.ts) | An SC-11 hand-rolled fallback **collapsing** to a single read |
+| [TargetedForRemoval](../server/game/cards/07_LAW/upgrades/TargetedForRemoval.ts) | `cost` from a record |
+| [AsajjVentressIWorkAlone](../server/game/cards/04_JTL/leaders/AsajjVentressIWorkAlone.ts) | Two more SC-11 fallbacks collapsing; `zoneName` as a characteristic (D-31), which step 3.1 replaced with `arena` (D-37) |
+| [MonMothmaClingingToHope](../server/game/cards/06_SEC/units/MonMothmaClingingToHope.ts) | Instance identity — hand-rolled `{ card, inPlayId }` pairs become interned references |
+| [HK47ExclamationDieMeatbag](../server/game/cards/05_LOF/units/HK47ExclamationDieMeatbag.ts) | `controller` from a record, and the first card to need **I2** (below) |
+| [RavagerFinalImperialCommand](../server/game/cards/08_ASH/units/RavagerFinalImperialCommand.ts) | **State-watcher LKI** replaced by a registry read; a three-way SC-11 fallback collapsing; SC-17's `power`/`printedPower` split surviving intact; its arena read as `arena` since step 3.1 (D-37) |
+
+`MonMothma` is the clearest demonstration of D-8 and D-11: it tracked which units had already
+attacked using `{ card: IUnitCard; inPlayId: number }` pairs plus a zone-gated ternary
+(`isInPlay() ? inPlayId : mostRecentInPlayId`). Both collapse into `CardRef[]` with a plain
+`includes`, because interned references already compare by identity.
+
+All seven read through the getter, and all but Mon Mothma set `usesLkiRegistry = true` (D-35). Mon Mothma
+only calls `getIdentity`, which every card can. Another 49 card files still mention `lastKnownInformation`
+(re-measured 2026-11-01), so the migration has barely begun.
+
+**I2 implemented, earlier than planned.** Migrating HK-47 surfaced a gap in the transitional
+`getLastKnownProperties(Card)` overload. Given a live card it must call `getIdentity(card)`, which reads
+`card.identityId` — the identity the card is in *now*, not the one the event fired on. That is
+correct for the overwhelming majority of cards, and wrong for exactly the case SC-13 describes.
+
+The fix is small and it is the shape phase 2 generalizes: `addLastKnownInformationToEvent` binds
+`event.cardRef` at capture time, while the card still is the identity the event is about. HK-47
+reads that reference instead of `event.card`. `GameEvent.cardRef` is declared as an optional field,
+so it is typed rather than relying on the untyped-event pattern that `lastKnownInformation` uses.
+
+This is worth noting for phase 4 sequencing: **every card that reads a record of the event's own
+card needs the event-bound reference**, not just the ones that look like they care about identity.
+The transitional live-`Card` overload silently does the right thing until a card leaves play twice
+in one action, so the migration cannot rely on tests to find the cases it gets wrong.
+
+**R4 implemented.** Minting now also covers the visible → hidden transition, which breaks instance
+identity without being a leave-play:
+
+- `EnumHelpers.zoneMoveLosesCardInformation` states the condition once, and
+  `InPlayCard.initializeForCurrentZone` now calls it rather than repeating the logic, so the mint
+  trigger and the increment trigger cannot drift apart
+- `MoveCardSystem.updateEvent` records for such moves, alongside the existing leave-play path
+
+Verified by mutation: with the new branch disabled, the R4 test fails with *"names an identity
+that no longer exists and has no record"* instead of the expected expiry error — so the test
+genuinely exercises the new path rather than passing incidentally.
+
+**Verification.** Full suite **8,503 / 0 failures**, lint clean.
+
+The Helgait defeat test is the proof that footprints are actually being served rather than the code
+silently falling back: after the defeat the unit's `upgrades` are nulled out, so a live read of
+`power` would **throw** rather than return a wrong number.
+
+**Remaining in phase 1:** none.
+
+**D-30 verified, and a real bug found in the process.** Instrumenting the `checkCondition` branch
+and running the suite surfaced five reachable cases, all of the shape "one event in a window makes
+another event's target illegal":
+
+| Spec | Shape |
+|---|---|
+| `Kelnacca, Solitary Master` (×2) | Two simultaneous damage instances at the same unit, so two defeats are queued for its single Shield; the second is cancelled |
+| `Uniqueness rule` (×3) | A second copy of a unique upgrade/pilot enters play, defeating the older copy |
+
+The `Kelnacca` case is now covered by a test in
+[LastKnownInformation.spec.ts](../test/scenarios/lki/LastKnownInformation.spec.ts).
+
+**The bug:** `EventWindow.cleanup` dropped staged records by iterating `this._events`, but
+`removeEvent` (EventWindow.ts:140) takes events *out* of that list, and replacement events are
+generated onto the original event rather than the window. So a cancelled event's staged record was
+neither committed nor dropped — it survived until the action-boundary flush, where any later
+`commitPending` in the same action would have promoted it. Tracing showed exactly this:
+`FLUSH pendingLeft=1 keys=[90]`.
+
+The first fix dropped **everything still staged** when a window finished, rather than trying to
+enumerate which events to drop. That turned out to be wrong, because the staging area is shared by all
+windows: a nested window finishing would erase records its parent had staged and was still going to
+commit. Cleanup now drops only the events its own window has held (see "Review follow-ups" below).
+
+**Mutation-verified.** With the drop removed, the test fails with `Expected 1 to be 0` — the leaked
+record. Note this took three attempts: the first two assertions (reading properties, counting
+committed events) passed under mutation because the action-boundary flush masked the difference.
+Sampling the staged count *at flush time* is what makes the leak observable.
+
+**Lifecycle verified by instrumentation.** Tracing `recordPending` / `commitPending` /
+`dropPending` / `flushRecords` through a real defeat confirms the intended sequence:
+
+```
+record id=88 wampa instance=1     ← preResolutionEffects
+record id=89 wampa instance=1
+COMMIT id=88 keys=["Card_134:1"]  ← immediately before executeHandler
+COMMIT id=89 keys=["Card_134:1"]
+FLUSH (records=1)                 ← action boundary
+END records: 0 tombstones: 1
+```
+
+**The action-boundary flush is tighter than expected.** It fires when the *acting player's* action
+completes, not at the end of the round of actions. So a record written by an opponent's Vanquish is
+already flushed by the time control returns — which is correct under D-20 (every trigger from that
+action has resolved) but means tests must read within the same action.
+
+**D-30's drop path was initially thought unreachable.** Two candidate routes were traced and
+neither reaches it:
+
+| Route | What actually happens |
+|---|---|
+| `ChewbaccaFaithfulFirstMate` replacement effect | The replacement resolves at `openReplacementEffectWindow` (step 3), **before** `preResolutionEffects` (step 5). No record is ever written, so there is nothing to drop. |
+| Shield preventing a defeat | Shield prevents *damage*, not defeat. A `Vanquish` still defeats through it. |
+
+Instrumenting the `checkCondition` branch and running the whole suite then found five cases that do
+reach it — see the D-30 section above. The lesson worth keeping: guessing at candidate cards was
+unproductive, and a single temporary `console.log` at the branch answered it in one run.
+
+#### Review follow-ups
+
+An adversarial review of the finished slice found five blocking defects. None was visible to the existing
+suite, and two were crashes. They were fixed before merge, except where noted; the structural guard in
+the third row was added in response to the second.
+
+| Finding | Fix | Covered by |
+|---|---|---|
+| Every non-base damage event wrote a record, so a unit that took damage and **survived** answered with its pre-damage values, and at the next action boundary its still-current identity was tombstoned and every later read **threw** | `addLastKnownInformationToEvent` (legacy struct only) is split from `addDepartureRecordToEvent` (also records); only departures record. The split is temporary (register §D.1) | "When a card takes damage it survives"; mutation-verified |
+| Synthetic defeat events built by `UseWhenDefeatedSystem` never enter a window, so no pre-resolution hook ran and `event.cardRef` was `undefined` — HK-47 used through Chimaera crashed | `addLastKnownInformationNow` binds the reference synchronously | the Chimaera specs (three fail without it); mutation-verified |
+| The legacy struct and the reference could be set separately | `GameEvent.setLastKnownInformation` is the only mutator, and both fields are read-only | structural: a fourth capture path cannot set one without the other |
+| Staged records were global, so a nested window's cleanup could erase its parent's | `EventWindow` tracks its own event ids and `dropPending(eventIds)` drops only those | **none** — fixed on inspection, because no printed card combines a pre-enter ability with a simultaneous departure (phase 2, item 5) |
+| Records written by the last action of a phase survived into the next phase's start window | `Phase.startPhase` also flushes | partial: register §D.2 |
+
+Two follow-on observations. First, a departure-without-record assertion at the leave-play branch of
+`InPlayCard.initializeForCurrentZone` is the natural enforcement mechanism, but it fails 27 specs today.
+All 27 move cards through test-harness helpers rather than the engine (register §G.1), so enabling it
+needs the harness to declare those moves, and `LkiRegistry.hasRecordFor` is left as the hook. Second, the
+review also showed that event-relative reads through the live-`Card` overload name the
+wrong identity once the card has moved, which is why Helgait and Targeted for Removal read
+`event.cardRef` (register §B.2).
+
+### Phase 2 — event plumbing
+
+**Engine only, and invisible to any card that has not opted in.** Phase 4 needs every card event to
+carry a correct reference to its subject, and needs the record lifetime to be right. Neither changes
+what a card that has not opted in sees. The earlier scope — an automatic identity check on the
+targeting path, plus the §B.1 card fixes — was dropped; see D-34 and SC-18. Runs **after** phase 3.
+
+1. **A reference on every card event.** Only seven call sites bind `event.cardRef` today: five through
+   `addDepartureRecordToEvent`, one through `addLastKnownInformationToEvent` (in `DamageSystem`) and one
+   through `addLastKnownInformationNow` (synthetic events). There are also 25 direct `new GameEvent(...)`
+   sites in 19 files, plus every system-built event. Binding per
+   site would be the "remember to do it" pattern, so bind where `card` is assigned instead — an
+   accessor on `GameEvent`, to be confirmed by a spike because it changes how `card` is copied, with
+   `CardTargetSystem.addPropertiesToEvent` plus the constructor as the fallback. Add an `EventWindow`
+   assertion that any event with a card subject has a reference, and let `setLastKnownInformation`
+   stop binding it.
+2. **Enter-play rebind.** `PlayUnitAction` opens one window holding `[PutIntoPlay, OnCardPlayed]`, both
+   created while the card is in hand, and `PutIntoPlay`'s handler moves it into the arena — so its
+   identity changes mid-window. A reference bound at creation is stale by the time anything reads it,
+   which is exactly what crashed Ravager when it read `event.cardRef`. Events whose subject can enter
+   play are re-bound once the window's events have resolved and before its triggers do. A log-only audit
+   at window end lists which event types need it.
+3. **The §B.2 reads.** Ravager, CalculatedLethality and Asajj read `event.cardRef`, so no migrated card
+   uses the live-`Card` overload.
+4. **Complete the flush boundary.** Phase 1 flushes between actions and at every phase start. Two
+   windows remain uncovered: records from the last action survive through `OnPhaseEnded`, and records
+   created during regroup persist for the rest of regroup. Add flush points where no trigger can still
+   be pending — the end of the action phase, and after the phase-start and phase-end windows — each
+   with a spec: a Grogu claim-attack defeat, and a defeat at regroup start.
+5. **Lifecycle specs** for the paths nothing exercises today: a sub-window that passes its events to
+   its parent (#2945) and recursive contingent events (#3006). The window-scoped `pending` fix has no
+   dedicated spec, because no printed card combines a pre-enter ability with a simultaneous departure.
+
+**Dropped:** the automatic identity check (D-34), deleting `Attack`'s guard (nothing replaces it), and
+the §B.1 card fixes. One of those turned out to be a real bug — Maul, Master of the Shadow Collective —
+and is tracked in register §B.1 rather than here.
+
+**Not in this phase:** real identity counters for event cards, bases and Force/Credit tokens.
+`Card.identityId` reports a constant for the first two, so until phase 4 a reference is only
+identity-safe for units, upgrades and leader units.
+
+**Done when** the normal and undo suites are unchanged, the departure audit (register §G.1) reports no
+spec beyond the 27 test-harness moves it already knows about, and a window-end audit finds no event whose
+reference is stale when its triggers resolve.
+
+### Phase 3 — the mechanical sweep
+
+**Zero functional change.** One noisy PR converting every card implementation to read card properties
+through the getter. `event.card.cost` becomes `cardStates.getLastKnownProperties(event.card).cost`, and
+for a card that has not opted in the getter is live-only (D-35), which reads the card as it is now —
+today's behavior. Runs **before phase 2** (see the introduction to §7).
+
+Events and selector callbacks still carry live `Card`s throughout this phase, and the getter accepts one
+transitionally. Selector parameters becoming `CardRef`s (R8) and `event.card` becoming a reference
+(D-28) are phase-4 end states, not part of the sweep.
+
+Phase 3 has four steps. 3.0 is done, and 3.1 is built on the branch. It has to land before the codemod
+can be written.
+
+#### 3.0 — The opt-in flag ✅
+
+Delivered in [#3030](https://github.com/SWU-Karabast/forceteki/pull/3030)
+([`19421b9f3`](https://github.com/SWU-Karabast/forceteki/commit/19421b9f3fb6f8dc6250ea814d63fb57c5367b84)),
+with the plan update that moved this phase ahead of phase 2:
+`Card.usesLkiRegistry`, `ICardStateInternal.forCard`, `LiveOnlyCardStateGetter`, and the nine setup call
+sites routed through `forCard`. The six migrated cards that read through `getLastKnownProperties` set
+the flag; Mon Mothma only calls `getIdentity`, which works for every card, so it does not.
+[LkiOptIn.spec.ts](../test/scenarios/lki/LkiOptIn.spec.ts) has five specs: which getter a card
+receives, that a copied ability gets the getter of the card whose code it is, and that a card that has
+not opted in reads live state where the registry-backed getter refuses (a flushed record, a stale
+identity). Each is mutation-verified — ignoring the flag in either direction, making the live-only
+getter enforce records, and keying a clone off the receiving card each fail the specs written for them.
+
+#### 3.1 — Widen the properties surface
+
+> **Built on 2026-11-16** on `ammayberry1/lki-refactor-3`, not merged. Every item under **What step 3.1
+> builds** below is built, apart from the choice in item 6, which is open (D-38): the spike there
+> recommends one mechanism, and a maintainer confirms it before step 3.2. Each item ends with a note on
+> what was built and which spec pins it. The rest of this section is the plan as written on 2026-11-05.
+
+**A prerequisite that was missing from the plan, decided on 2026-11-05 (D-36), together with the defaults
+of D-37 to D-39.** What to build is at the end of this step. The sweep rewrites `card.x`
+as `getLastKnownProperties(card).x`. That only works if `x` exists on the properties object: on the live
+variant for the sweep itself, and on the recorded variant before any card that reads it can opt in.
+Phase 1 built what the seven migrated cards needed, which is 19 members.
+The phase-0 survey (§3.20) found 76 distinct members read on card receivers. Of the 26 members that
+survey lists, these 16 are missing from the properties object or exist only under another name:
+
+| Member on `Card` | Reads | State on the properties object |
+|---|---:|---|
+| `isUnit()` | 338 | exists, but as `isUnitCard()` — a different name |
+| `parentCard` | 121 | missing. Card-valued, so it must come back as a `CardRef` (D-24) |
+| `isUpgrade()` | 50 | missing |
+| `hasSomeAspect()` | 46 | missing |
+| `activeAttack` | 37 | missing. In play only, and an engine object: decide what a record holds |
+| `isNonLeaderUnit()` | 37 | missing |
+| `unique` | 35 | missing |
+| `remainingHp` | 34 | missing. Derived from `hp` and `damage` |
+| `isUpgraded()` | 29 | missing |
+| `isAttacking()` | 23 | missing. In play only |
+| `parentUnit` | 21 | missing. Card-valued |
+| `zone` | 19 | missing. `zoneName` exists, but `zone` is the zone object |
+| `hasCost()` | 19 | missing |
+| `isBase()` | 17 | missing |
+| `isDefending()` | 14 | missing. In play only |
+| `canBeExhausted()` | 14 | missing |
+
+The interface also has only two shapes, "card" and "unit". Upgrades, bases, leaders, events and tokens
+have none of their own, and `isInPlay()` exists only on units although cards call it on upgrades and on
+`context.source` of any type (register §A).
+
+Type guards cannot be left out on the grounds that they carry no timeline-dependent information.
+`LeaderUnitCard.isUnit()` returns `this._deployed && !this.isAttached()`, so a defeated leader unit stops
+being a unit the moment it leaves play, and `type` changes when a unit becomes an upgrade. That is why
+cards read `event.lastKnownInformation.type` today.
+
+**The questions D-36 answered.** The recommendations below were the starting point. D-36's row has the
+answers, which differ in two places: the recorded side records every characteristic rather than one
+field at a time, and question 4 is settled.
+
+1. **Coverage.** Every non-machinery member, or only those the sweep rewrites? *Recommend every member
+   in §3.20's categories except engine machinery.* A card left with direct reads cannot be switched
+   over by the flag alone, because those reads still return live state, and finding them is the manual
+   work the sweep exists to avoid.
+2. **The recorded side.** The interface and the live variants have to be complete for the sweep. The
+   recorded variants must satisfy the same interface, but only a card that has opted in reaches them.
+   *Recommend implementing the new members on `Recorded*` as "not recorded" failures (D-14), and adding
+   each record field when a phase-4 migration first needs it, with its spec.* The sweep then stays
+   behavior-neutral and does not widen what is recorded or copied at every departure.
+3. **Names.** Match `Card` (`isUnit`, `isUpgrade`, `isNonLeaderUnit`, `isBase`), so that most rewrites
+   are a receiver swap, or keep `isUnitCard` and `asUnitCard`. *Recommend matching `Card`.* Only five
+   migrated cards and the docs use the other names today, and the rename gets more expensive once ~800
+   cards are swept.
+4. **How it is built.** D-10 said to derive the data surface from the card interfaces with mapped
+   types, but phase 1 hand-wrote it. Hand-writing the rest is repetitive and explicit. Deriving it
+   risks exposing the mutators and engine machinery that D-28 keeps out of reach. *No recommendation;
+   spike both on three members before choosing.*
+5. **Kinds.** Which members each kind exposes, and what `isInPlay()` means for upgrades and bases.
+   Upgrades also need `parentCard` and `parentCardController` recorded, which phase 4 requires (below).
+
+**What step 3.1 builds.** Each item gets a spec that fails without it, mutation-checked:
+
+1. **The surface (D-36).** Every member card code reads, apart from engine machinery, under `Card`'s
+   names: the 16 above first, then the rest of §3.20's list. Card, unit and upgrade kinds first.
+
+   *Built.* [CardPropertiesInterfaces.ts](../server/game/core/lki/CardPropertiesInterfaces.ts) has all
+   16, and the rest of §3.20's list, with `getPower()` and `getHp()` as `power` and `hp`. The kinds are
+   card, unit (with D-27's in-play split), upgrade and base, plus the two capabilities that
+   `canBeExhausted()` and `canBeDamaged()` narrow to, as they do on `Card`. Card-valued members
+   (`upgrades`, `capturedUnits`, `parentCard`, `parentUnit`) return `CardRef`s, and keywords are plain
+   `{ name, value }` data. Left off: engine machinery, and §3.20's identity members (`inPlayId`,
+   `mostRecentInPlayId`, `uuid`, 17 reads). Comparing two `ref`s compares identities (D-11), and the
+   codemod decides how those reads map (step 3.2).
+   [LkiProperties.spec.ts](../test/scenarios/lki/LkiProperties.spec.ts) reads a unit, an upgrade, a
+   base and a leader through them.
+2. **The recorded side (D-36, D-13).** Record every characteristic the interface exposes. Today's record
+   lacks `unique`, `owner`, aspects, keywords and the type checks, and for upgrades `parentCard`,
+   `parentUnit` and `parentCardController`. Register §G.2 lists what card code reads on departed cards.
+
+   *Built.* [CardRecord.ts](../server/game/core/lki/CardRecord.ts) builds the record: every
+   characteristic, the 19 kind checks, and the numeric keyword totals. A unit's in-play stats are
+   recorded only if it was in play, and an upgrade's parent only if it was attached, so reading one that
+   was not recorded throws and names the zone the card left from. Specs: a defeated Helgait with Academy
+   Training answers 8 power and its upgrade's reference, and the defeated Academy Training answers
+   Helgait as its parent and player 1 as the parent's controller.
+3. **Presence reads the present (D-37).** On the recorded variants, `isInPlay()`, `zoneName`, `zone`,
+   `isAttached()`, `isAttacking()`, `isDefending()` and `activeAttack` read the live card, which a
+   recorded view can reach through its reference. Add `arena`.
+
+   *Built*, together with `isResource()`, which is presence too. `arena` is the arena the card is in, or
+   was in when it left play, and `null` for every other zone. The recorded Helgait above answers
+   `'groundArena'` for `arena` and `'discard'` for `zoneName`.
+
+   *Revised 2026-11-18:* presence left the recorded views altogether. It is only on the current view,
+   which `getCurrentProperties` returns, and the last-known view holds characteristics only, so each
+   view answers about one moment (D-37). The recorded Helgait still answers `'groundArena'` for `arena`;
+   `'discard'` is now its current view's `zoneName`.
+4. **The renames (D-36, D-37).** The in-play guard `isInPlay()` / `asInPlay()` becomes
+   `hasInPlayStats()` / `asInPlayStats()`, and `isUnitCard()` / `asUnitCard()` become `isUnit()` /
+   `asUnit()`. Five migrated cards and the two LKI specs use the old names. One use is newer than the
+   decision: #3167 added `defeated.isInPlay()` to HK-47's trigger condition, meaning "was the defeated
+   card in play when it was defeated?", so it is a guard and becomes `hasInPlayStats()` with the rest.
+   Asajj Ventress and Ravager read `zoneName` for "the same arena", so they move to `arena`.
+
+   *Built.* All six migrated cards that read properties are updated: the renames, `arena` for Asajj
+   Ventress and Ravager, and `hasInPlayStats()` for HK-47.
+
+   *Revised 2026-11-18:* the guard is `wasInPlay()` / `asWasInPlay()` on the last-known view and
+   `isInPlay()` / `asInPlay()` on the current view. "Stats" did not say which moment the guard asks
+   about, and the tense does. *Revised 2026-11-19:* `asWasInPlay()` became `asInPlay()`, the same as the
+   current view's.
+5. **No tombstones (D-39).** `LkiRegistry` stops keeping them, and `getProperties` reads a current
+   identity live when it has no record. The orphan throw stays. Three specs assert the tombstone's message.
+   Two read a card that is still the same identity in the discard pile, so they change to assert the
+   present: the flushed-record spec in [LkiOptIn.spec.ts](../test/scenarios/lki/LkiOptIn.spec.ts) and
+   the record-lifecycle spec in [LastKnownInformation.spec.ts](../test/scenarios/lki/LastKnownInformation.spec.ts).
+   The third, the visible → hidden spec, reads an identity that has since changed, so it changes to
+   assert the orphan throw.
+
+   *Built*, and the three specs changed as planned. Three other specs had used a tombstone as evidence
+   that a record was written: the visible → hidden spec, the Chewbacca spec and the damage spec. They
+   now look for the record at the flush instead (`probeRecordAtFlush` in
+   [LastKnownInformation.spec.ts](../test/scenarios/lki/LastKnownInformation.spec.ts)).
+6. **A selector's candidate (D-38).** Spike two mechanisms on three cards before choosing. Either the
+   engine passes the callback a present-state properties object, which keeps a second getter out of card
+   code, or the getter offers a present-state read for the codemod to use on candidates, which leaves
+   selector signatures alone.
+
+   *Built:* the present-state read, `getCurrentProperties(refOrCard)` on both getters, which ignores
+   records. Either mechanism needs it. **Open:** which mechanism, after the spike below. Since D-37's
+   revision (2026-11-18) the present-state read returns the current view, which is also where presence
+   lives, so it stays in the getter card code receives whichever mechanism is chosen.
+7. **The record-key collision** in register §B, because under these rules the record becomes the
+   common answer.
+
+   *Built.* An identity keeps the first record it gets within an action. The spec: Moff Gideon returns
+   a Death Star Stormtrooper from the discard pile to hand in the same action that defeated it, which
+   records it a second time, and HK-47's trigger still damages the base of the player who controlled it
+   in play.
+
+**The D-38 spike (2026-11-16, reverted).** One card from each shape of selector callback was rewritten
+both ways and compiled: Rogue Squadron Skirmisher (`card.isUnit() && card.cost <= 2`, which only reads
+the candidate), Gar Saxon, Viceroy of Mandalore (whether the candidate is among the defeated unit's
+recorded upgrades) and Spark of Hope (passes the candidate to a watcher).
+
+The shapes, re-counted on 2026-11-18 because the spike's figures did not add up (540 + 221 + 31 is not
+775). Card code has eight kinds of selector callback: `cardCondition` (610), `matchTarget` (112),
+`attackerCondition` (40), `multiSelectCardCondition` (16), `attachTargetCondition` (15),
+`targetCondition` (14), `shouldCardHaveDamageModification` (9) and `multiSelectCondition` (6), 822 in
+all. 751 fit on one line. Of those, 490 only read the candidate, 231 compare it with other cards by
+identity, 30 pass it to a function (4 do both) and 4 ignore it. 142 read a member that under (a) needs
+narrowing or a new name: an in-play stat, a card-valued member, or a renamed accessor such as
+`getPower()`. Card code also filters zones itself, through the `condition` of helpers such as
+`getArenaUnits` and `hasSomeArenaUnit` (67 on one line), which no option for selectors covers.
+
+- **(b) `getCurrentProperties` in card code** compiles today and changes nothing else. But each candidate
+  read needs the call, so each author has to know to make it and pick between two getters, the choice
+  D-37 removes everywhere else. A forgotten call compiles and goes wrong only when the candidate left
+  play during the action, which few specs set up. A guard on the properties object does not narrow the
+  `Card` it came from: Spark of Hope had to repeat `card.isUnit()` on the card before passing it to the
+  watcher. And a candidate's in-play stats need the in-play guard first (`isInPlay()` on the current view).
+- **(a) The engine passes a present-state properties object.** Card code has no choice to make. Changing
+  the callback's parameter type also makes the compiler list every site that needs work: an identity
+  comparison has to compare `ref`s (Gar Saxon), and a helper or watcher that takes a `Card` needs a
+  version that takes a reference (Spark of Hope does not compile: TS2345). The 142 that read in-play
+  stats or renamed members need narrowing or renaming too. So (a) changes the selector signatures of all
+  eight kinds and has to ship with the codemod. Candidate properties objects must be built for each
+  evaluation, never cached: a pilot attaching or a leader deploying changes the kind.
+
+  *Revised 2026-11-18:* the candidate is a current view, the type `getCurrentProperties` returns. This
+  section once said `getCurrentProperties` should leave the getter card code receives, so that (b)'s
+  choice could not come back. Since D-37's revision it is the only place presence can be asked, so it
+  stays. What (a) still removes is the choice for a candidate: the callback is handed the current view.
+- **(c) A bind-time rule**, proposed by the review on 2026-11-17 (below), which would make the question
+  unnecessary.
+
+*Recommendation of 2026-11-16: (a)*, because it keeps the choice out of card code, as D-37 does for every
+other read. The review agrees that (a) beats (b), mainly because of the compiler's list. Whether (c)
+replaces both is open; see the review and the measurement below.
+
+**Done when** the normal and undo suites pass and every item above has its spec. The audit must also
+agree: extend it to ask the built getter the same question at each site it reports, and check that
+the getter's answer is the one register §G.2 says the rules give.
+
+*Met on 2026-11-16:*
+
+- `npm test`: 10,346 specs, 0 failures. `npm run test-undo`: 9,246 specs, 0 failures. `tsc`, `eslint`,
+  `validate-cards`, `validate-specs` and `capture-states --check` pass.
+- Each item's spec fails under a mutation of its line: last record wins (the collision spec), `zoneName`
+  read from the record, `getCurrentProperties` consulting records, the upgrade's parent not recorded,
+  `arena` read live, tombstones restored, no record for a visible → hidden move, a record written at
+  creation (the Chewbacca spec), and a record for damage.
+- The audit's getter check (register §G.2, section H of its report) asks the built getter the question
+  at each site: 238 sites checked across 9,435 specs, and none disagrees with D-37 to D-39. Under a
+  mutation of the getter, 11 do. The check compares the getter with the design, not with the rules: it
+  cannot flag a site where D-37 itself gives the wrong answer (the review's F1 to F3, below).
+
+**The review (2026-11-17).** An independent review of the branch, made before deciding D-38, ran probe
+specs against the built code. What it found, and what became of it:
+
+- **Fixed on the branch (2026-11-18), each with a spec that fails without its fix:**
+  - On a recorded view of a unit that left play, `isAttacking()`, `isDefending()` and `activeAttack`
+    threw, because `Card`'s attack state only exists in an arena or the base zone. They now answer "no".
+    *Since the split below, recorded views have no presence members, so this no longer arises.*
+  - Presence read through a reference to a card that has since become a new copy described the new copy,
+    so a defeated and replayed unit answered `isInPlay()` true. The copy a recorded view describes now
+    answers as being nowhere (SWU 8.5.4); `zoneName` still says where the physical card is. *Since the
+    split below, the current view applies this rule, for the registry-backed getter.*
+  - A live view asked through such a reference was labelled with that reference; it now names the
+    identity the card has.
+  - Records held a `Set` and a `Map`, which `Object.freeze` does not freeze; they are frozen arrays and a
+    frozen object now, and the view hands out a copy of the traits (D-17). The record only swallows the
+    zone gate's own failure. Reading `parentUnit` from a Fortify upgrade's record now says the parent was
+    a base.
+  - Tests: one spec pins every recorded characteristic, including a keyword another card gave and the
+    record of the Shield token that left play with the unit, and one pins owner and controller where
+    they differ. A pilot and a leader unit each have a spec. The flush probe also checks that a flush
+    happened, so its specs cannot pass without looking.
+    An assertion that pinned `isInPlay()` false for a leader, an engine convention the rules disagree
+    with (SWU 4.9.1), is gone.
+  - Documentation: `cost` is `null` only for bases and leaders that never deploy as a unit; `isInPlay()`
+    answers as `Card.isInPlay()` does; a recorded view's `capturedUnits` name identities a rescue replaces;
+    a fourth known difference for the codemod (`subtitle`); the corrected spike figures above.
+- **Open: three cases where the default gives the wrong answer** (register §B.3). Each has a pending spec
+  that asserts the right answer and fails today. All three are reads of a card in the zone it went to,
+  in the action it left play, outside a selector, which D-38 does not reach:
+  - **F1.** A defeated leader unit's leader side enters play as a new copy (SWU 3.4.5, 8.7), but the
+    engine keeps the identity, so for the rest of that action a read of the leader is answered from the
+    unit's record: ready, a unit. Grogu, Charming Companion's leader side, which checks that it is
+    ready, would offer to deploy again once Grogu opts in.
+  - **F2.** Card code that filters a zone itself reads a card that just went there from its record: a
+    defeated pilot is not a unit, and a stolen unit in its owner's discard pile is its thief's.
+  - **F3.** "First record wins" is right for the departure's triggers, but a reference bound to a later
+    move of the same identity, such as Moff Gideon returning the unit to hand, reads the departure's
+    record instead of its own.
+- **Proposed: option (c), a bind-time rule.** A record answers only a reference bound before the record
+  was written; anything bound later, or not bound at all, reads the present. A "When Defeated" ability's
+  context is created when its trigger is emitted, which is before the event window commits its records
+  (`EventWindow.resolveEvents`), so its source reads the record. A leader-side ability's context, created
+  after the defeat, reads the present (F1); a card taken from a zone, or a selector's candidate, is not
+  bound and reads the present (F2, and D-38 without a mechanism); a move event's own reference reads the
+  first record written after it was bound, which is its own (F3). It needs contexts and events to carry
+  bound references, which is phase 2 and 4 work, and its own trap: a context created after a departure,
+  such as a then step's, would read the present unless it inherits its parent's binding.
+
+**Option (c), measured (2026-11-18).** The audit now answers each read under (c) as well (register §G.2,
+section I of its report). Across the 9,443 game specs it checked 127 sites that read a characteristic
+outside a selector, the only reads where (c) and the built getter can differ. They differ at 26 sites in
+17 card files: the same 26 whether a then step inherits its parent's bindings or not, and none of them
+a case (c) is meant to fix.
+
+- **19 would throw.** Each reads through a reference bound before its card changed identity without a
+  record. 16 were bound before the card entered play, most of them `onCardPlayed` triggers whose
+  `event.card` was bound while the card was still in a hand or a discard pile; 3 follow a card into the
+  resource zone, which writes no record (register §B). (c) cannot run until references to a card
+  entering play are bound after it enters play (SC-14, phase 2), and every identity change that matters
+  writes a record.
+- **3 lose a defeated Clone's copied name**, which the Annihilator ruling keeps: Grand Admiral Thrawn,
+  How Unfortunate (twice) and Shadow Caster, Just Business, whose events are created after the defeat.
+- **3 read a card returned to hand as it was in play**, through the reference bound before it left:
+  Baylan Skoll, Enigmatic Master (twice) and A New Adventure. They would let the wrong player play the
+  card; register §G.2 found the present right there.
+- **1 differs without effect** (Boba Fett, Daimyo).
+
+F1 to F3 never happen in the suite, which is why the audit did not see them. So (c) would change 26
+answers in the suite and improve none. Its gains are the three latent findings, and each has a narrower
+fix:
+
+- **F1:** give a defeated leader's leader side a new identity, as SWU 8.7 says, after checking what
+  keys on identity (watchers that compare `mostRecentInPlayId`, `AbilityLimit`). The unit side's "When
+  Defeated" then reads its own record through the event's reference. Narrower still: the codemod reads
+  `context.source` as the present inside `setupLeaderSideAbilities`.
+- **F2:** extend D-38's present read to cards that card code takes from a zone itself: zone helpers'
+  `condition` callbacks and filters over a zone's cards. This belongs in the codemod.
+- **F3:** give each event its own record when phase 4 moves the readers of move events onto
+  `event.cardRef`. Until then the pending spec marks it.
+
+*Recommendation, 2026-11-18: keep D-37's default, choose (a) for D-38 with the F2 extension, and fix F1
+and F3 as above.* A maintainer decides.
+
+**Two views, one moment each (2026-11-18).** A maintainer's review of the branch objected to the single
+properties object D-37 had produced: some of its members answered from the record and others about now,
+and nothing at a call site said which. `controller` was last known information and `activeAttack` was
+not, and the only rule that told them apart was SWU 8.11.1's list. The answers were right; the reading was
+not. D-37 was revised (see [D-37 to D-39 in detail](#d-37-to-d-39-in-detail--the-default-measured)), and
+built the same day:
+
+- **Two views.** `getLastKnownProperties` returns the last-known view (`ICardProperties`, renamed
+  `ILastKnownCardProperties` on 2026-11-19), which holds characteristics only. `getCurrentProperties` returns the current view (`ICurrentCardProperties`), the
+  card as it is now with presence: `isInPlay()`, `zoneName`, `zone`, `isAttached()`, `isResource()`,
+  `isAttacking()`, `isDefending()`, `activeAttack`. Characteristics are shared through
+  `ICardCharacteristics` and per-kind interfaces, so each member is declared once. The kind guards narrow
+  within each view.
+- **The guard.** `wasInPlay()` / `asWasInPlay()` (`asInPlay()` since 2026-11-19) on the last-known view, `isInPlay()` / `asInPlay()` on
+  the current view. `hasInPlayStats()` named what the guard unlocks, not the moment it asks about.
+- **Enforced by the compiler, backed at runtime.** A presence read on the last-known view does not
+  compile. Code that gets past the types fails with a message pointing to `getCurrentProperties`: both
+  last-known classes refuse presence (`refusePresence` in `ViewHelpers.ts`). Until 2026-11-19 one live
+  class served both views and refused presence by a role flag; the class split below removed the flag.
+- **A copy that no longer exists.** The registry-backed current view, asked through a reference to a copy
+  the card has since left, answers that the copy is nowhere: not in play, in no arena, not attached, not
+  a resource, in no attack. That is the rule the review's fix gave the recorded view, moved with
+  presence. The live-only getter reads the card as it is now whichever identity it is asked about, so
+  cards that have not opted in see no change (D-35). *Revised 2026-11-19 (second review, below):* such a
+  copy now has its own class, which answers only the yes/no questions and refuses the rest, because
+  `zoneName`, `exhausted` and `controller` there described the card's new copy.
+- **Poe Dameron, One Hell of a Pilot, opted in** as the example of a presence read: his then-step asks
+  `getCurrentProperties(context.source).isInPlay()`. His existing spec, where he is defeated by
+  attacking with Ambush before the then-step, fails if the line asks the last-known view instead.
+- **Specs.** One spec pins that the last-known view has no presence members, on a recorded view and on
+  a live one: each read is a compile-time `@ts-expect-error`, so the build fails if a member comes back,
+  and each also fails at runtime if forced. Two specs pin the current view of a copy that no longer
+  exists, in play and in a hidden zone. The existing specs moved their presence reads to the current
+  view. Twelve mutations, each caught by the spec meant to catch it, are listed in register §I.
+
+**Two fixes from a maintainer's review (2026-11-19):**
+
+- **No more reading to find out whether a read is allowed.** The record builder read a card's
+  `exhausted`, caught the zone gate's failure and matched its message, because a card whose kind can be
+  exhausted has no exhausted state in some zones: a unit in the discard pile, an upgrade attached to a
+  unit. It now asks first: `PlayableOrDeployableCard.isExhaustedEnabledForZone()` answers from the same
+  field the gate checks, as `isActiveAttackEnabledForZone()` does for attacks. (Named
+  `canHaveExhaustedState()` and `canHaveActiveAttack()` until the second review.)
+- **One class per view and backing.** `LiveCardProperties` served both views behind a role flag, which
+  its name did not suggest. The classes are now named by view first and backing second:
+  `LastKnownFromRecord`, `LastKnownFromCard` and `CurrentFromCard`.
+  - The two card-backed classes share every read through `ViewFromCard`.
+  - Each class holds every kind's members, so the unit and upgrade subclasses are gone. The view
+    interfaces still decide what a caller can reach. A cast, `narrowView`, did the narrowing until the
+    second review replaced it with `implements` declarations.
+  - `refusePresence` in `ViewHelpers.ts` lists the presence members once, for both last-known classes.
+  - Behavior is unchanged: the same specs pass and the getter check agrees.
+
+**The second review (2026-11-19).** A rubber-duck review of the branch, after the two fixes above, looked
+at how intuitive the API is, the naming and layout of the classes, maintainability and duplication. It
+made ten findings, F1 to F10 (not the same as the 2026-11-17 review's F1 to F3). A maintainer chose to
+leave F1 as it is (see [D-37 in detail](#d-37-to-d-39-in-detail--the-default-measured), under
+"Naming"). Everything else was built:
+
+- **F2: conformance checked by the compiler.** Each view class declares that it implements every kind's
+  interface (`LastKnownFromCard implements ILastKnownUnitInPlayProperties, ILastKnownUpgradeInPlayProperties,
+  ILastKnownBaseProperties`, and so on), so a member missing from a class is a compile error. The
+  `narrowView` cast is gone, and each guard returns `this`.
+- **F3: the record built through the view.** `buildCardRecord(card, ref)` reads every value through a
+  `LastKnownFromCard`, so a record answers exactly what that view answered as the card left. The record
+  is in groups typed from the characteristic interfaces (`Recorded<T>`): `cost`, `exhaustable`, `unit`,
+  `unitInPlay`, `upgrade` and `upgradeInPlay`, each present only when the card had them. A characteristic
+  added to an interface does not compile until it is recorded, and the kind checks are listed in one map
+  typed by the interface. `readIfEnabled` is gone.
+- **F4: a copy that no longer exists answers about one copy.** Through a reference, `getCurrentProperties`
+  returns `ICurrentRefProperties`: `isInPlay()`, `isAttached()`, `isResource()`, and `isSameCopy()` /
+  `asSameCopy()`, which narrow to the full current view as the in-play guard narrows a unit to its stats.
+  For a copy that no longer exists it is a `CurrentOfFormerCopy`: not in play, attached or a resource,
+  `isSameCopy()` false, and every other member refused, with a message that points to the last-known view
+  and to the card's current reference. Asked about a `Card`, the getter returns the full view, because a
+  card is always its own current copy. The overload for a reference is declared first, so an untyped
+  argument, which is what an event's `cardRef` is in card code, gets the view that asks first. That
+  costs `.asSameCopy()` on about 28 presence reads in card code whose receiver is untyped
+  (`context.target`, `event.card`), counted on 2026-11-19.
+- **F5: names that say the moment, and one owner for the views.** The last-known family is
+  `ILastKnownCardProperties`, `ILastKnownUnitProperties` and so on, to match `ICurrent…`. `LkiRegistry`
+  only stores references and records (`getIdentity`, `recordFor`, the record lifecycle). Each getter
+  builds its own views, so the registry's names no longer disagree with the getter's.
+- **F6: `hasCost()` narrows, as it does on `Card`.** `cost` and `printedCost` are reachable only after
+  `hasCost()`, or on a unit or an upgrade, which always have one. Forced through, they fail for a card
+  with no cost. `cost <= 3` no longer compiles on a card that might have none, so it can no longer be
+  true for a base (step 3.4's candidate).
+- **F7: no way back to the card from card code.** References are typed `ICardReference` wherever card code
+  meets them: `getIdentity`, the relation members (`upgrades`, `parentCard`, …) and `event.cardRef`. It
+  has no members; `CardRef` is the engine's side, and `CardRef.fromCardReference` the engine's cast. The
+  `forceteki/no-lki-engine-access` lint rule, on `server/game/cards/**`, refuses `getCardForEngine`,
+  `createForRegistry`, `fromCardReference`, `isCurrent`, `deref`, `lkiRegistry` and the game's
+  `cardStates`, and any import from the LKI modules other than `ICardReference`, `ICardStateGetter` and
+  the property interfaces. No card used any of them. Acting on a reference is decided in step 3.2.
+- **F8: member lists checked against the code.** `presenceMembers` is typed by the interfaces, so a member
+  added to the current view and not the last-known view does not compile until it is listed. The audit
+  reads that list from the build instead of keeping its own, and checks at load that every member it
+  asks the getter about exists on the views.
+- **F9: the zone gates named as queries.** `isExhaustedEnabledForZone()` and
+  `isActiveAttackEnabledForZone()`, after the engine's own `setExhaustEnabled`, and both declared on their
+  card interfaces.
+- **F10: an upgrade's attachment gated like a unit's stats.** `parentCard`, `parentUnit` and
+  `parentCardController` are in-play members, reached through `wasInPlay()` / `asInPlay()` on the
+  last-known view and `isInPlay()` / `asInPlay()` on the current view. Forced through for an upgrade that
+  is not attached, they fail with a message that names the guard.
+- **Also:** `asWasInPlay()` became `asInPlay()`, on the maintainer's request.
+- **Specs.** The former-copy specs were rewritten for `CurrentOfFormerCopy`, and one new spec pins the
+  guards for `cost` and an upgrade's parent. Each check that something does not compile is a
+  `@ts-expect-error`: `zoneName`, `arena` and `asUnit()` before `isSameCopy()`, the same through an
+  untyped `event.cardRef`, `cost` before `hasCost()`, `parentCard` before the in-play guard, and
+  `isSameCopy()` on the last-known view. Thirteen mutations, each caught, and the checks of the lint rule
+  and of the audit's load-time check, are listed in register §I.
+
+3.1 is built on `ammayberry1/lki-refactor-3` (commits `bf8d7cc96` and `e9fc3071e`, the revision of D-37,
+and these fixes) and lands with that branch, before 3.2 starts.
+
+#### 3.2 — The codemod
+
+Starts only after 3.1 has landed and a maintainer has confirmed D-38's mechanism. Scope, re-measured on
+2026-11-01 at `445792e61`:
+**654** card files contain `cardCondition`, `matchTarget` or `attackerCondition` (743 occurrences, found
+with `(cardCondition|matchTarget|attackerCondition)\s*:`; the phase-0 survey had 645 and 733). The **365**
+files that read card properties off `context` and `event` are the phase-0 figure and have not been
+re-measured. Together that is roughly **800** files, not all 2,000.
+
+- **Write the transformation as a re-runnable codemod** so it can be regenerated after rebase, and
+  so reviewers verify the script and its tests rather than 800 files. The repo has `typescript` but no
+  `ts-morph` / `jscodeshift`; adding one is warranted. It should also run in report-only mode and
+  print per-file counts, including what it skipped.
+- **Coordinate a window** with in-flight card PRs, which will all conflict.
+- **Find card-typed receivers explicitly.** Most `event` parameters are untyped, so the type checker
+  cannot say what `event.card` is. Fix the receiver set up front. The §3.20 survey used
+  `context.source`, `context.target`, `thenContext.target`, `ifYouDoContext.target`, `event.card`, and
+  the `card`, `unit`, `upgrade` and `attacker` parameters of callbacks.
+- **Get `cardStates` into scope.** It is a parameter of `setupCardAbilities`, `setupLeaderSideAbilities`
+  and `setupLeaderUnitSideAbilities` (D-33). Helpers that callbacks call need it passed in, as Ravager
+  does, or captured. Cards that build abilities outside those methods, the `common/` base classes, and
+  `setupStateWatchers` (which does not receive it) each need a rule.
+- **Add the narrowing.** `card.isUnit() && card.damage` becomes a read on a properties object whose
+  in-play members need the view's in-play guard first: `wasInPlay()` or `asInPlay()` on the
+  last-known view, `isInPlay()` or `asInPlay()` on the current view (SC-17, D-37). The rewrite must not
+  turn a read that throws today into one that does not, or the reverse.
+- **Map each read by its form (D-37, D-38).** A presence read — `card.isInPlay()`, `card.zoneName`,
+  `card.zone`, `card.isAttached()`, `card.isResource()`, and the attack members — goes to the current
+  view, `getCurrentProperties(card)`, under its own name. Through a reference that view needs
+  `isSameCopy()` for anything but `isInPlay()`, `isAttached()` and `isResource()`, and card code's events
+  and `context.target` are untyped, so a call with one of them gets the reference's view: the codemod
+  emits `.asSameCopy()` before reading `zoneName`, `zone` or an attack member from one (about 28 sites,
+  counted on 2026-11-19). On the live-only getter `isSameCopy()` is always true, so this changes no
+  answer. Every other read goes to the last-known view.
+  An existing `isInPlay()` that only guards in-play stats on the same receiver goes to the view those
+  stats are read from: `wasInPlay()` when they go to the last-known view. A selector's candidate reads
+  the present by the mechanism D-38 settles. Under the recommended one the engine passes the candidate
+  as a current view, so its reads need no rewrite, and the codemod rewrites its identity comparisons and
+  the calls that pass it on (step 3.1, item 6). Reads of the legacy struct are phase 4's (step 2 there),
+  and when it reaches them, `lastKnownInformation.arena` becomes `arena`.
+- **Rename the accessors.** `getPower()` becomes `power`, `getHp()` becomes `hp`, and `getPrintedPower()`
+  becomes `printedPower`.
+- **Skip two kinds of file.** Delayed effects: every one spans an action boundary, and at least one
+  (`DjBlatantThief`) deliberately wants live state at fire time (SC-20). Leave them on `event.card` and
+  hand-migrate in phase 4. And the seven cards that already read through the getter.
+- **Emit `getLastKnownProperties(event.card)` uniformly** — never `event.cardRef`. Choosing between the
+  two has a behavior delta, so it is a phase-4 judgment call, not a codemod rule.
+- **Leave a card expression used as a system target on the live card** (decided 2026-11-19, the second
+  review's F7). Card-valued members of the views are references (`parentCard`, `upgrades`), and game
+  systems take `Card`s: 30 card sites pass a parent card as a target, such as `target:
+  context.source.parentCard` in Luke's Lightsaber. The codemod rewrites only reads that decide something,
+  and leaves an expression that is handed to a system as it is, which keeps the sweep mechanical and
+  behavior-neutral. Phase 2 designs systems that accept a reference and resolve it, where a former copy
+  is not a legal target and the effect fizzles (SWU 8.5.4). That needs rules per system, because D-34
+  found 23 events that must keep following a card across copies. A getter method that hands card code
+  the card to affect was considered and rejected: it would reopen live-card access in card code. Four
+  cards that take the target from the legacy struct (Finn, Rose Tico, System Shock, Reforge) are phase
+  4's.
+
+The register's sites are not skipped. They must not have `usesLkiRegistry` set without individual
+review, but under D-35 a swept read in a card that has not opted in reads live state exactly as before.
+Since D-37, §A's sites need no review. §F.1's exceptions still do.
+
+**Where the live-only getter is not identical to reading the card.** Four differences are known, found by
+reading the property classes. The list is not a proof of completeness, so the sweep still needs the full
+normal and undo suites as its check. The codemod has to account for both, and its tests should pin each:
+
+- **`cost` on a card with no cost property** (for example a base). A direct read is `undefined`. On the
+  views `cost` is reachable only after `hasCost()`, or on a unit or an upgrade (since 2026-11-19), and
+  fails if forced through for a card with no cost. So `card.cost <= 3` on a receiver that might have no
+  cost becomes `props.hasCost() && props.cost <= 3`, which answers as the direct read does. Until
+  2026-11-19 the properties object returned `null` there, and `null <= 3` is true.
+- **Card-valued members are references.** `upgrades` and `capturedUnits` are `ICardReference[]`, and
+  `parentCard` and `parentUnit` are `ICardReference`s, not `Card`s. Reading the related cards is not a
+  one-line rewrite: code that goes on to use one needs the getter for it as well, and an expression
+  handed to a system stays on the live card (above). An upgrade's parent is an in-play member, so a read
+  of it needs the in-play guard (the second review's F10).
+- **`keywords` is plain data.** Each entry is `{ name, value }`, not a keyword instance, so code that
+  calls a keyword's methods needs rewriting. `hasSomeKeyword()` and `getNumericKeywordTotal()` behave as
+  on `Card`.
+- **`subtitle` is `null` for a card without one**, where the card itself can answer `undefined`. A
+  comparison of two subtitles read one each way flips: Jump to Lightspeed compares two cards' subtitles,
+  so its two sides have to be swept together.
+
+Neither tsconfig enables `strictNullChecks`, so the compiler does not point at any of the `null`s.
+
+#### 3.3 — Verification
+
+Done when the normal and undo suites are unchanged in count and result,
+`tsc`, `eslint`, `validate-cards` and `validate-specs` pass, the codemod's own tests pass, and each of
+the known differences above, and any that 3.1 adds, has a spec that fails without its handling. The
+behavior-delta audit must also classify the suite as register §G.2 does. Card code now reads through the
+getter, so the audit has to be adapted first to wrap the properties classes.
+
+#### 3.4 — Authoring guidance and guard rails
+
+After the sweep, a card written in today's style
+reintroduces a direct read. `CLAUDE.md`, `.claude/agents/card-implementer.md`,
+`.claude/reference/forceteki-dev-guide.md` and `docs/implementing-cards.md` (deprecated, but still in
+circulation) show the card-setup signature and none mentions `cardStates`, `usesLkiRegistry` or these
+documents today. Update them in the sweep PR. Decide whether a lint rule on `server/game/cards/**`
+(`eslint-rules/` has precedents) warns about direct property reads from the sweep onwards, rather than
+only at the end of phase 4 (D-28). A second candidate rule would flag a `zoneFilter` set from a card's
+`zoneName`. That almost always means "in the same arena", which wants `arena` (D-37).
+
+The review (2026-11-17) added three more candidates, all traps the compiler does not catch without
+`strictNullChecks`:
+
+- `zoneFilter: props.arena` where `arena` can be `null`: a `null` zone filter silently becomes "any arena
+  or base" (`BaseCardSelector`), so "in the same arena" turns into "anywhere". Asajj Ventress asserts the
+  arena and Ravager falls back to its default arena; nothing makes a new card do either. An alternative
+  to a lint rule is an `arena` that fails when it is `null`, beside an explicit way to ask whether there
+  is one.
+- A comparison on `cost` without `hasCost()`: `null <= 3` is true. *Fixed 2026-11-19 (the second review's F6):* `cost` is reachable only after `hasCost()`, or on a unit or an upgrade.
+- A current view's `isInPlay()` guarding stats read from the last-known view, as in
+  `current.isInPlay() ? lastKnown.asInPlay().power : lastKnown.printedPower`. It compiles and passes
+  a spec of the main path, and gives printed power for a unit that just left play, which is the shape
+  Ravager had before step 3.1. The guard for the last-known view's stats is its own `wasInPlay()`. (Since
+  D-37's revision the guard and the stats can no longer share a receiver by mistake: `isInPlay()` is not
+  on the last-known view.)
+
+### Phase 4 — grow the opted-in set
+
+Flip cards over progressively, migrating the engine components each one depends on. This is where
+behavior moves, one card at a time, each with its own test. The per-case register (0.5) lists the
+sites that need individual review before their card opts in.
+
+**Migrating one card** — the pattern the seven done so far followed:
+
+1. Read the card's register entries (§B, §F). If it is listed, the entry names the behavior decision. An
+   entry in §F.1 means a read that must ask for the present explicitly. §A's entries need no decision
+   since D-37.
+2. Replace its reads of `event.lastKnownInformation`, and its live reads of a card that may have left
+   play, with `cardStates.getLastKnownProperties(...)`. Prefer `event.cardRef` where the event carries
+   one: the live-`Card` overload names the identity the card is in *now* (I2, register §B.2).
+3. Set `public override readonly usesLkiRegistry = true;`.
+4. Add or confirm a spec that fails without the registry, and mutation-verify it: make the registry
+   miss its records, or break the line, and watch the spec fail for the expected reason.
+5. Run the full normal and undo suites, then update the register row.
+
+Includes the per-card switch from `event.card` to `event.cardRef`. That is a genuine behavior change:
+the transitional live-`Card` overload resolves to whatever identity the card is in *now*, which
+differs from the event's identity exactly when a card leaves play twice in one action — the I2
+note under phase 1. Rare, and **no existing test catches it**, so each site needs a deliberate
+decision rather than a mechanical rewrite.
+
+Also covers the delayed effects skipped in phase 3.
+
+**Targets, from the current tree.**
+
+- Three pending specs describe cases today's mechanism cannot serve: Clone (a defeated Clone keeps the
+  name of what it copied), Shadow Caster (a defeated unit keeps an ability granted to it) and Latts
+  Razzi (read from the deck). Three more pending specs mark where LKI deliberately does **not** apply:
+  Targeting Computer (a granted ability is not active from the discard pile), Clone's trait revert, and
+  Darth Maul's Lightsaber (an upgrade defeated before its When Played resolves is attached to nothing).
+  Those are guard rails rather than targets: migrating the cards must not start serving last known
+  information where the rules say it does not apply. LKI covers *information*, not which abilities
+  are active (register §F). Under D-37 they are also the exceptions to the default, where the card
+  reads the present explicitly.
+- The 12 card files that still hand-roll `inPlayId` comparisons (register §E).
+- **49 card files** still mention `lastKnownInformation` (re-measured 2026-11-01). Each is a migration.
+- **Upgrade records carry no `parentCard`.** `LkiRegistry.buildRecord` records nothing upgrade-specific,
+  but five cards read `lastKnownInformation.parentCard`:
+  [FinnThisIsARescue](../server/game/cards/02_SHD/leaders/FinnThisIsARescue.ts),
+  [RoseTicoDedicatedToTheCause](../server/game/cards/02_SHD/units/RoseTicoDedicatedToTheCause.ts),
+  [SystemShock](../server/game/cards/04_JTL/events/SystemShock.ts),
+  [Reforge](../server/game/cards/08_ASH/events/Reforge.ts) and
+  [BladeOfTalzinAGiftOfShadows](../server/game/cards/08_ASH/upgrades/BladeOfTalzinAGiftOfShadows.ts),
+  which also reads `parentCardController` (SC-2). The record needs both before those cards can opt in.
+- **Maul, Master of the Shadow Collective** has a real wrong-copy bug that predates the LKI work
+  (register §B.1). **Decision, 2026-10-23: the fix is deferred** ("We'll do the fix later"). It is not
+  part of phase 3, and can land on its own or with the card's migration. In a trial run, removing the
+  `Duration.WhileSourceInPlay` exemption in `OngoingEffectEngine.removeLastingEffects` made its pending
+  spec pass with the full suite green. Only Maul and DJ create delayed effects with that duration, and
+  DJ's replayed-resource case needs a spec of its own first.
+
+Ends with: delete the opt-in flag, remove `ILastKnownInformation` and the legacy fields, collapse the
+LKI helpers back to the single `addDepartureRecordToEvent`
+([register §D.1](./lki-migration-register.md)), apply D-28's lint rules, and remove `event.card`'s
+live-card fallback.
+
+### The opt-in mechanism
+
+D-24 makes the getter a **setup-time parameter**, so each card receives its own getter instance. The
+opt-in is therefore a single flag (D-35), not a type-level switch:
+
+```ts
+export default class MyCard extends NonLeaderUnitCard {
+    public override readonly usesLkiRegistry = true;
+}
+```
+
+| | `false` (default) | `true` |
+|---|---|---|
+| Getter the card's setup receives | `LiveOnlyCardStateGetter` | the registry-backed `CardStateGetter` |
+| `getLastKnownProperties(ref)` | the last-known view, **live**; records and identity are ignored, so it cannot throw on a stale reference | the last-known view; consults records; throws for an orphaned reference |
+| `getCurrentProperties(ref)` | the current view, **live**, of the card as it is now, whichever identity the reference names; `isSameCopy()` is always true | the current view, **live**, records ignored (D-38); through a reference to a copy that no longer exists, a `CurrentOfFormerCopy`: not in play, attached or a resource, `isSameCopy()` false, everything else refused (D-37) |
+| `getIdentity(card)` | works | works |
+| Behavior | identical to reading the card directly, apart from the known differences listed under phase 3 | new LKI semantics |
+| `event.lastKnownInformation` | still available for legacy use | unused |
+
+The flag is `public` because `forCard` reads it from outside the card. Its initializer has run by the
+time abilities are set up, because a card's abilities are set up by `initialize()`, which the
+auto-initializing wrapper calls after the whole constructor chain. `CloneUnitEffect` and
+`CopyStandardTriggeredAbilitiesEffect` run *another* card's setup with the receiving card's registrar,
+and pass the getter of the card whose code is running.
+
+Identity survives the transition: once `event.card` and `context.source` are interned references,
+the ~359 `===` comparisons keep working unchanged.
+
+### 0.5 — The per-case migration register
+
+Now maintained as [lki-migration-register.md](./lki-migration-register.md). Summary of what it
+tracks:
+
+| Section | Contents |
+|---|---|
+| A | 29 presence reads of a departed card. Covered by D-37, and listed so step 3.1 can be checked against them |
+| B | Known bugs (Dengar's `lki.card` hop, `UseWhenDefeatedSystem:75`, watcher identity/Set issues, the record-key collision, the resource path that writes no record), **B.1** the wrong-copy findings re-evaluated (one confirmed: Maul), **B.2** event-relative reads still on the transitional overload |
+| C | Type corrections (`TargetedCostAdjuster.selectedTargets`) |
+| D | Code to delete (redundant damage-event LKI, `defendersLastKnownInformation`, the `addLastKnownInformation` flag), the helper collapse, the incomplete flush boundary |
+| E | Engine simplifications expected to fall out, listed so the reduction is verified rather than assumed |
+| F | Disabled specs documenting cases today's LKI cannot serve, and three that mark where it deliberately does not apply: the exceptions to D-37's default |
+| G | Legality gaps from the D-7 audit; **G.1** the departure audit (D-22's scope: the 27 specs that trip it are all test-harness moves); and **G.2** the behavior-delta audit (what the default changes, and the evidence for D-37 to D-39) |
+| H | The phase-0 baseline |
+| I | The verification log: current baselines, and what each re-check found |
+
+### Remaining non-blocking items
+
+| ID | Item |
+|---|---|
+| R5 | D-25's "both variants can also be cached per reference" is wrong — the *choice of backing* changes when a footprint is minted, so caching the object would serve live values for a departed card. Cache nothing: the live variant is a pointer wrapper and the captured variant is already materialized. |
+| R13 | Superseded by this plan. |
+
+### Deferred investigations
+
+| ID | Question |
+|---|---|
+| D-2 | On-demand pinning (`pin()`) — only if a card needs a past value for a card still in play |
+| D-12 | Which engine internals need *physical-card* identity rather than card identity |
+
+---
+
+## 8. Assets working in our favour
+
+- **4,221 tests across 2,116 spec files.** The success criterion for this refactor is behavior
+  preservation, and the regression net is unusually strong.
+- **State is already separated from behavior.** `GameObjectBase` keeps mutable state in a
+  serializable bag behind `@statePrimitive` / `@stateRef` accessors, so "properties behind
+  accessors" is an established pattern here.
+- **Custom lint rules already exist** ([eslint-rules/](../eslint-rules)), so lint-level enforcement
+  of migration rules is a proven option in this repo.
+- **Only one `.card` hop** exists in the entire repo, so the most dangerous existing escape hatch
+  is a single-site fix.
