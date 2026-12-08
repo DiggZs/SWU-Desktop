@@ -109,12 +109,6 @@ export const rotationBlocks: IRotationBlock[] = [
             { id: SwuSetId.SKY, releaseStage: ReleaseStage.Next, mainline: true, cardCount: 267 }
         ]
     },
-    {
-        id: BlockId.C,
-        sets: [
-            { id: SwuSetId.SKY, releaseStage: ReleaseStage.Next, mainline: true }
-        ]
-    },
 ];
 
 export const nonRotatingSets: INonRotatingSet[] = [
