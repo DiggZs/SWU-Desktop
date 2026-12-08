@@ -249,7 +249,7 @@ function isKeywordEnabled(keyword: KeywordName, cardText: string, cardName: stri
  * @returns null if the keyword is not enabled, or the numeric value if enabled
  */
 function parseNumericKeywordValueIfEnabled(keyword: KeywordName, cardText: string, cardName: string): number | null {
-    Contract.assertTrue([KeywordName.Bolster, KeywordName.Exploit, KeywordName.Raid, KeywordName.Restore].includes(keyword));
+    Contract.assertTrue(isNumericType[keyword]);
 
     const regex = getRegexForKeyword(keyword);
     const matchIter = cardText.matchAll(regex);

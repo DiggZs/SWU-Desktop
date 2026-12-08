@@ -354,6 +354,7 @@ export type IEpicActionProps<TSource extends Card = Card> = Omit<IActionAbilityP
 
 export type IKeywordProperties =
   | IAmbushKeywordProperties
+  | IBolsterKeywordProperties
   | IBountyKeywordProperties
   | ICoordinateKeywordProperties
   | IExploitKeywordProperties

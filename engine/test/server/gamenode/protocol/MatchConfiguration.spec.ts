@@ -53,7 +53,7 @@ const isLimitedNextSetPlayable = canPlayLimitedNextSet();
  * Whether no deck can be played in this combination right now, though the tables list it: Limited outside a preview, or
  * early in one, before the set's first leader and base are revealed.
  */
-function hasNoSetToPlay({ format, cardPool }: IQueueFormatKey): boolean {
+function hasNoDeckToPlay({ format, cardPool }: IQueueFormatKey): boolean {
     return format === SwuGameFormat.Limited && cardPool === CardPool.NextSet && !isLimitedNextSetPlayable;
 }
 
@@ -132,7 +132,7 @@ describe('Match configuration', function () {
         });
 
         describe('each queue decided on', function () {
-            for (const queue of expectedQueues.filter(hasNoSetToPlay)) {
+            for (const queue of expectedQueues.filter(hasNoDeckToPlay)) {
                 it(`is let through by enter-queue, whose deck check then refuses every deck: ${describeCombination(queue)}`, async function () {
                     const { harness } = contextRef;
                     const client = harness.createClient();
@@ -145,7 +145,7 @@ describe('Match configuration', function () {
                 });
             }
 
-            for (const queue of expectedQueues.filter((combination) => !hasNoSetToPlay(combination))) {
+            for (const queue of expectedQueues.filter((combination) => !hasNoDeckToPlay(combination))) {
                 it(`matches two players: ${describeCombination(queue)}`, async function () {
                     const { harness } = contextRef;
                     // only signed-in players may queue for a best-of-three match
@@ -177,7 +177,7 @@ describe('Match configuration', function () {
         });
 
         describe('each lobby decided on', function () {
-            for (const lobby of expectedLobbies.filter(hasNoSetToPlay)) {
+            for (const lobby of expectedLobbies.filter(hasNoDeckToPlay)) {
                 it(`is let through by create-lobby, whose deck check then refuses every deck: ${describeCombination(lobby)}`, async function () {
                     const { harness } = contextRef;
                     const client = harness.createClient();
@@ -194,7 +194,7 @@ describe('Match configuration', function () {
                 });
             }
 
-            for (const lobby of expectedLobbies.filter((configuration) => !isFeatureFlagged(configuration) && !hasNoSetToPlay(configuration))) {
+            for (const lobby of expectedLobbies.filter((configuration) => !isFeatureFlagged(configuration) && !hasNoDeckToPlay(configuration))) {
                 it(`can be created: ${describeCombination(lobby)}`, async function () {
                     const { harness } = contextRef;
 
