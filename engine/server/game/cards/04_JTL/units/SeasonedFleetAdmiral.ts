@@ -16,7 +16,7 @@ export default class SeasonedFleetAdmiral extends NonLeaderUnitCard {
             title: 'Give an Experience token to a unit',
             collectiveTrigger: true,
             when: {
-                onCardsDrawn: (event, context) => event.player === context.player.opponent && context.game.currentPhase === PhaseName.Action,
+                onCardsDrawn: (event, context) => context.player.isOpponentOf(event.player) && context.game.currentPhase === PhaseName.Action,
             },
             optional: true,
             targetResolver: {

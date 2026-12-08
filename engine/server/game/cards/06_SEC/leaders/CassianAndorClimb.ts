@@ -28,9 +28,9 @@ export default class CassianAndorClimb extends LeaderUnitCard {
             title: 'Friendly units that have damaged an opponent\'s base this phase can\'t be attacked',
             matchTarget: (card, context) =>
                 card.isUnit() &&
-                card.controller === context.player &&
+                context.player.isFriendlyTo(card.controller) &&
                 this.damageDealtWatcher.unitHasDealtDamage(card, (filter) =>
-                    filter.targets.some((c) => c.isBase() && c.owner !== context.player)
+                    filter.targets.some((c) => c.isBase() && !context.player.isFriendlyTo(c.owner))
                 ),
             ongoingEffect: AbilityHelper.ongoingEffects.cardCannot(AbilityRestriction.BeAttacked)
         });
@@ -53,7 +53,7 @@ export default class CassianAndorClimb extends LeaderUnitCard {
                     context.player.hasInitiative() &&
                     event.card === context.source &&
                     event.defeatSource.type === DefeatSourceType.Ability &&
-                    event.defeatSource.player !== context.player
+                    !context.player.isFriendlyTo(event.defeatSource.player)
             }
         });
     }

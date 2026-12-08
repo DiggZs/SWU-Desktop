@@ -13,8 +13,9 @@ export default class BodhiRookImperialDefector extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'Look at an opponent\'s hand and discard a non-unit card from it.',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.lookAtAndSelectCard((context) => ({
-                target: context.player.opponent.hand,
+                target: context.opponent.hand,
                 canChooseFewer: false,
                 immediateEffect: AbilityHelper.immediateEffects.discardSpecificCard(),
                 cardCondition: (card) => !card.isUnit()

@@ -18,7 +18,7 @@ export default class BobaFettFamilyFound extends NonLeaderUnitCard {
             contextTitle: (context) => `Give ${TextHelper.Raid(1)} and ${TextHelper.Saboteur} to ${context.event.card.title} for this phase`,
             when: {
                 onUnitEntersPlay: (event, context) =>
-                    event.card.controller === context.player &&
+                    context.player.isFriendlyTo(event.card.controller) &&
                     event.card.hasSomeKeyword(KeywordName.Ambush)
             },
             immediateEffect: abilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({

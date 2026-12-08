@@ -9,6 +9,7 @@ import PlayerHand from '../_subcomponents/PlayerTray/PlayerHand';
 import { IPlayerCardTrayProps } from '@/app/_components/Gameboard/GameboardTypes';
 import { useGame } from '@/app/_contexts/Game.context';
 import { debugBorder } from '@/app/_utils/debug';
+import { localAssetURL } from '@/app/_utils/s3Utils';
 import useScreenOrientation from '@/app/_utils/useScreenOrientation';
 
 const PlayerCardTray: React.FC<IPlayerCardTrayProps> = ({ trayPlayer }) => {
@@ -16,7 +17,7 @@ const PlayerCardTray: React.FC<IPlayerCardTrayProps> = ({ trayPlayer }) => {
     const { isPortrait } = useScreenOrientation();
 
     const activePlayer = gameState.players[connectedPlayer].isActionPhaseActivePlayer;
-    const connectedUserCardbackPath = isSpectator ? undefined : gameState?.players[connectedPlayer].user?.cosmetics?.cardback?.path;
+    const connectedUserCardbackPath = localAssetURL(isSpectator ? undefined : gameState?.players[connectedPlayer].user?.cosmetics?.cardback?.path);
     const phase = gameState.phase;
 
     const styles = {

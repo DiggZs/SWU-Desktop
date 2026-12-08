@@ -2,6 +2,8 @@ import type { IAbilityHelper } from '../../../AbilityHelper';
 import type { INonLeaderUnitAbilityRegistrar } from '../../../core/card/AbilityRegistrationInterfaces';
 import { NonLeaderUnitCard } from '../../../core/card/NonLeaderUnitCard';
 import { EventName, TargetMode, WildcardCardType } from '../../../core/Constants';
+import type { Player } from '../../../core/Player';
+import type { IChoicesInterface } from '../../../TargetInterfaces';
 
 export default class SabineWrenLiberatorOfKrownest extends NonLeaderUnitCard {
     protected override getImplementationId() {
@@ -16,20 +18,17 @@ export default class SabineWrenLiberatorOfKrownest extends NonLeaderUnitCard {
             title: 'Discard 2 cards from a deck. You may deal damage to a unit equal to the difference in those cards\' costs',
             targetResolver: {
                 mode: TargetMode.Select,
-                choices: ({
-                    'Your deck': AbilityHelper.immediateEffects.sequential([
-                        AbilityHelper.immediateEffects.discardFromDeck((context) => ({
-                            target: context.player,
-                            amount: 2
-                        }))
-                    ]),
-                    'Opponent\'s deck': AbilityHelper.immediateEffects.sequential([
-                        AbilityHelper.immediateEffects.discardFromDeck((context) => ({
-                            target: context.player.opponent,
-                            amount: 2
-                        }))
-                    ])
-                })
+                choices: (context) => {
+                    const choices: IChoicesInterface = {
+                        'Your deck': this.discardTwoFromDeck(AbilityHelper, context.player)
+                    };
+                    // "a deck": one choice per deck in the game. The 2-player label is kept; with several opponents the deck is named after its owner
+                    for (const opponent of context.player.opponents) {
+                        const label = context.player.opponents.length === 1 ? 'Opponent\'s deck' : `${opponent.name}'s deck`;
+                        choices[label] = this.discardTwoFromDeck(AbilityHelper, opponent);
+                    }
+                    return choices;
+                }
             },
             ifYouDo: (ifYouDoContext) => {
                 const discardedCards = ifYouDoContext.events
@@ -54,5 +53,14 @@ export default class SabineWrenLiberatorOfKrownest extends NonLeaderUnitCard {
                 };
             },
         });
+    }
+
+    private discardTwoFromDeck(AbilityHelper: IAbilityHelper, player: Player) {
+        return AbilityHelper.immediateEffects.sequential([
+            AbilityHelper.immediateEffects.discardFromDeck({
+                target: player,
+                amount: 2
+            })
+        ]);
     }
 }

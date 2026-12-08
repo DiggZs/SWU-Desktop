@@ -573,8 +573,9 @@ export class InPlayCard extends InPlayCardParent implements IInPlayCard {
             numCards: numUniqueDuplicatesInPlay,
             zoneFilter: WildcardZoneName.AnyArena,
             controller: RelativePlayer.Self,
+            // Doubles: a teammate's copy is friendly, but the rule is about the copies this player controls
             cardCondition: (card: InPlayCard) =>
-                card.unique && card.title === this.title && card.subtitle === this.subtitle && !card.pendingDefeat,
+                card.controller === this.controller && card.unique && card.title === this.title && card.subtitle === this.subtitle && !card.pendingDefeat,
         });
 
         const chooseDuplicateToDefeatPromptProperties: ISelectCardPromptProperties = {

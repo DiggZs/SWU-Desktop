@@ -14,7 +14,7 @@ export default class RepublicDefenseCarrier extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addDecreaseCostAbility({
             title: `This unit costs ${TextHelper.resource(1)} less to play for each unit controlled by the opponent who controls the most units`,
-            amount: (_card, player) => player.opponent.getArenaUnits().length,
+            amount: (_card, player) => Math.max(0, ...player.opponents.map((opponent) => opponent.getArenaUnits().length)),
         });
     }
 }

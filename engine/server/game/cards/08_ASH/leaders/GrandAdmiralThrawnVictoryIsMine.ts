@@ -21,7 +21,7 @@ export default class GrandAdmiralThrawnVictoryIsMine extends LeaderUnitCard {
             cost: AbilityHelper.costs.exhaustSelf(),
             initiateAttack: {
                 attackerLastingEffects: {
-                    condition: (_, context) => context.player.getArenaUnits().length === context.player.opponent.getArenaUnits().length,
+                    condition: (attack, context) => context.player.getArenaUnits().length === attack.getDefendingPlayer().getArenaUnits().length,
                     effect: AbilityHelper.ongoingEffects.gainKeyword({
                         keyword: KeywordName.Restore,
                         amount: 2
@@ -39,8 +39,9 @@ export default class GrandAdmiralThrawnVictoryIsMine extends LeaderUnitCard {
             targetResolver: {
                 cardTypeFilter: WildcardCardType.NonLeaderUnit,
                 controller: RelativePlayer.Opponent,
+                cardCondition: (card, context) => card.controller === context.source.activeAttack.getDefendingPlayer(),
                 immediateEffect: AbilityHelper.immediateEffects.conditional({
-                    condition: (context) => context.player.getArenaUnits().length > context.player.opponent.getArenaUnits().length,
+                    condition: (context) => context.player.getArenaUnits().length > context.source.activeAttack.getDefendingPlayer().getArenaUnits().length,
                     onTrue: AbilityHelper.immediateEffects.defeat()
                 })
             }
@@ -48,7 +49,13 @@ export default class GrandAdmiralThrawnVictoryIsMine extends LeaderUnitCard {
     }
 
     private actionTitle(context: AbilityContext): string {
-        const opponentUnits = context.player.opponent.getArenaUnits().length;
+        // The defending player is not known until the attack is declared: only show the exact count when every opponent controls the same number of units
+        const opponentUnitCounts = new Set(context.player.opponents.map((opponent) => opponent.getArenaUnits().length));
+        if (opponentUnitCounts.size !== 1) {
+            return `Attack with a unit. It gains ${TextHelper.Restore(2)} for this attack if you control the same number of units as the defending player.`;
+        }
+
+        const [opponentUnits] = opponentUnitCounts;
         return opponentUnits === 0
             ? 'Attack with a unit.'
             : `Attack with a unit. It gains ${TextHelper.Restore(2)} for this attack if you control ${Helpers.pluralize(opponentUnits, '1 unit', 'units')}.`;

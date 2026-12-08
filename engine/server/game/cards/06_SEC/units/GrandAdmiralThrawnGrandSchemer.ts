@@ -14,6 +14,7 @@ export default class GrandAdmiralThrawnGrandSchemer extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'An opponent may choose a non-leader unit they control. If they do, this unit captures that unit. If they don\'t, ready this unit.',
+            chooseOpponent: true,
             targetResolver: ({
                 choosingPlayer: RelativePlayer.Opponent,
                 mode: TargetMode.Select,
@@ -22,6 +23,7 @@ export default class GrandAdmiralThrawnGrandSchemer extends NonLeaderUnitCard {
                         choosingPlayer: RelativePlayer.Opponent,
                         controller: RelativePlayer.Opponent,
                         cardTypeFilter: WildcardCardType.NonLeaderUnit,
+                        cardCondition: (card, context) => card.controller === context.opponent,
                         immediateEffect: abilityHelper.immediateEffects.capture(),
                     }),
                     ['Opponent readies Grand Admiral Thrawn']: abilityHelper.immediateEffects.ready(),

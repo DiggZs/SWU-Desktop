@@ -19,7 +19,7 @@ export default class LowAltitudeGunship extends NonLeaderUnitCard {
                 cardTypeFilter: WildcardCardType.Unit,
                 controller: RelativePlayer.Opponent,
                 immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
-                    amount: context.player.getArenaUnits({ trait: Trait.Republic }).length
+                    amount: context.player.getFriendlyArenaUnits({ trait: Trait.Republic }).length
                 }))
             }
         });

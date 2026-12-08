@@ -15,7 +15,7 @@ export default class NienNunbLoyalCoPilot extends NonLeaderUnitCard {
 
     private getOtherFriendlyPilotUnitsAndUpgradesCount(context: AbilityContext) {
         // Check for other friendly Pilot units and upgrades -- and make sure we don't count this card
-        return context.source.controller.getArenaCards({ trait: Trait.Pilot, otherThan: this }).length;
+        return context.source.controller.getFriendlyArenaCards({ trait: Trait.Pilot, otherThan: this }).length;
     }
 
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {

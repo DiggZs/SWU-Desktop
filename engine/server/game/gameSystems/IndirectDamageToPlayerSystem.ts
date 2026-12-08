@@ -1,4 +1,5 @@
 import { EnumHelpers } from '../core/utils/EnumHelpers.js';
+import { Helpers } from '../core/utils/Helpers.js';
 import type { AbilityContext } from '../core/ability/AbilityContext.js';
 import { EffectName, EventName } from '../core/Constants.js';
 import type { GameEvent } from '../core/event/GameEvent.js';
@@ -27,14 +28,30 @@ export class IndirectDamageToPlayerSystem<TContext extends AbilityContext = Abil
         super.queueGenerateEventGameSteps(events, context, additionalProperties);
 
         const properties = this.generatePropertiesFromContext(context, additionalProperties);
-        const indirectDamageAmount = this.calculateIndirectDamageAmount(properties.amount, context, properties.target[0]);
 
-        const choosingPlayer = EnumHelpers.asRelativePlayer(properties.target[0], context.player);
+        for (const targetPlayer of Helpers.asArray(properties.target) as Player[]) {
+            const indirectDamageAmount = this.calculateIndirectDamageAmount(properties.amount, context, targetPlayer);
 
-        new DistributeIndirectDamageToCardsSystem({
-            amountToDistribute: indirectDamageAmount,
-            player: choosingPlayer,
-        }).queueGenerateEventGameSteps(events, context);
+            new DistributeIndirectDamageToCardsSystem({
+                amountToDistribute: indirectDamageAmount,
+                player: EnumHelpers.asRelativePlayer(targetPlayer, context.player),
+                targetPlayer,
+            }).queueGenerateEventGameSteps(events, this.contextForTarget(targetPlayer, context));
+        }
+    }
+
+    /**
+     * A context in which `targetPlayer` is "the opponent", so that with several opponents the damaged player is the
+     * one who assigns the damage. The ability's own context when that is already so.
+     */
+    private contextForTarget(targetPlayer: Player, context: TContext): TContext {
+        if (targetPlayer === context.player || context.player.opponents.length <= 1 || context.namedOpponent === targetPlayer) {
+            return context;
+        }
+
+        const targetContext = context.copy() as TContext;
+        targetContext.chosenOpponent = targetPlayer;
+        return targetContext;
     }
 
     private calculateIndirectDamageAmount(baseAmount: number, context: TContext, targetPlayer: Player): number {
@@ -63,7 +80,7 @@ export class IndirectDamageToPlayerSystem<TContext extends AbilityContext = Abil
     }
 
     public override defaultTargets(context: TContext): Player[] {
-        return [context.player.opponent];
+        return [context.opponent];
     }
 
     protected override addPropertiesToEvent(event, player: Player, context: TContext, additionalProperties: Partial<IIndirectDamageToPlayerProperties>): void {

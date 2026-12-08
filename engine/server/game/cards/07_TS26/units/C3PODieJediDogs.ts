@@ -14,8 +14,9 @@ export default class C3PODieJediDogs extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'An opponent takes control of this unit',
+            chooseOpponent: true,
             immediateEffect: abilityHelper.immediateEffects.takeControlOfUnit((context) => ({
-                newController: context.player.opponent
+                newController: context.opponent
             })),
         });
 

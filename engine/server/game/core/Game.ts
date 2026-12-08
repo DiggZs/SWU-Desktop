@@ -42,6 +42,7 @@ import {
     RollbackSetupEntryPoint,
     SnapshotType,
     SwuGameFormat,
+    SwuGameMode,
     TokenCardName,
     TokenUpgradeName,
     TokenUnitName,
@@ -60,6 +61,8 @@ import { NumberPrompt } from './gameSteps/prompts/NumberPrompt';
 import type { INumberPromptProperties } from './gameSteps/prompts/NumberPrompt';
 import { UnitPropertiesCard } from './card/propertyMixins/UnitProperties';
 import type { Card } from './card/Card';
+import type { ICardWithUpgrades } from './card/CardInterfaces';
+import type { ICardWithCaptureZone } from './zone/CaptureZone';
 import { GroundArenaZone } from './zone/GroundArenaZone';
 import { SpaceArenaZone } from './zone/SpaceArenaZone';
 import { AllArenasZone } from './zone/AllArenasZone';
@@ -122,6 +125,7 @@ import type { IGameObjectRegistrar } from './snapshot/GameStateManager';
 import type { GameObjectId } from './GameObjectUtils';
 import { AnimationRecorder } from './animation/AnimationRecorder';
 import { buildAnimationDescriptors } from './animation/AnimationLibrary';
+import { ActionLog } from './ActionLog';
 
 export class Game extends EventEmitter {
     private _debug: { pipeline: boolean };
@@ -166,67 +170,190 @@ export class Game extends EventEmitter {
     }
 
     public get isPlanCounterClaimed() {
-        this.assertFauxSuns('isPlanCounterClaimed');
+        this.assertCounterFormat('isPlanCounterClaimed');
         return this.state.isPlanCounterClaimed;
     }
 
     public set isPlanCounterClaimed(value: boolean) {
-        this.assertFauxSuns('isPlanCounterClaimed');
+        this.assertCounterFormat('isPlanCounterClaimed');
         this.state.isPlanCounterClaimed = value;
     }
 
     public get isBlastCounterClaimed() {
-        this.assertFauxSuns('isBlastCounterClaimed');
+        this.assertCounterFormat('isBlastCounterClaimed');
         return this.state.isBlastCounterClaimed;
     }
 
     public set isBlastCounterClaimed(value: boolean) {
-        this.assertFauxSuns('isBlastCounterClaimed');
+        this.assertCounterFormat('isBlastCounterClaimed');
         this.state.isBlastCounterClaimed = value;
     }
 
     public get planCounterClaimedByPlayer(): Player | null {
-        this.assertFauxSuns('planCounterClaimedByPlayer');
+        this.assertCounterFormat('planCounterClaimedByPlayer');
         return this.gameObjectManager.get(this.state.planCounterClaimedByPlayer);
     }
 
     public set planCounterClaimedByPlayer(value: Player | null) {
-        this.assertFauxSuns('planCounterClaimedByPlayer');
+        this.assertCounterFormat('planCounterClaimedByPlayer');
         this.state.planCounterClaimedByPlayer = value?.getObjectId();
     }
 
     public get blastCounterClaimedByPlayer(): Player | null {
-        this.assertFauxSuns('blastCounterClaimedByPlayer');
+        this.assertCounterFormat('blastCounterClaimedByPlayer');
         return this.gameObjectManager.get(this.state.blastCounterClaimedByPlayer);
     }
 
     public set blastCounterClaimedByPlayer(value: Player | null) {
-        this.assertFauxSuns('blastCounterClaimedByPlayer');
+        this.assertCounterFormat('blastCounterClaimedByPlayer');
         this.state.blastCounterClaimedByPlayer = value?.getObjectId();
     }
 
-    /** Throws if this game isn't running the Faux Suns format. Guards state that's only meaningful there. */
-    private assertFauxSuns(propertyName: string): void {
-        Contract.assertTrue(this.format === SwuGameFormat.FauxSuns, `${propertyName} is only valid in the FauxSuns format, but this game's format is ${this.format}`);
+    /**
+     * Whether this game uses the Twin Suns claim counters (Plan and Blast alongside Initiative, CR 12.5):
+     * the 2-player Faux Suns format and the 3-4 player Twin Suns format.
+     */
+    public get isCounterFormat(): boolean {
+        return this.format === SwuGameFormat.FauxSuns || this.format === SwuGameFormat.TwinSuns;
+    }
+
+    /** Whether this game has more than two players (CR 11). */
+    public get isMultiplayer(): boolean {
+        return this.seatOrder.length > 2;
     }
 
     /**
-     * Whether at least one claim counter (Initiative/Plan/Blast) can still be claimed this round, per rule
-     * 12.6.1.A: a player may pass only if no counter is available or they already took one. Claiming a
-     * counter immediately ends that player's turn for the phase, so each player can claim at most one
-     * counter per round — meaning at most `min(3, player count)` of the three counters can ever be claimed
-     * in a single round, regardless of how many total counters exist. Always false outside FauxSuns.
+     * Whether this is a Doubles game (2v2, FFG "Game Mode Overview: Doubles"): two teams of two that share their
+     * turns and the initiative, and lose together once both of their bases have no HP left.
+     */
+    public get isDoubles(): boolean {
+        return this.gameMode === SwuGameMode.Doubles && this.seatOrder.length === 4;
+    }
+
+    /** The teammate of `player` in a Doubles game (seats 0 and 1 are one team, seats 2 and 3 the other), otherwise null. */
+    public getTeammateOf(player: Player): Player | null {
+        if (!this.isDoubles) {
+            return null;
+        }
+        // eslint-disable-next-line no-bitwise -- seats pair up as 0-1 and 2-3
+        return this.getPlayers()[player.seatIndex ^ 1] ?? null;
+    }
+
+    /** `player` and, in a Doubles game, their teammate, in seat order. */
+    public getTeamOf(player: Player): Player[] {
+        const teammate = this.getTeammateOf(player);
+        if (!teammate) {
+            return [player];
+        }
+        return player.seatIndex < teammate.seatIndex ? [player, teammate] : [teammate, player];
+    }
+
+    /**
+     * How many times in a row a Doubles team has handed its action from one teammate to the other without acting.
+     * Reset whenever the turn moves on, and capped so that a team cannot hand the action back and forth forever.
+     */
+    public get teammateHandoffs(): number {
+        return this.state.teammateHandoffs ?? 0;
+    }
+
+    /** Whether the active player may still hand their team's action to their teammate (Doubles: either may take it). */
+    public canHandActionToTeammate(player: Player): boolean {
+        const teammate = this.getTeammateOf(player);
+        return !!teammate && !teammate.passedActionPhase && this.teammateHandoffs < 2;
+    }
+
+    /** Doubles: the active player leaves their team's action to their teammate. Takes effect when the action window closes. */
+    public handActionToTeammate(player: Player): void {
+        Contract.assertTrue(this.canHandActionToTeammate(player), `${player.name} cannot hand their team's action to a teammate now`);
+        this.state.teammateHandoffs = this.teammateHandoffs + 1;
+        this.state.teammateHandoffPending = true;
+    }
+
+    /**
+     * Completes a handoff asked for with {@link handActionToTeammate}: the teammate becomes the active player.
+     * @returns true if there was one, in which case the turn must not rotate to the other team
+     */
+    public resolveTeammateHandoff(): boolean {
+        if (!this.state.teammateHandoffPending) {
+            return false;
+        }
+        this.state.teammateHandoffPending = false;
+
+        const teammate = this.actionPhaseActivePlayer && this.getTeammateOf(this.actionPhaseActivePlayer);
+        if (!teammate || teammate.passedActionPhase) {
+            return false;
+        }
+        this.actionPhaseActivePlayer = teammate;
+        return true;
+    }
+
+    /**
+     * Which member of a Doubles team is asked to act first on the team's turn (either may take the action, and can
+     * hand it to the other). A human goes before an AI teammate; between two AI players, the one with more ready
+     * resources and units, as the one more likely to have something to do.
+     */
+    public getTeamLead(team: Player[]): Player {
+        Contract.assertTrue(team.length > 0, 'A team lead was requested for an empty team');
+        const humans = team.filter((member) => !member.isBot);
+        if (humans.length === 1) {
+            return humans[0];
+        }
+        if (humans.length === team.length && team.length > 1) {
+            // both seats are played from one client: stay with the seat that took the team's last action, so the
+            // view does not jump between the two decks unasked
+            const lastActorId = this.state.teamLastActorIds?.[this.teamKeyOf(team[0])];
+            return team.find((member) => member.id === lastActorId) ?? team[0];
+        }
+        const readiness = (member: Player) => member.readyResourceCount + member.getArenaUnits({ condition: (unit) => unit.isUnit() && !unit.exhausted }).length;
+        return team.reduce((lead, member) => (readiness(member) > readiness(lead) ? member : lead));
+    }
+
+    /**
+     * How many players in a row have passed since the last action was taken this action phase (CR 11.2.4: the
+     * action phase ends once each player passes consecutively). Reset to 0 whenever an action is taken.
+     */
+    public get consecutivePassCount(): number {
+        return this.state.consecutivePassCount ?? 0;
+    }
+
+    public set consecutivePassCount(value: number) {
+        Contract.assertNonNegative(value, 'Consecutive pass count must be non-negative: ' + value);
+        this.state.consecutivePassCount = value;
+    }
+
+    /**
+     * Set in a Twin Suns game once a player has been eliminated: the game ends at the end of the current phase
+     * (CR 12.7.1) and the remaining player(s) with the most base HP remaining win.
+     */
+    public get endsAtEndOfPhase(): boolean {
+        return this.state.endsAtEndOfPhase ?? false;
+    }
+
+    public set endsAtEndOfPhase(value: boolean) {
+        this.state.endsAtEndOfPhase = value;
+    }
+
+    /** Throws if this game isn't running a format with claim counters. Guards state that's only meaningful there. */
+    private assertCounterFormat(propertyName: string): void {
+        Contract.assertTrue(this.isCounterFormat, `${propertyName} is only valid in the Faux Suns and Twin Suns formats, but this game's format is ${this.format}`);
+    }
+
+    /**
+     * Whether at least one claim counter (Initiative/Plan/Blast) is still available this round, per rule 12.6.1a: a
+     * player may pass only if no counter is available to take (a player who took one has passed for the round
+     * anyway). A counter taken by a player who was eliminated later in the round stays taken. Always false outside
+     * the counter formats.
      */
     public hasUnclaimedClaimableCounter(): boolean {
-        if (this.format !== SwuGameFormat.FauxSuns) {
+        if (!this.isCounterFormat) {
             return false;
         }
 
-        const claimedCount = [this.isInitiativeClaimed, this.isPlanCounterClaimed, this.isBlastCounterClaimed]
-            .filter(Boolean).length;
-        const maxClaimableCounters = Math.min(3, this.getPlayers().length);
-        return claimedCount < maxClaimableCounters;
+        return [this.isInitiativeClaimed, this.isPlanCounterClaimed, this.isBlastCounterClaimed].some((claimed) => !claimed);
     }
+
+    /** The players' ids in clockwise seat order (CR 11.2.3). Fixed when the game is created. */
+    public seatOrder: string[];
 
     public get roundNumber() {
         return this.state.roundNumber;
@@ -398,6 +525,9 @@ export class Game extends EventEmitter {
     public chatMessageOffsets: Map<string, number>;
     public gameChat: GameChat;
     public readonly animations: AnimationRecorder;
+
+    /** Where each player's latest action is in the game log (see {@link ActionLog}). */
+    public readonly actionLog: ActionLog;
     public pipeline: GamePipeline;
     public id: string;
     private freeUndoLimit: UndoLimit;
@@ -444,6 +574,7 @@ export class Game extends EventEmitter {
     public readonly onBo3SetForfeit?: (losingPlayerId: string, game: Game) => void;
     public manualMode: boolean;
     public format: SwuGameFormat;
+    public gameMode: SwuGameMode;
     public currentlyResolving: ICurrentlyResolving;
     public state: IGameState;
     public tokenFactories: Record<string, (player: Player, additionalProperties?: any) => ITokenCard> | null;
@@ -463,6 +594,12 @@ export class Game extends EventEmitter {
     public allArenas: AllArenasZone;
     public startedAt?: Date;
     public finishedAt?: Date;
+
+    /**
+     * True for a private copy of a game that an AI player tries its moves on (see `BotSandbox`). Nobody is connected to
+     * such a game, and it is rolled back hundreds of times a second, so it skips the record keeping a real undo does.
+     */
+    public isSimulation = false;
     public gameEndReason?: GameEndReason;
     private _actionsSinceLastUndo?: number;
 
@@ -489,6 +626,7 @@ export class Game extends EventEmitter {
         this.chatMessageOffsets = new Map();
         this.gameChat = new GameChat(details.pushUpdate);
         this.animations = new AnimationRecorder(this, buildAnimationDescriptors());
+        this.actionLog = new ActionLog(this);
         this.pipeline = new GamePipeline();
         this.id = details.id;
 
@@ -518,6 +656,7 @@ export class Game extends EventEmitter {
 
         this.manualMode = false;
         this.format = details.format ?? SwuGameFormat.Premier;
+        this.gameMode = details.gameMode ?? SwuGameMode.Standard;
 
         this.initializeCurrentlyResolving();
 
@@ -537,6 +676,10 @@ export class Game extends EventEmitter {
             lastGameEventId: 0,
             currentPhase: null,
             prevActionPhasePlayerPassed: null,
+            consecutivePassCount: 0,
+            endsAtEndOfPhase: false,
+            teammateHandoffs: 0,
+            teammateHandoffPending: false,
             movedCards: []
         };
 
@@ -554,18 +697,29 @@ export class Game extends EventEmitter {
 
         this.registerGlobalRulesListeners();
 
-        // TODO TWIN SUNS
-        Contract.assertArraySize(
-            details.players, 2, `Game must have exactly 2 players, received ${details.players.length}: ${details.players.map((player) => player.id).join(', ')}`
+        // 2 players for the 1v1 formats, 3-4 for the multiplayer formats (CR 11.1.1). The order given is the clockwise seat order.
+        Contract.assertTrue(
+            details.players.length >= 2 && details.players.length <= 4,
+            `Game must have between 2 and 4 players, received ${details.players.length}: ${details.players.map((player) => player.id).join(', ')}`
         );
 
-        details.players.forEach((player) => {
-            this.playersById[player.id] = new Player(
+        Contract.assertTrue(
+            this.gameMode !== SwuGameMode.Doubles || details.players.length === 4,
+            `Doubles is played by two teams of two, received ${details.players.length} players`
+        );
+
+        this.seatOrder = details.players.map((player) => player.id);
+        Contract.assertTrue(new Set(this.seatOrder).size === this.seatOrder.length, `Game players must have distinct ids: ${this.seatOrder.join(', ')}`);
+
+        details.players.forEach((player, seatIndex) => {
+            const newPlayer = new Player(
                 player.id,
                 player,
                 this,
                 details.useActionTimer ?? false
             );
+            newPlayer.seatIndex = seatIndex;
+            this.playersById[player.id] = newPlayer;
         });
 
         this.spaceArena = new SpaceArenaZone(this);
@@ -740,10 +894,10 @@ export class Game extends EventEmitter {
     }
 
     /**
-     * Get all players in the game
+     * Get all players in the game, in clockwise seat order
      */
     public getPlayers(): Player[] {
-        return Object.values(this.playersById);
+        return this.seatOrder.map((playerId) => this.playersById[playerId]);
     }
 
     /**
@@ -781,10 +935,49 @@ export class Game extends EventEmitter {
     }
 
     /**
-     * Get all players with the first player at index 0
+     * Get all players with the first player at index 0, then clockwise from them (CR 11.2.3)
      */
     public getPlayersInInitiativeOrder(): Player[] {
-        return this.getPlayers().sort((a) => (a.hasInitiative() ? -1 : 1));
+        const initiativePlayer = this.initiativePlayer;
+        if (!initiativePlayer) {
+            return this.getPlayers();
+        }
+        return this.getPlayersInSeatOrderFrom(initiativePlayer);
+    }
+
+    /**
+     * Every player in clockwise seat order starting with `player` (eliminated players included).
+     */
+    public getPlayersInSeatOrderFrom(player: Player): Player[] {
+        const players = this.getPlayers();
+        const startIndex = players.indexOf(player);
+        Contract.assertTrue(startIndex >= 0, `Player ${player.name} is not in this game`);
+        return players.slice(startIndex).concat(players.slice(0, startIndex));
+    }
+
+    /**
+     * The opponents of `player` (CR 11.4.2: every other player in the game), clockwise from them. Eliminated
+     * players are left out, since they cannot be affected by abilities (CR 11.3.2).
+     */
+    public getOpponentsOf(player: Player): Player[] {
+        const teammate = this.getTeammateOf(player);
+        return this.getPlayersInSeatOrderFrom(player).filter((p) => p !== player && p !== teammate && !p.eliminated);
+    }
+
+    /**
+     * The next player clockwise from `player` who has not been eliminated, or `player` themself if they are the
+     * only one left.
+     */
+    public getNextPlayerInSeatOrder(player: Player): Player {
+        const candidates = this.getPlayersInSeatOrderFrom(player)
+            .slice(1)
+            .filter((p) => !p.eliminated);
+        return candidates.length > 0 ? candidates[0] : player;
+    }
+
+    /** The players still in the game. */
+    public getSurvivingPlayers(): Player[] {
+        return this.getPlayers().filter((player) => !player.eliminated);
     }
 
     public getActivePlayer(): Player | null {
@@ -792,12 +985,17 @@ export class Game extends EventEmitter {
     }
 
     /**
-     * Gets a player other than the one passed (usually their opponent)
+     * Gets the single opponent of the passed player. Only valid while the player has exactly one opponent, i.e.
+     * in a 2-player game or once a multiplayer game is down to two players. Prefer `getOpponentsOf` in
+     * engine code that may run with more players.
      */
     public getOtherPlayer(player: Player): Player | undefined {
-        return this.getPlayers().find((p) => {
-            return p.name !== player.name;
-        });
+        const opponents = this.getOpponentsOf(player);
+        Contract.assertTrue(
+            opponents.length <= 1,
+            `A single opponent of ${player.name} was requested, but they have ${opponents.length} opponents: ${opponents.map((p) => p.name).join(', ')}`
+        );
+        return opponents[0];
     }
 
     public registerGlobalRulesListeners(): void {
@@ -806,24 +1004,43 @@ export class Game extends EventEmitter {
 
     /**
      * Checks who the next legal active player for the action phase should be and updates activePlayer. If none available, sets it to null.
+     *
+     * Play goes clockwise (CR 11.2.3), skipping players who have passed for the phase or been eliminated. If no other
+     * player can still act, the active player keeps acting; once they have passed too, the phase is over.
      */
     public rotateActivePlayer(): void {
         Contract.assertTrue(this.currentPhase === PhaseName.Action, `rotateActivePlayer can only be called during the action phase, instead called during ${this.currentPhase}`);
-        if (!this.actionPhaseActivePlayer.opponent.passedActionPhase) {
+
+        const activePlayer = this.actionPhaseActivePlayer;
+        if (activePlayer == null) {
+            // the active player was eliminated with nobody left to act after them: the phase is over
+            return;
+        }
+
+        if (this.isDoubles) {
+            this.rotateActiveTeam(activePlayer);
+            return;
+        }
+
+        const nextPlayer = this.getPlayersInSeatOrderFrom(activePlayer)
+            .slice(1)
+            .find((player) => !player.eliminated && !player.passedActionPhase);
+
+        if (nextPlayer) {
             this.createEventAndOpenWindow(
                 EventName.OnPassActionPhasePriority,
                 null,
-                { player: this.actionPhaseActivePlayer, actionWindow: this },
+                { player: activePlayer, actionWindow: this },
                 TriggerHandlingMode.ResolvesTriggers,
                 () => {
-                    this.actionPhaseActivePlayer = this.actionPhaseActivePlayer.opponent;
+                    this.actionPhaseActivePlayer = nextPlayer;
                 }
             );
-        } else if (this.actionPhaseActivePlayer.passedActionPhase) {
+        } else if (activePlayer.passedActionPhase || activePlayer.eliminated) {
             this.actionPhaseActivePlayer = null;
         }
 
-        // by default, if the opponent has passed and the active player has not, they remain the active player and play continues
+        // by default, if every opponent has passed and the active player has not, they remain the active player and play continues
     }
 
     public setRandomSeed(seed: string): void {
@@ -942,6 +1159,13 @@ export class Game extends EventEmitter {
             return null;
         }
 
+        if (this.isMultiplayer) {
+            // with more than two players, timing out eliminates the player (CR 11.3) and the game goes on
+            this.addAlert(AlertType.Notification, '{0} timed out and is eliminated from the game.', player);
+            this.eliminatePlayer(player, null);
+            return null;
+        }
+
         // a draw if the opponent was about to time out too; read before their timer is stopped, which would drop their turn time
         const opponentTimer = player.opponent.actionTimer;
         const isDraw = ByoyomiTimer.isTimeoutDraw(opponentTimer);
@@ -984,16 +1208,281 @@ export class Game extends EventEmitter {
         this.pipeline.handleCardClicked(player, card);
     }
 
+    /** Doubles: identifies a player's team, by its lower seat. */
+    private teamKeyOf(player: Player): number {
+        return Math.min(...this.getTeamOf(player).map((member) => member.seatIndex));
+    }
+
+    /**
+     * Doubles: the turn alternates between the two teams. A team that has taken the initiative, or passed once the
+     * other team had, is out of the action phase; the other team then keeps acting until it is done too.
+     */
+    private rotateActiveTeam(activePlayer: Player): void {
+        this.state.teammateHandoffs = 0;
+        this.state.teammateHandoffPending = false;
+        // replaced rather than changed in place: earlier snapshots keep the object they were taken with
+        this.state.teamLastActorIds = { ...this.state.teamLastActorIds, [this.teamKeyOf(activePlayer)]: activePlayer.id };
+
+        const stillActing = (team: Player[]) => team.filter((member) => !member.passedActionPhase);
+        const otherTeam = stillActing(this.getOpponentsOf(activePlayer));
+        const ownTeam = stillActing(this.getTeamOf(activePlayer));
+
+        if (otherTeam.length > 0) {
+            const nextPlayer = this.getTeamLead(otherTeam);
+            this.createEventAndOpenWindow(
+                EventName.OnPassActionPhasePriority,
+                null,
+                { player: activePlayer, actionWindow: this },
+                TriggerHandlingMode.ResolvesTriggers,
+                () => {
+                    this.actionPhaseActivePlayer = nextPlayer;
+                }
+            );
+        } else if (ownTeam.length > 0) {
+            this.actionPhaseActivePlayer = this.getTeamLead(ownTeam);
+        } else {
+            this.actionPhaseActivePlayer = null;
+        }
+    }
+
+    /**
+     * Doubles ("Simultaneous Victory"): a player whose base has no HP left stays in the game. A team loses once both
+     * of its bases have no HP left; if that happens to both teams at once the game is a draw.
+     */
+    private checkDoublesWinCondition(): void {
+        const hasLost = (player: Player) => this.getTeamOf(player).every((member) => member.base.damage >= member.base.getHp() || member.base.defeated);
+        const players = this.getPlayers();
+        const losers = players.filter(hasLost);
+        if (losers.length === 0) {
+            return;
+        }
+        this.endGame(losers.length === players.length ? players : players.filter((player) => !hasLost(player)), GameEndReason.GameRules);
+    }
+
+    /** Doubles: `player`'s team loses the game as a whole (a concession, a time-out, a "lose the game" effect). */
+    public endGameWithTeamLoss(player: Player, reasonCode: GameEndReason): void {
+        this.endGame(this.getOpponentsOf(player), reasonCode);
+    }
+
     /**
      * Check to see if a base (or both bases) has been destroyed
      */
     public checkWinCondition(): void {
-        const losingPlayers = this.getPlayers().filter((player) => player.base.damage >= player.base.getHp() || player.base.defeated);
-        if (losingPlayers.length === 1) {
-            this.endGame(losingPlayers[0].opponent, GameEndReason.GameRules);
-        } else if (losingPlayers.length === 2) { // draw game
-            this.endGame(losingPlayers, GameEndReason.GameRules);
+        if (this.isEnded) {
+            return;
         }
+
+        if (this.isDoubles) {
+            this.checkDoublesWinCondition();
+            return;
+        }
+
+        const losingPlayers = this.getSurvivingPlayers().filter((player) => player.base.damage >= player.base.getHp() || player.base.defeated);
+        if (losingPlayers.length === 0) {
+            return;
+        }
+
+        if (!this.isMultiplayer) {
+            if (losingPlayers.length === 1) {
+                this.endGame(losingPlayers[0].opponent, GameEndReason.GameRules);
+            } else { // draw game
+                this.endGame(losingPlayers, GameEndReason.GameRules);
+            }
+            return;
+        }
+
+        // CR 11.3: a player whose base has no HP left is eliminated. Several bases can be defeated at once (e.g. Blast).
+        for (const losingPlayer of losingPlayers) {
+            const eliminatedBy = losingPlayer.base.lastDamagedBy;
+            this.eliminatePlayer(losingPlayer, eliminatedBy);
+        }
+    }
+
+    /**
+     * Eliminates a player from a multiplayer game (CR 11.3). All cards they own are removed from play without counting
+     * as defeated or having left play, cards other players own in their play area go to their owners' discard piles,
+     * units their units had captured return to their owners, their pending triggers are dropped and the initiative
+     * counter is released if they held it.
+     *
+     * In Twin Suns, the player responsible heals 5 damage from their base (CR 12.6.2) and the game ends at the end
+     * of the current phase (CR 12.7.1). In other multiplayer formats the game ends once a single player remains.
+     *
+     * @param eliminatedBy The player responsible (CR 1.18), or null when nobody is (e.g. a timeout or concession)
+     */
+    public eliminatePlayer(player: Player, eliminatedBy: Player | null): void {
+        if (player.eliminated || this.isEnded) {
+            return;
+        }
+
+        if (this.isDoubles) {
+            // nobody is eliminated in Doubles: a player who leaves the game takes their team with them
+            this.endGameWithTeamLoss(player, GameEndReason.GameRules);
+            return;
+        }
+
+        this.addMessage('{0} has been eliminated from the game', player);
+        player.eliminated = true;
+        player.passedActionPhase = true;
+        player.actionTimer.stop();
+
+        this.removeEliminatedPlayersCards(player);
+        this.dropPendingTriggersForPlayer(player);
+
+        if (this.initiativePlayer === player) {
+            // CR 11.3.4: the initiative counter returns to the center of the table and can be taken again
+            this.initiativePlayer = this.getNextPlayerInSeatOrder(player);
+            this.isInitiativeClaimed = false;
+            this.addMessage('The initiative counter is returned to the center of the table');
+        }
+
+        if (this.isCounterFormat) {
+            if (eliminatedBy && eliminatedBy !== player && !eliminatedBy.eliminated) {
+                this.addMessage('{0} heals 5 damage from their base for eliminating {1}', eliminatedBy, player);
+                eliminatedBy.base.removeDamage(Math.min(5, eliminatedBy.base.damage));
+            }
+            this.endsAtEndOfPhase = true;
+        }
+
+        if (this.currentPhase === PhaseName.Action && this.actionPhaseActivePlayer === player) {
+            const nextPlayer = this.getPlayersInSeatOrderFrom(player)
+                .slice(1)
+                .find((p) => !p.eliminated && !p.passedActionPhase);
+            this.actionPhaseActivePlayer = nextPlayer ?? null;
+        }
+
+        const survivors = this.getSurvivingPlayers();
+        if (survivors.length <= 1) {
+            this.endGame(survivors.length === 1 ? survivors[0] : this.getPlayers(), GameEndReason.GameRules);
+        }
+    }
+
+    /**
+     * Removes an eliminated player's cards from the game (CR 11.3.1): every card they own leaves the game (which is not a
+     * defeat and not "leaving play"), units their units or base had captured return to their owners' arenas (CR 11.3.1a)
+     * and cards other players own that they controlled go to their owners' discard piles. Leaders return to their leader
+     * zone and the base stays where it is, since neither can be moved outside the game; both are inert once the player
+     * is eliminated.
+     */
+    private removeEliminatedPlayersCards(player: Player): void {
+        const removeFromGame = (card: Card) => {
+            // a token that already left play has no zone at all: it is gone from the game
+            if (card.zone != null && card.zoneName !== ZoneName.OutsideTheGame) {
+                card.moveTo(ZoneName.OutsideTheGame);
+            }
+        };
+        const sendHome = (card: Card) => {
+            // a token has no discard pile to go to: whoever it belongs to, leaving play takes it out of the game
+            if (card.owner === player || card.isToken()) {
+                removeFromGame(card);
+            } else {
+                card.moveTo(ZoneName.Discard);
+            }
+        };
+        const detachUpgrades = (cardWithUpgrades: ICardWithUpgrades, ownedByPlayerOnly: boolean) => {
+            // a copy: unattaching an upgrade takes it out of the list being walked
+            for (const upgrade of [...cardWithUpgrades.upgrades]) {
+                if (ownedByPlayerOnly && upgrade.owner !== player) {
+                    continue;
+                }
+                upgrade.unattach();
+                sendHome(upgrade);
+            }
+        };
+        const returnCapturedUnits = (captor: ICardWithCaptureZone) => {
+            for (const captured of [...captor.captureZone.cards]) {
+                // units this player owns leave the game with everything else below
+                if (captured.owner !== player) {
+                    captured.moveTo(captured.defaultArena);
+                }
+            }
+        };
+        const unitsControlledByPlayer = () => this.findAnyCardsInPlay((card) => card.isUnit() && card.controller === player);
+
+        // 1. units captured by this player's base or units return to their owners' arenas
+        returnCapturedUnits(player.base);
+        for (const unit of unitsControlledByPlayer()) {
+            if (unit.isUnit()) {
+                returnCapturedUnits(unit);
+            }
+        }
+
+        // 2. upgrades on this player's base, then every unit they control (its upgrades first, then the unit itself)
+        detachUpgrades(player.base, false);
+        for (const unit of unitsControlledByPlayer()) {
+            if (!unit.isUnit()) {
+                continue;
+            }
+            detachUpgrades(unit, false);
+            if (unit.isLeader()) {
+                unit.moveTo(ZoneName.Base);
+            } else {
+                sendHome(unit);
+            }
+        }
+
+        // 3. this player's upgrades on other players' units and bases
+        for (const other of this.getPlayers()) {
+            if (other !== player) {
+                detachUpgrades(other.base, true);
+            }
+        }
+        for (const unit of this.findAnyCardsInPlay((card) => card.isUnit())) {
+            if (unit.isUnit()) {
+                detachUpgrades(unit, true);
+            }
+        }
+
+        // 4. resources of other players in this player's resource row go to their owners' discard piles
+        for (const resource of [...player.resources]) {
+            if (resource.owner !== player) {
+                sendHome(resource);
+            }
+        }
+
+        // 5. everything else this player owns, wherever it is (hand, deck, discard, resources, another player's capture zone)
+        for (const card of [...player.allCards, ...player.tokens] as Card[]) {
+            if (card.isBase() || card.isLeader()) {
+                continue;
+            }
+            if (card.isUpgrade() && card.isAttached()) {
+                card.unattach();
+            }
+            if (card.isUnit() && card.isInPlay()) {
+                // a unit of theirs that another player has taken control of: what is attached to it goes home first,
+                // and it goes by way of its owner's discard pile, which gives control of it back to its owner
+                detachUpgrades(card, false);
+                returnCapturedUnits(card);
+                card.moveTo(ZoneName.Discard);
+            }
+            removeFromGame(card);
+        }
+    }
+
+    /**
+     * Ends a Twin Suns game at the end of a phase once a player has been eliminated (CR 12.7): the surviving player(s)
+     * with the most HP remaining on their base win; a tie is shared.
+     */
+    public checkEndOfPhaseGameEnd(): void {
+        if (!this.endsAtEndOfPhase || this.isEnded) {
+            return;
+        }
+
+        const survivors = this.getSurvivingPlayers();
+        if (survivors.length === 0) {
+            this.endGame(this.getPlayers(), GameEndReason.GameRules);
+            return;
+        }
+
+        const remainingHp = (player: Player) => player.base.getHp() - player.base.damage;
+        const mostHp = Math.max(...survivors.map(remainingHp));
+        const winners = survivors.filter((player) => remainingHp(player) === mostHp);
+        this.addMessage('The phase has ended after a player was eliminated: the player with the most HP remaining on their base wins');
+        this.endGame(winners, GameEndReason.GameRules);
+    }
+
+    /** Drops every triggered ability of `player` still waiting to resolve (CR 11.3.1). */
+    private dropPendingTriggersForPlayer(player: Player): void {
+        this.pipeline.dropPendingTriggersForPlayer(player);
     }
 
     /**
@@ -1019,7 +1508,14 @@ export class Game extends EventEmitter {
          * TODO from the preference popup
          */
         const winners = Helpers.asArray(winnerPlayers);
-        if (winners.length > 1) {
+        if (this.isDoubles && winners.length === 2) {
+            winners.forEach((w) => this.state.winnerNames.push(w.name));
+            this.addMessage('{0} and {1} have won the game', winners[0], winners[1]);
+        } else if (this.isMultiplayer && !this.isDoubles && winners.length > 1 && winners.every((w) => !w.eliminated)) {
+            // CR 12.7.3: players tied for the most HP remaining on their bases share the victory
+            winners.forEach((w) => this.state.winnerNames.push(w.name));
+            this.addMessage('{0} share the victory', winners.map((w) => w.name).join(', '));
+        } else if (winners.length > 1) {
             winners.forEach((w) => this.state.winnerNames.push(w.name));
             this.addMessage('The game ends in a draw');
         } else {
@@ -1096,6 +1592,17 @@ export class Game extends EventEmitter {
         }
 
         this.addMessage('{0} concedes the game', player);
+
+        if (this.isDoubles) {
+            this.endGameWithTeamLoss(player, GameEndReason.Concede);
+            return;
+        }
+
+        if (this.isMultiplayer) {
+            // conceding eliminates the player; the game goes on for the others
+            this.eliminatePlayer(player, null);
+            return;
+        }
 
         const otherPlayer = this.getOtherPlayer(player);
 
@@ -1383,7 +1890,11 @@ export class Game extends EventEmitter {
      */
     public beginRound(): void {
         this.roundNumber++;
-        this.actionPhaseActivePlayer = this.initiativePlayer;
+
+        // Doubles: the team with the initiative acts first, and either of its players may take that action
+        this.actionPhaseActivePlayer = this.isDoubles && this.initiativePlayer
+            ? this.getTeamLead(this.getTeamOf(this.initiativePlayer))
+            : this.initiativePlayer;
         this.initializePipelineForRound();
     }
 
@@ -1847,9 +2358,11 @@ export class Game extends EventEmitter {
                     spectators: [],
                     started: this.started,
                     format: this.format,
+                    gameMode: this.gameMode,
                     winners: this.winnerNames,
                     undoEnabled: this.isUndoEnabled,
                     ongoingEffects,
+                    actionLog: this.actionLog.getState(),
                     ...this.animations.readFor(notInactivePlayerId, this.isPlayer(activePlayer) ? activePlayer : null),
                 };
 
@@ -1990,7 +2503,9 @@ export class Game extends EventEmitter {
                 undoTypePromptMessage = `to ${message}`;
             }
             this.addAlert(AlertType.Notification, '{0} has requested to undo', player);
-            this.queueStep(new UndoConfirmationPrompt(this, player.opponent, undoTypePromptMessage, performRollback));
+            // with more than two players, the next player clockwise decides on behalf of the table
+            const confirmingPlayer = this.isMultiplayer ? this.getNextPlayerInSeatOrder(player) : player.opponent;
+            this.queueStep(new UndoConfirmationPrompt(this, confirmingPlayer, undoTypePromptMessage, performRollback, player));
 
             return true;
         }
@@ -2020,15 +2535,13 @@ export class Game extends EventEmitter {
             return true;
         }
 
-        // check if opponent has revealed information on their turn
-        const opponent = player.opponent;
-
         // if it's the undoing player's action, no risk of revealed information
         if (this.currentPhase === PhaseName.Action && this.actionPhaseActivePlayer === player) {
             return false;
         }
 
-        return !!opponent.hasResolvedAbilityThisTimepoint;
+        // check if an opponent has revealed information on their turn
+        return player.opponents.some((opponent) => !!opponent.hasResolvedAbilityThisTimepoint);
     }
 
     /**
@@ -2159,6 +2672,12 @@ export class Game extends EventEmitter {
             this._actionsSinceLastUndo = 0;
 
             this.postRollbackOperations(rollbackResult.entryPoint);
+            this.actionLog.resetForRollback();
+
+            // finishedAt is not part of the snapshot: a game undone to before its end is being played again
+            if (!this.isEnded) {
+                this.finishedAt = undefined;
+            }
 
             if (rollbackResult.rolledPastGameEnd) {
                 this._router.handleUndoGameEnd();
@@ -2192,6 +2711,37 @@ export class Game extends EventEmitter {
         } finally {
             this.preUndoStateForError = null;
         }
+    }
+
+    /**
+     * Rolls a simulation (see {@link isSimulation}) back to one of its snapshots: the rollback alone, without the game
+     * state captures and logging that go with a player's undo.
+     */
+    public rollbackForSimulation(settings: IGetSnapshotSettings): boolean {
+        Contract.assertTrue(this.isSimulation, 'rollbackForSimulation is only for simulation games');
+
+        const rollbackResult = this._snapshotManager.rollbackTo(settings);
+        if (!rollbackResult.success) {
+            return false;
+        }
+
+        this._actionsSinceLastUndo = 0;
+        if (!this.isEnded) {
+            this.finishedAt = undefined;
+        }
+        this.postRollbackOperations(rollbackResult.entryPoint);
+        return true;
+    }
+
+    /**
+     * Simulations only: whether the snapshots taken at the timepoints from now on hold the game's state. A search turns
+     * this off while it plays lines it will never roll back into, which spares it copying the whole game at every
+     * action. Nothing else changes: the timepoints are counted and the unused game objects let go as always. A
+     * snapshot taken without the state cannot be rolled back to, or marked with {@link takeManualSnapshot}.
+     */
+    public setSnapshotCapture(enabled: boolean): void {
+        Contract.assertTrue(enabled || this.isSimulation, 'Only a simulation may take snapshots without the game state');
+        this._snapshotManager.capturesState = enabled;
     }
 
     public reportSevereRollbackFailure(error: Error): void {
@@ -2258,35 +2808,30 @@ export class Game extends EventEmitter {
             };
         }
         const players = this.getPlayers();
-        if (players.length !== 2) {
+        if (players.length < 2 || players.length > 4) {
             return {
                 error: `invalid number of players: ${players.length}`
             };
         }
-        let player1: Player;
-        let player2: Player;
 
-        switch (reportingPlayer) {
-            case players[0].id:
-                player1 = players[0];
-                player2 = players[1];
-                break;
-            case players[1].id:
-                player1 = players[1];
-                player2 = players[0];
-                break;
-            case 'any':
-                player1 = players[0];
-                player2 = players[1];
-                break;
-            default:
+        // the reporting player is player1 and the others follow in seat order
+        let orderedPlayers: Player[];
+        if (reportingPlayer === 'any') {
+            orderedPlayers = players;
+        } else {
+            const reporting = players.find((player) => player.id === reportingPlayer);
+            if (!reporting) {
                 Contract.fail(`Reporting player ${reportingPlayer} is not a player in this game`);
+            }
+            orderedPlayers = this.getPlayersInSeatOrderFrom(reporting);
         }
 
-        return {
-            phase: this.currentPhase,
-            player1: Helpers.safeSerialize(this, () => player1.capturePlayerState('player1'), null),
-            player2: Helpers.safeSerialize(this, () => player2.capturePlayerState('player2'), null),
-        };
+        const state: ISerializedGameState = { phase: this.currentPhase };
+        orderedPlayers.forEach((player, index) => {
+            const key = `player${index + 1}` as 'player1' | 'player2' | 'player3' | 'player4';
+            state[key] = Helpers.safeSerialize(this, () => player.capturePlayerState(key), null);
+        });
+
+        return state;
     }
 }

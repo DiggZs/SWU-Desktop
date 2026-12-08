@@ -19,11 +19,12 @@ export default class IntelligenceAgency extends UpgradeCard {
 
         registrar.addWhenPlayedAbility({
             title: 'Look at an opponent\'s hand',
+            chooseOpponent: true,
             immediateEffect: abilityHelper.immediateEffects.lookAtAndSelectCard((context) => ({
-                target: context.player.opponent.hand,
+                target: context.opponent.hand,
                 immediateEffect: abilityHelper.immediateEffects.sequential([
                     abilityHelper.immediateEffects.discardSpecificCard(),
-                    abilityHelper.immediateEffects.draw((context) => ({ target: context.player.opponent }))
+                    abilityHelper.immediateEffects.draw((context) => ({ target: context.opponent }))
                 ])
             }))
         });

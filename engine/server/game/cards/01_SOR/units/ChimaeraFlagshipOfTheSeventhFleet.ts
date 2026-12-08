@@ -14,21 +14,23 @@ export default class ChimaeraFlagshipOfTheSeventhFleet extends NonLeaderUnitCard
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addOnAttackAbility({
             title: 'Name a card',
+            chooseOpponent: true,
             targetResolver: {
                 mode: TargetMode.DropdownList,
                 options: this.game.playableCardTitles,
-                condition: (context) => context.player.opponent.hand.length > 0   // skip ability if opponent has no cards in hand
+                // evaluated before the opponent is chosen, so check every opponent: skip ability if none has cards in hand
+                condition: (context) => context.player.opponents.some((opponent) => opponent.hand.length > 0)
             },
             then: (thenContext) => ({
                 title: 'An opponent reveals their hand and discards a card with that name from it',
-                thenCondition: (context) => context.player.opponent.hand.length > 0,   // skip ability if opponent has no cards in hand
+                thenCondition: (context) => context.opponent.hand.length > 0,   // skip ability if the chosen opponent has no cards in hand
                 immediateEffect: AbilityHelper.immediateEffects.sequential([
                     AbilityHelper.immediateEffects.reveal((context) => ({
-                        target: context.player.opponent.hand,
+                        target: context.opponent.hand,
                         useDisplayPrompt: true
                     })),
                     AbilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({
-                        target: context.player.opponent,
+                        target: context.opponent,
                         cardCondition: (card, _context) => card.title === thenContext.select,
                         amount: 1
                     }))

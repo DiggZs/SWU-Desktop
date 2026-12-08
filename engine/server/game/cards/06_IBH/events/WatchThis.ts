@@ -20,7 +20,7 @@ export default class WatchThis extends EventCard {
                 immediateEffect: abilityHelper.immediateEffects.simultaneous([
                     abilityHelper.immediateEffects.returnToHand(),
                     abilityHelper.immediateEffects.exhaust((context) => ({
-                        target: context.player.opponent.getArenaUnits({ arena: context.target.zoneName, otherThan: context.target })
+                        target: context.player.getEnemyArenaUnits({ arena: context.target.zoneName, otherThan: context.target })
                     }))
                 ])
             }

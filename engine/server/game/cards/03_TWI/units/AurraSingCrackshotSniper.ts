@@ -16,7 +16,7 @@ export default class AurraSingCrackshotSniper extends NonLeaderUnitCard {
             title: 'Ready when an enemy ground unit attack base',
             when: {
                 onAttackDeclared: (event, context) =>
-                    event.attack.attacker.controller !== context.player &&
+                    !context.player.isFriendlyTo(event.attack.attacker.controller) &&
                     event.attack.attacker.zoneName === ZoneName.GroundArena &&
                     event.attack.getAllTargets().some((target) => target.isBase()),
             },

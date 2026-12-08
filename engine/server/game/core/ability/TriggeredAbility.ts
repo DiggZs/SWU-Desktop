@@ -217,6 +217,43 @@ export abstract class TriggeredAbilityBase extends CardAbility {
     }
 
     protected override controllerMeetsRequirements(context): boolean {
+        const controller = this.getTriggerController(context);
+
+        switch (this.canBeTriggeredBy) {
+            case RelativePlayer.Self:
+                return context.player === controller;
+            case RelativePlayer.Opponent: {
+                if (!controller.isOpponentOf(context.player)) {
+                    return false;
+                }
+
+                // With more than two players, the opponent who caused the event is the one who may use the ability. When
+                // nobody in particular was responsible, the first opponent clockwise does (a Bounty lets its controller
+                // choose instead: see BountyAbility).
+                if (this.game.isMultiplayer) {
+                    return context.player === (this.getResponsibleOpponent(context, controller) ?? controller.opponents[0]);
+                }
+
+                return true;
+            }
+            default:
+                Contract.fail(`Unexpected value for relative player: ${this.canBeTriggeredBy}`);
+        }
+    }
+
+    /** The opponent of `controller` who defeated, captured or otherwise caused the triggering event, if one did */
+    protected getResponsibleOpponent(context: TriggeredAbilityContext, controller: Player): Player | null {
+        const responsiblePlayer = this.getResponsiblePlayer(context);
+        return responsiblePlayer && controller.isOpponentOf(responsiblePlayer) ? responsiblePlayer : null;
+    }
+
+    /** The player who defeated, captured or otherwise caused the triggering event, if one did */
+    protected getResponsiblePlayer(context: TriggeredAbilityContext): Player | null {
+        return context.event?.defeatSource?.player ?? context.event?.context?.player ?? null;
+    }
+
+    /** Who controls the ability's source for this trigger: its last known controller when the event moved it */
+    protected getTriggerController(context): Player {
         let controller = context.source.controller;
 
         // If the event's card is the source of the ability, use the last known controller of the card instead of the source's controller.
@@ -235,14 +272,7 @@ export abstract class TriggeredAbilityBase extends CardAbility {
             }
         }
 
-        switch (this.canBeTriggeredBy) {
-            case RelativePlayer.Self:
-                return context.player === controller;
-            case RelativePlayer.Opponent:
-                return context.player === controller.opponent;
-            default:
-                Contract.fail(`Unexpected value for relative player: ${this.canBeTriggeredBy}`);
-        }
+        return controller;
     }
 
     public override createContext(player = this.card.controller, event) {

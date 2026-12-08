@@ -42,7 +42,7 @@ export default class KitFistoFocusedJediMaster extends LeaderUnitCard {
         registrar.addConstantAbility({
             title: `This unit gets +1/+0 for each other friendly ${TextHelper.Trait.Jedi} unit.`,
             ongoingEffect: AbilityHelper.ongoingEffects.modifyStats((target) => {
-                const jediUnitCount = target.controller.getArenaUnits({
+                const jediUnitCount = target.controller.getFriendlyArenaUnits({
                     condition: (card) => card.hasSomeTrait(Trait.Jedi),
                     otherThan: target
                 }).length;

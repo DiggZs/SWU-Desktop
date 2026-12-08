@@ -15,7 +15,7 @@ export default class HunterOfTheHaxionBrood extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: `While an enemy unit has a ${TextHelper.Bounty}, this unit gains ${TextHelper.Shielded}`,
-            condition: (context) => context.player.opponent.isKeywordInPlay(KeywordName.Bounty),
+            condition: (context) => context.player.hasSomeEnemyArenaUnit({ keyword: KeywordName.Bounty }),
             ongoingEffect: AbilityHelper.ongoingEffects.gainKeyword(KeywordName.Shielded),
         });
     }

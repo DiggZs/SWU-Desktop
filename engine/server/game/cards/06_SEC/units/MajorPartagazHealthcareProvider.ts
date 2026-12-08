@@ -18,7 +18,7 @@ export default class MajorPartagazHealthcareProvider extends NonLeaderUnitCard {
             when: {
                 [EventName.OnAttackDeclared]: (event, context) =>
                     event.attack.attacker !== context.source &&
-                    event.attack.attacker.controller === context.player &&
+                    context.player.isFriendlyTo(event.attack.attacker.controller) &&
                     event.attack.attacker.isUnit() &&
                     event.attack.attacker.hasSomeTrait(Trait.Official)
             },

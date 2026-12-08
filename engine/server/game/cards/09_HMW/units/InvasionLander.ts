@@ -14,7 +14,7 @@ export default class InvasionLander extends NonLeaderUnitCard {
         registrar.addWhenPlayedAbility({
             title: 'Give each other friendly unit +2/+2 for this phase',
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
-                target: context.player.getArenaUnits({ otherThan: context.source }),
+                target: context.player.getFriendlyArenaUnits({ otherThan: context.source }),
                 effect: AbilityHelper.ongoingEffects.modifyStats({ power: +2, hp: +2 }),
             })),
         });

@@ -1,4 +1,4 @@
-import type { SwuGameFormat } from './Constants';
+import type { SwuGameFormat, SwuGameMode } from './Constants';
 import type { Lobby } from '../../gamenode/Lobby';
 import type { IUser } from '../../Settings';
 import type { CardDataGetter } from '../../utils/cardData/CardDataGetter';
@@ -19,6 +19,9 @@ export interface GameConfiguration {
 
     /** The deck/rules format being played. Defaults to Premier when omitted. */
     format?: SwuGameFormat;
+
+    /** Doubles (2v2) needs four players: seats 0 and 1 are one team, seats 2 and 3 the other. Defaults to Standard. */
+    gameMode?: SwuGameMode;
     cardDataGetter: CardDataGetter;
 
     /**

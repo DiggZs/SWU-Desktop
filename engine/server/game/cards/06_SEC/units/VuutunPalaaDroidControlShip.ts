@@ -15,7 +15,7 @@ export default class VuutunPalaaDroidControlShip extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper): void {
         registrar.addDecreaseCostAbility({
             title: `This unit costs ${TextHelper.resource(1)} less to play for each friendly ${TextHelper.Trait.Droid} unit`,
-            amount: (_, player) => player.getArenaUnits({ trait: Trait.Droid }).length
+            amount: (_, player) => player.getFriendlyArenaUnits({ trait: Trait.Droid }).length
         });
 
         registrar.addConstantAbility({

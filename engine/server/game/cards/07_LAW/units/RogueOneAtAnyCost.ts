@@ -17,7 +17,7 @@ export default class RogueOneAtAnyCost extends NonLeaderUnitCard {
             when: {
                 onCardDefeated: (event, context) =>
                     EnumHelpers.isUnit(event.lastKnownInformation.type) &&
-                    event.lastKnownInformation.controller === context.player,
+                    context.player.isFriendlyTo(event.lastKnownInformation.controller),
             },
             immediateEffect: AbilityHelper.immediateEffects.lookMoveDeckCardsTopOrBottom({ amount: 2 })
         });

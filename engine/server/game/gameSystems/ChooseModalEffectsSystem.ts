@@ -174,7 +174,7 @@ export class ChooseModalEffectsSystem<TContext extends AbilityContext = AbilityC
 
     private getChoosingPlayer(properties: IPlayModalCardProperties, context: TContext): Player {
         return properties.choosingPlayer === RelativePlayer.Opponent
-            ? context.player.opponent
+            ? context.opponent
             : context.player;
     }
 

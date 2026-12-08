@@ -13,10 +13,9 @@ export default class ColemanTreborJediRescuer extends NonLeaderUnitCard {
     }
 
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
-        // THIS IMPLEMENTATION IS NOT ACCURATE FOR TWIN SUNS
         registrar.addWhenPlayedAbility({
             title: 'Deal 1 damage to each enemy base. Heal 1 damage from your base for each damage dealt this way',
-            immediateEffect: abilityHelper.immediateEffects.damage((context) => ({ amount: 1, target: context.player.opponent.base })),
+            immediateEffect: abilityHelper.immediateEffects.damage((context) => ({ amount: 1, target: context.player.opponents.map((opponent) => opponent.base) })),
 
             // The heal matches the damage actually dealt, so preventing the damage (e.g. with Close the
             // Shield Gate) heals nothing. `ifYouDo` would still heal there: under `SWU 8.9` text replaced

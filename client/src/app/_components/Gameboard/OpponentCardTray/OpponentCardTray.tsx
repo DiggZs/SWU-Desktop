@@ -6,11 +6,12 @@ import PlayerHand from '../_subcomponents/PlayerTray/PlayerHand';
 import DeckDiscard from '../_subcomponents/PlayerTray/DeckDiscard';
 import { IOpponentCardTrayProps } from '@/app/_components/Gameboard/GameboardTypes';
 import { useGame } from '@/app/_contexts/Game.context';
-import { s3CardImageURL } from '@/app/_utils/s3Utils';
+import { localAssetURL, s3CardImageURL } from '@/app/_utils/s3Utils';
 import { useCardImageLocale } from '@/app/_contexts/CardImageLocale.context';
 import { debugBorder } from '@/app/_utils/debug';
 import useScreenOrientation from '@/app/_utils/useScreenOrientation';
 import GameTimer from '../_subcomponents/OpponentTray/GameTimer';
+import LastActionLine from '../_subcomponents/LastAction/LastActionLine';
 
 const OpponentCardTray: React.FC<IOpponentCardTrayProps> = ({ trayPlayer }) => {
     const { gameState, connectedPlayer, getOpponent, isSpectator, gameIsEnded, lobbyState } = useGame();
@@ -19,7 +20,7 @@ const OpponentCardTray: React.FC<IOpponentCardTrayProps> = ({ trayPlayer }) => {
 
     const activePlayer = gameState.players[connectedPlayer].isActionPhaseActivePlayer;
     const phase = gameState.phase;
-    const opponentsCardbackPath = isSpectator ? undefined : gameState?.players[getOpponent(connectedPlayer)].user?.cosmetics?.cardback?.path;
+    const opponentsCardbackPath = localAssetURL(isSpectator ? undefined : gameState?.players[getOpponent(connectedPlayer)].user?.cosmetics?.cardback?.path);
 
     const hasLastPlayedCard = !!gameState.clientUIProperties?.lastPlayedCard
     const lastPlayedCardUrl = hasLastPlayedCard ? `url(${s3CardImageURL({ setId: gameState.clientUIProperties.lastPlayedCard, type: '', id: '' }, locale)})` : 'none';
@@ -81,12 +82,28 @@ const OpponentCardTray: React.FC<IOpponentCardTrayProps> = ({ trayPlayer }) => {
             gap: '0.5rem', // Smaller gap between Credits and Resources
         },
         centerColumn: {
+            position: 'relative',
             ...debugBorder('green'),
             height: '100%',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'flex-start',
             justifyContent: 'center',
+        },
+        lastAction: {
+            position: 'absolute',
+            bottom: '4px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            maxWidth: '96%',
+            display: 'flex',
+            zIndex: 3,
+            // a dark backing, so that the line reads clearly over the opponent's cards
+            borderRadius: '12px',
+            backgroundColor: 'rgba(0, 0, 0, 0.85)',
+            boxShadow: '0 0 8px rgba(0, 0, 0, 0.8)',
+            '&:empty': { display: 'none' },
+            pointerEvents: 'none',
         },
         opponentHandWrapper: {
             width: '100%',
@@ -213,6 +230,9 @@ const OpponentCardTray: React.FC<IOpponentCardTrayProps> = ({ trayPlayer }) => {
                     />
                 </Box>
                 <Box sx={ styles.opponentTurnAura} />
+                <Box sx={styles.lastAction}>
+                    <LastActionLine playerId={trayPlayer} large />
+                </Box>
             </Grid>
 
             {/* Right column (fixed 360px) */}

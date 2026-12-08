@@ -20,7 +20,7 @@ export default class IllCoverForYou extends EventCard {
                 cardTypeFilter: WildcardCardType.Unit,
                 zoneFilter: WildcardZoneName.AnyArena,
                 controller: RelativePlayer.Opponent,
-                numCardsFunc: (context) => Math.min(2, context.player.opponent.getArenaUnits().length),
+                numCardsFunc: (context) => Math.min(2, context.player.getEnemyArenaUnits().length),
                 immediateEffect: abilityHelper.immediateEffects.damage({ amount: 1 })
             }
         });

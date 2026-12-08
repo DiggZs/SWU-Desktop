@@ -16,7 +16,7 @@ export default class KrrsantanMuscleForHire extends NonLeaderUnitCard {
             title: 'Ready this unit',
             optional: true,
             immediateEffect: AbilityHelper.immediateEffects.conditional({
-                condition: (context) => context.player.opponent.hasSomeArenaUnit({ keyword: KeywordName.Bounty }),
+                condition: (context) => context.player.hasSomeEnemyArenaUnit({ keyword: KeywordName.Bounty }),
                 onTrue: AbilityHelper.immediateEffects.ready(),
             })
         });

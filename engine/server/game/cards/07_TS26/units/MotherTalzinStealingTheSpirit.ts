@@ -13,14 +13,14 @@ export default class MotherTalzinStealingTheSpirit extends NonLeaderUnitCard {
     }
 
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
-        // THIS IMPLEMENTATION IS NOT ACCURATE FOR TWIN SUNS
         registrar.addWhenDefeatedAbility({
             title: 'Look at an opponent\'s hand and discard a card from it. If you do, they draw a card. If the discarded card is a unit, for this phase you may play it from their discard pile, ignoring its aspect penalties.',
+            chooseOpponent: true,
             immediateEffect: abilityHelper.immediateEffects.lookAtAndSelectCard((context) => ({
-                target: context.player.opponent.hand,
+                target: context.opponent.hand,
                 immediateEffect: abilityHelper.immediateEffects.sequential([
                     abilityHelper.immediateEffects.discardSpecificCard(),
-                    abilityHelper.immediateEffects.draw((context) => ({ target: context.player.opponent })),
+                    abilityHelper.immediateEffects.draw((context) => ({ target: context.opponent })),
                 ])
             })),
             ifYouDo: (ifYouDoContext) => ({

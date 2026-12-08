@@ -15,14 +15,14 @@ export default class CrucibleCenturiesOfWisdom extends NonLeaderUnitCard {
             title: 'Give an Experience token to each other friendly unit.',
             immediateEffect: AbilityHelper.immediateEffects.giveExperience((context) => ({
                 amount: 1,
-                target: context.player.getArenaUnits({ otherThan: context.source })
+                target: context.player.getFriendlyArenaUnits({ otherThan: context.source })
             }))
         });
         registrar.addWhenDefeatedAbility({
             title: 'Give an Experience token to each other friendly unit.',
             immediateEffect: AbilityHelper.immediateEffects.giveExperience((context) => ({
                 amount: 1,
-                target: context.player.getArenaUnits({ otherThan: context.source })
+                target: context.player.getFriendlyArenaUnits({ otherThan: context.source })
             }))
         });
     }

@@ -196,7 +196,11 @@ const getPulseButtonVariant = (button: IButtonsProps) => {
 
 const PromptButton: React.FC<IPromptButtonProps> = (props) => {
     const { button, sendGameMessage, cooldown, disabled = false } = props;
+    const { gameState } = useGame();
     const { isPortrait } = useScreenOrientation();
+
+    // Doubles, playing both seats of the team: handing the action to the teammate moves you to your other seat
+    const text = button.arg === 'teammateActs' && gameState?.ownPlayerId ? 'Switch Seat' : button.text;
     const styles = createStyles(isPortrait);
     const variant = disabled ? 'default' : getPulseButtonVariant(button);
 
@@ -205,7 +209,7 @@ const PromptButton: React.FC<IPromptButtonProps> = (props) => {
             variant={variant}
             sx={styles.promptButton}
             textSx={styles.promptButtonText}
-            text={button.text}
+            text={text}
             pulse={button.arg === 'pass' ? 'big' : 'small'}
             onClick={() => sendGameMessage([button.command, button.arg, button.uuid])}
             disabled={disabled}

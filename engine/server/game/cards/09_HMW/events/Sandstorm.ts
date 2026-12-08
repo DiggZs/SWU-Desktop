@@ -26,10 +26,10 @@ export default class Sandstorm extends EventCard {
                 activePromptTitle: 'Choose an arena',
                 choices: {
                     ['Space']: abilityHelper.immediateEffects.giveWeakness((context) => ({
-                        target: context.player.opponent.getArenaUnits({ arena: ZoneName.SpaceArena, condition: (c) => c.canBeExhausted() && c.exhausted })
+                        target: context.player.getEnemyArenaUnits({ arena: ZoneName.SpaceArena, condition: (c) => c.canBeExhausted() && c.exhausted })
                     })),
                     ['Ground']: abilityHelper.immediateEffects.giveWeakness((context) => ({
-                        target: context.player.opponent.getArenaUnits({ arena: ZoneName.GroundArena, condition: (c) => c.canBeExhausted() && c.exhausted })
+                        target: context.player.getEnemyArenaUnits({ arena: ZoneName.GroundArena, condition: (c) => c.canBeExhausted() && c.exhausted })
                     }))
                 }
             }

@@ -15,12 +15,14 @@ export default class KraytDragon extends NonLeaderUnitCard {
         registrar.addTriggeredAbility({
             title: 'Deal damage equal to that card\'s cost to their base or a ground unit they control',
             when: {
-                onCardPlayed: (event, context) => event.player === context.player.opponent,
+                onCardPlayed: (event, context) => context.player.opponents.includes(event.player),
             },
             optional: true,
             targetResolver: {
                 controller: RelativePlayer.Opponent,
                 zoneFilter: [ZoneName.GroundArena, ZoneName.Base],
+                // "their base or a ground unit they control": only the opponent who played the card
+                cardCondition: (card, context) => card.controller === context.event.player,
                 immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
                     amount: context.event.card.cost,
                 }))

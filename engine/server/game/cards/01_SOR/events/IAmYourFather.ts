@@ -14,6 +14,8 @@ export default class IAmYourFather extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Deal 7 damage to an enemy unit unless its controller says "no"',
+            // the chosen unit's controller is the opponent of this ability
+            chooseOpponent: (context) => context.targets.targetUnit?.controller,
             targetResolvers: {
                 targetUnit: {
                     controller: RelativePlayer.Opponent,

@@ -16,12 +16,13 @@ export default class LuthensHaulcraftCountermeasuresArmed extends NonLeaderUnitC
         const aspects = [Aspect.Aggression, Aspect.Aggression, Aspect.Heroism];
         registrar.addWhenDefeatedAbility({
             title: `Disclose ${TextHelper.aspectList(aspects)} to make your opponent discards 2 cards from their hand`,
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.disclose({ aspects }),
             ifYouDo: {
                 title: 'Your opponent discards 2 cards from their hand',
                 immediateEffect: AbilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({
                     amount: 2,
-                    target: context.player.opponent
+                    target: context.opponent
                 })),
             }
         });

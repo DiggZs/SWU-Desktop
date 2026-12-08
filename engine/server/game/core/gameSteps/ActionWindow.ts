@@ -1,5 +1,5 @@
 import { UiPrompt } from './prompts/UiPrompt.js';
-import { ClaimCounterType, EffectName, EventName, SnapshotType, SubStepCheck, SwuGameFormat } from '../Constants.js';
+import { ClaimCounterType, EffectName, EventName, SnapshotType, SubStepCheck } from '../Constants.js';
 import { Contract } from '../utils/Contract.js';
 import type { Game } from '../Game.js';
 import type { Player } from '../Player.js';
@@ -23,6 +23,13 @@ export class ActionWindow extends UiPrompt {
     private readonly prevPlayerPassed: boolean;
     private readonly setPassStatus: (passed: boolean) => boolean;
     private readonly snapshotManager: SnapshotManager;
+
+    /**
+     * The selectable cards worked out during the current {@link continue}, which needs them twice (for the prompt and
+     * for the highlights) with nothing changing in between. Finding every legal action is the costly part of a window.
+     */
+    private selectableCardsThisContinue: ReturnType<ActionWindow['findSelectableCards']> | null = null;
+    private isContinuing = false;
 
     public constructor(
         game: Game,
@@ -118,13 +125,21 @@ export class ActionWindow extends UiPrompt {
             this.pass();
         }
 
-        const completed = super.continue();
+        this.isContinuing = true;
+        this.selectableCardsThisContinue = null;
+        let completed: boolean;
+        try {
+            completed = super.continue();
 
-        if (!completed) {
-            this.highlightSelectableCards();
-            this.game.currentActionWindow = this;
-        } else {
-            this.game.currentActionWindow = null;
+            if (!completed) {
+                this.highlightSelectableCards();
+                this.game.currentActionWindow = this;
+            } else {
+                this.game.currentActionWindow = null;
+            }
+        } finally {
+            this.isContinuing = false;
+            this.selectableCardsThisContinue = null;
         }
         return completed;
     }
@@ -155,20 +170,28 @@ export class ActionWindow extends UiPrompt {
     }
 
     private getActionButtons(mustTakeCardAction: boolean): IButton[] {
-        const isFauxSuns = this.game.format === SwuGameFormat.FauxSuns;
+        const isCounterFormat = this.game.isCounterFormat;
         const mustClaimToken = this.game.hasUnclaimedClaimableCounter();
 
+        // Doubles ("No Passing"): a team must act or take the initiative. Once the other team has taken it, passing is
+        // how the team still acting ends its round.
+        const passIsForbidden = this.game.isDoubles && !this.game.isInitiativeClaimed;
+
         const buttons: IButton[] = [
-            { text: 'Pass', arg: 'pass', disabled: mustTakeCardAction || mustClaimToken },
+            { text: 'Pass', arg: 'pass', disabled: mustTakeCardAction || mustClaimToken || passIsForbidden },
         ];
+        if (this.game.isDoubles && this.game.canHandActionToTeammate(this.activePlayer)) {
+            // Doubles ("Shared Turns"): either player may take the team's action
+            buttons.push({ text: 'Teammate Acts', arg: 'teammateActs', disabled: mustTakeCardAction });
+        }
         if (!this.game.isInitiativeClaimed) {
             buttons.push({ text: 'Claim Initiative', arg: 'claimInitiative', disabled: mustTakeCardAction });
         }
-        if (isFauxSuns && !this.game.isPlanCounterClaimed) {
+        if (isCounterFormat && !this.game.isPlanCounterClaimed) {
             // eslint-disable-next-line forceteki/no-raw-token-text -- "Plan" refers to the TwinSuns Plan counter, not the Plan trait
             buttons.push({ text: 'Claim Plan', arg: 'claimPlan', disabled: mustTakeCardAction });
         }
-        if (isFauxSuns && !this.game.isBlastCounterClaimed) {
+        if (isCounterFormat && !this.game.isBlastCounterClaimed) {
             buttons.push({ text: 'Claim Blast', arg: 'claimBlast', disabled: mustTakeCardAction });
         }
         if (this.game.manualMode) {
@@ -183,7 +206,10 @@ export class ActionWindow extends UiPrompt {
         return this.getActionButtons(mustTakeCardAction).some((button) => button.arg === choice && !button.disabled);
     }
 
-    public override waitingPrompt() {
+    public override waitingPrompt(player?: Player) {
+        if (player?.isTeammateOf(this.activePlayer)) {
+            return { menuTitle: 'Waiting for your teammate to take your team\'s action' };
+        }
         return { menuTitle: 'Waiting for opponent to take an action or pass' };
     }
 
@@ -210,6 +236,10 @@ export class ActionWindow extends UiPrompt {
                 this.pass();
                 return true;
 
+            case 'teammateActs':
+                this.handToTeammate();
+                return true;
+
             case 'claimInitiative':
                 this.claimCounter(ClaimCounterType.Initiative);
                 return true;
@@ -232,16 +262,7 @@ export class ActionWindow extends UiPrompt {
             this.game.addMessage('{0} passes', this.activePlayer);
         }
 
-        if (this.prevPlayerPassed) {
-            // Both players have consecutively passed → action phase ends
-            this.activePlayer.passedActionPhase = true;
-            this.activePlayer.opponent.passedActionPhase = true;
-        } else if (this.activePlayer.opponent.passedActionPhase) {
-            // Opponent has already permanently passed (e.g. claimed a token) → active player is done too
-            this.activePlayer.passedActionPhase = true;
-        } else {
-            this.setPassStatus(true);
-        }
+        this.endPhaseIfEveryoneHasPassed(false);
 
         this.complete();
 
@@ -256,6 +277,13 @@ export class ActionWindow extends UiPrompt {
         // }
     }
 
+    /** Doubles: leaves the team's action to the active player's teammate. This is not an action and not a pass. */
+    private handToTeammate() {
+        this.game.addMessage('{0} leaves the action to {1}', this.activePlayer, this.activePlayer.teammate);
+        this.game.handActionToTeammate(this.activePlayer);
+        this.completeWithoutAction();
+    }
+
     private static readonly claimCounterMessageByType: Record<ClaimCounterType, string> = {
         [ClaimCounterType.Initiative]: '{0} claims initiative and passes',
         // eslint-disable-next-line forceteki/no-raw-token-text -- "Plan" refers to the TwinSuns Plan counter, not the Plan trait
@@ -267,8 +295,45 @@ export class ActionWindow extends UiPrompt {
         this.game.addMessage(ActionWindow.claimCounterMessageByType[counterType], this.activePlayer);
         this.game.claimCounter(this.activePlayer, counterType);
 
-        // Calls this.complete()
-        this.pass(false);
+        // Taking a counter is the player's pass (CR 12.5.3) and takes them out of the action phase for good
+        this.endPhaseIfEveryoneHasPassed(true);
+
+        this.complete();
+    }
+
+    /**
+     * CR 11.2.4: the action phase ends once every player has passed in a row. Players who have left the phase for good
+     * (claimed a counter) or been eliminated are skipped by the rotation, so each of them stands for a pass already and
+     * only the players still acting have to pass since the last real action. With two players this is the usual
+     * "both players passed in a row"; in a four-player game it lets the last player still acting keep going after all
+     * three counters are gone, until they pass (CR 12.6.1c).
+     *
+     * @param isPermanentPass true when the active player is leaving the phase (claiming a counter): their pass is then
+     * accounted for by leaving the still-acting set rather than by the running count of consecutive passes
+     */
+    private endPhaseIfEveryoneHasPassed(isPermanentPass: boolean) {
+        const playersStillActing = this.game.getPlayers().filter((player) => !player.eliminated && !player.passedActionPhase);
+        Contract.assertTrue(playersStillActing.includes(this.activePlayer), `Active player ${this.activePlayer.name} should still be acting when they pass`);
+
+        if (this.game.isDoubles) {
+            // A Doubles team is done for the round as a whole: by taking the initiative (the counter system marks both
+            // players), or by passing once the other team has taken it, which leaves nobody still acting.
+            if (!isPermanentPass) {
+                for (const player of playersStillActing) {
+                    player.passedActionPhase = true;
+                }
+            }
+            return;
+        }
+
+        if (this.game.consecutivePassCount + 1 >= playersStillActing.length) {
+            // Everyone still acting has now passed in a row → action phase ends
+            for (const player of playersStillActing) {
+                player.passedActionPhase = true;
+            }
+        } else if (!isPermanentPass) {
+            this.setPassStatus(true);
+        }
     }
 
     public override complete() {
@@ -281,18 +346,33 @@ export class ActionWindow extends UiPrompt {
         super.complete();
     }
 
+    /** Closes the window without an action having been taken (a Doubles handoff to the teammate). */
+    private completeWithoutAction() {
+        super.complete();
+    }
+
     protected override highlightSelectableCards() {
         const { cardsWithLegalActions: selectableCards } = this.getSelectableCards();
 
         this.activePlayer.setSelectableCards(selectableCards);
-        this.activePlayer.opponent.setSelectableCards([]);
+        for (const opponent of this.activePlayer.opponents) {
+            opponent.setSelectableCards([]);
+        }
     }
 
     private getSelectableCards() {
+        if (!this.isContinuing) {
+            return this.findSelectableCards();
+        }
+        this.selectableCardsThisContinue ??= this.findSelectableCards();
+        return this.selectableCardsThisContinue;
+    }
+
+    private findSelectableCards() {
         let allPossibleCards: Card[] = this.game.findAnyCardsInPlay();
         allPossibleCards = allPossibleCards.concat(
             this.activePlayer.discardZone.cards,
-            this.activePlayer.opponent.discardZone.cards,
+            ...this.activePlayer.opponents.map((opponent) => opponent.discardZone.cards),
             this.activePlayer.resourceZone.cards,
             this.activePlayer.handZone.cards,
             this.activePlayer.baseZone.cards

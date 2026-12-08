@@ -22,6 +22,7 @@ import { ShieldedAbility } from '../../../abilities/keyword/ShieldedAbility';
 import { SaboteurDefeatShieldsAbility } from '../../../abilities/keyword/SaboteurDefeatShieldsAbility';
 import { AmbushAbility } from '../../../abilities/keyword/AmbushAbility';
 import { SupportAbility } from '../../../abilities/keyword/SupportAbility';
+import { buildBolsterAbilityProperties, buildBolsterExperienceAbilityProperties, isBolsterAbility, markBolsterAbility } from '../../../abilities/keyword/BolsterAbility';
 import type { Game } from '../../Game';
 import type { GameEvent } from '../../event/GameEvent';
 import type { IDamageSource } from '../../../IDamageOrDefeatSource';
@@ -83,6 +84,7 @@ export interface IUnitCard extends IInPlayCard, ICardWithDamageProperty, ICardWi
     effectsPreventAttack(target: Card, context?: AbilityContext): boolean;
     moveToCaptureZone(targetZone: CaptureZone);
     checkRegisterWhenPlayedKeywordAbilities(event: GameEvent);
+    registerBolsterKeywordAbility(enteringEvent: GameEvent);
     checkRegisterOnAttackKeywordAbilities(event: GameEvent);
     checkRegisterWhenDefeatedKeywordAbilities(event: GameEvent);
     checkRegisterWhenCapturedKeywordAbilities(event: GameEvent);
@@ -93,7 +95,7 @@ export interface IUnitCard extends IInPlayCard, ICardWithDamageProperty, ICardWi
     checkDefeatedByOngoingEffect();
     refreshWhileInPlayKeywordAbilityEffects();
     canAttachPilot(pilot: IUnitCard): boolean;
-    getNumericKeywordTotal(keywordName: KeywordName.Exploit | KeywordName.Restore | KeywordName.Raid): number | null;
+    getNumericKeywordTotal(keywordName: KeywordName.Bolster | KeywordName.Exploit | KeywordName.Restore | KeywordName.Raid): number | null;
     getMaxUnitAttackLimit(): number;
 }
 
@@ -117,6 +119,14 @@ export function WithUnitProperties<TBaseClass extends InPlayCardConstructor>(Bas
                 const card = event.card as Card;
                 if (card.isUnit()) {
                     card.checkRegisterWhenPlayedKeywordAbilities(event);
+
+                    // Bolster: every other friendly unit with Bolster may be defeated for the unit that entered (a leader
+                    // deployed as a Pilot enters as an upgrade, so it is not one)
+                    for (const unit of game.allArenas.getUnitCards()) {
+                        if (unit !== card && unit.hasSomeKeyword(KeywordName.Bolster) && unit.controller.isFriendlyTo(card.controller)) {
+                            unit.registerBolsterKeywordAbility(event);
+                        }
+                    }
                 }
             });
 
@@ -184,6 +194,10 @@ export function WithUnitProperties<TBaseClass extends InPlayCardConstructor>(Bas
 
         @stateRefArray()
         private accessor _whenPlayedKeywordAbilities: (readonly TriggeredAbilityBase[]) | null = null;
+
+        /** Bolster abilities registered for units that have just entered play, one for each (several may enter at once). */
+        @stateRefArray()
+        private accessor _bolsterKeywordAbilities: readonly TriggeredAbilityBase[] = [];
 
         @stateRefArray()
         private accessor _whileInPlayKeywordAbilities: (readonly ConstantAbility[]) | null = null;
@@ -621,6 +635,7 @@ export function WithUnitProperties<TBaseClass extends InPlayCardConstructor>(Bas
             if (this._whenPlayedKeywordAbilities != null) {
                 triggeredAbilities = triggeredAbilities.concat(this._whenPlayedKeywordAbilities);
             }
+            triggeredAbilities = triggeredAbilities.concat(this._bolsterKeywordAbilities);
 
             return triggeredAbilities as TriggeredAbilityBase[];
         }
@@ -789,6 +804,46 @@ export function WithUnitProperties<TBaseClass extends InPlayCardConstructor>(Bas
         }
 
         /**
+         * Bolster X: registers the ability by which this unit may be defeated to give X Experience tokens to the friendly
+         * unit of `enteringEvent`, for that event only. See {@link buildBolsterAbilityProperties}.
+         */
+        public registerBolsterKeywordAbility(enteringEvent: GameEvent) {
+            const amount = this.getNumericKeywordTotal(KeywordName.Bolster) ?? 0;
+            const bolsterProps = Object.assign(this.buildGeneralAbilityProps('keyword_bolster'), buildBolsterAbilityProperties<this>(enteringEvent, amount));
+            const bolsterAbility = this.createTriggeredAbility(bolsterProps);
+            markBolsterAbility(bolsterAbility);
+            bolsterAbility.registerEvents();
+            this._bolsterKeywordAbilities = [...this._bolsterKeywordAbilities, bolsterAbility];
+
+            enteringEvent.addCleanupHandler(() => {
+                bolsterAbility.unregisterEvents();
+                this._bolsterKeywordAbilities = this._bolsterKeywordAbilities.filter((ability) => ability !== bolsterAbility);
+            });
+        }
+
+        /** The Experience a Bolster of this unit gives, when `event` is the defeat of this unit by that Bolster. */
+        private bolsterExperienceAbilityFor(event: GameEvent): TriggeredAbilityBase | null {
+            // the defeat of this unit by one of its own Bolster abilities (which have been unregistered by now: the unit
+            // that entered play has finished doing so)
+            const ability = event.context?.ability;
+            if (!isBolsterAbility(ability) || event.context.source !== this) {
+                return null;
+            }
+
+            const enteringEvent = (event.context as unknown as { event?: { card?: IUnitCard } }).event;
+            const entering = enteringEvent?.card;
+            const amount = this.getNumericKeywordTotal(KeywordName.Bolster) ?? 0;
+            if (!entering || amount <= 0) {
+                return null;
+            }
+
+            const experienceProps = Object.assign(this.buildGeneralAbilityProps('keyword_bolster'), buildBolsterExperienceAbilityProperties<this>(event, entering, amount));
+            const experienceAbility = this.createTriggeredAbility(experienceProps);
+            experienceAbility.registerEvents();
+            return experienceAbility;
+        }
+
+        /**
          * Registers any keywords which need to be explicitly registered for the attack process.
          * These should be unregistered after the end of the attack.
          *
@@ -835,7 +890,8 @@ export function WithUnitProperties<TBaseClass extends InPlayCardConstructor>(Bas
          */
         public checkRegisterWhenDefeatedKeywordAbilities(event: GameEvent) {
             const bountyKeywords = this.getBountyKeywords();
-            if (bountyKeywords.length === 0) {
+            const bolsterExperience = this.bolsterExperienceAbilityFor(event);
+            if (bountyKeywords.length === 0 && !bolsterExperience) {
                 return;
             }
 
@@ -844,7 +900,7 @@ export function WithUnitProperties<TBaseClass extends InPlayCardConstructor>(Bas
                 `Failed to unregister when defeated abilities from previous defeat: ${this._whenDefeatedKeywordAbilities?.map((ability) => ability.getTitle()).join(', ')}`
             );
 
-            this._whenDefeatedKeywordAbilities = this.registerBountyKeywords(bountyKeywords);
+            this._whenDefeatedKeywordAbilities = [...this.registerBountyKeywords(bountyKeywords), ...(bolsterExperience ? [bolsterExperience] : [])];
 
             event.addCleanupHandler(() => this.unregisterWhenDefeatedKeywords());
         }

@@ -18,6 +18,7 @@ import {
     ChatObjectType
 } from './ChatTypes';
 import { useGame } from '@/app/_contexts/Game.context';
+import { getTableSeats } from '@/app/_components/Gameboard/_subcomponents/teamSeats';
 import ChatCard from './ChatCard';
 import { useSoundHandler } from '@/app/_hooks/useSoundHandler';
 import { useChatMessageVisibility } from '@/app/_hooks/useChatMessageVisibility';
@@ -39,7 +40,7 @@ const Chat: React.FC<IChatProps> = ({
     unreadDividerIndex = null,
     onMessagesRead,
 }) => {
-    const { lobbyState, connectedPlayer, isSpectator, getOpponent, isAnonymousPlayer, hasChatDisabled } = useGame();
+    const { lobbyState, gameState, connectedPlayer, isSpectator, getOpponent, getOpponents, isAnonymousPlayer, hasChatDisabled } = useGame();
     const chatBoxRef = useRef<HTMLDivElement | null>(null);
     const hasScrolledInitiallyRef = useRef(false);
     const lastScrollTopRef = useRef(0);
@@ -104,7 +105,14 @@ const Chat: React.FC<IChatProps> = ({
         }
     };
 
+    // at a table of more than two, names are written in the colour of their seat on the board
+    const otherPlayers = gameState?.players ? getOpponents(connectedPlayer) : [];
+    const tableSeats = otherPlayers.length > 1 ? getTableSeats(gameState, connectedPlayer, otherPlayers) : null;
+
     const getPlayerColor = (playerId: string, connectedPlayer: string): string => {
+        if (tableSeats) {
+            return playerId === connectedPlayer ? tableSeats.selfColor : (tableSeats.colors[playerId] ?? 'var(--initiative-red)');
+        }
         return playerId === connectedPlayer ? 'var(--initiative-blue)' : 'var(--initiative-red)';
     };
 

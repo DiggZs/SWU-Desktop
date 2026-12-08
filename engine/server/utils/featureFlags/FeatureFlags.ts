@@ -7,6 +7,7 @@ import { EnumHelpers } from '../../game/core/utils/EnumHelpers';
  */
 export enum FeatureFlag {
     FauxSunsAccess = 'fauxSunsAccess',
+    TwinSunsAccess = 'twinSunsAccess',
 }
 
 export function isFeatureFlag(value: string): value is FeatureFlag {
@@ -31,6 +32,11 @@ export interface IFeatureFlagDefinition {
 export const featureFlagDefinitions: Record<FeatureFlag, IFeatureFlagDefinition> = {
     [FeatureFlag.FauxSunsAccess]: {
         description: 'Can create Faux Suns lobbies',
+        defaultEnabled: false,
+        exposeToClient: true,
+    },
+    [FeatureFlag.TwinSunsAccess]: {
+        description: 'Can create 3-4 player Twin Suns lobbies',
         defaultEnabled: false,
         exposeToClient: true,
     },

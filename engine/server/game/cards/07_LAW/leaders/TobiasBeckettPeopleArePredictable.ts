@@ -18,13 +18,14 @@ export default class TobiasBeckettPeopleArePredictable extends LeaderUnitCard {
     protected override setupLeaderSideAbilities(registrar: ILeaderUnitLeaderSideAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addActionAbility({
             title: 'Give control of a friendly unit to create a Credit token',
+            chooseOpponent: true,
             cost: [abilityHelper.costs.exhaustSelf()],
             targetResolver: {
                 activePromptTitle: 'Choose a friendly unit. Opponent takes control of it. If they do, create a Credit token.',
                 controller: RelativePlayer.Self,
                 cardTypeFilter: WildcardCardType.Unit,
                 immediateEffect: abilityHelper.immediateEffects.takeControlOfUnit((context) => ({
-                    newController: context.player.opponent
+                    newController: context.opponent
                 }))
             },
             ifYouDo: {
@@ -45,8 +46,8 @@ export default class TobiasBeckettPeopleArePredictable extends LeaderUnitCard {
                 mode: TargetMode.Unlimited,
                 canChooseNoCards: true,
                 cardTypeFilter: WildcardCardType.Unit,
-                controller: RelativePlayer.Opponent,
-                cardCondition: (card, context) => card.isUnit() && card.owner === context.player,
+                // "units you own but don't control": in Doubles that includes one your teammate controls
+                cardCondition: (card, context) => card.isUnit() && card.owner === context.player && card.controller !== context.player,
                 immediateEffect: abilityHelper.immediateEffects.defeat()
             },
             ifYouDo: (ifYouDoContext) => {

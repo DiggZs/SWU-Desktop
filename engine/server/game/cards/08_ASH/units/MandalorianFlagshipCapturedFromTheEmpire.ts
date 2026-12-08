@@ -24,7 +24,7 @@ export default class MandalorianFlagshipCapturedFromTheEmpire extends NonLeaderU
         registrar.addConstantAbility({
             title: `This unit gets +1/+0 for each other friendly ${TextHelper.Trait.Mandalorian} unit`,
             ongoingEffect: abilityHelper.ongoingEffects.modifyStats((target) => {
-                const otherMandalorianUnits = target.controller.getArenaUnits({
+                const otherMandalorianUnits = target.controller.getFriendlyArenaUnits({
                     otherThan: target,
                     trait: Trait.Mandalorian
                 }).length;

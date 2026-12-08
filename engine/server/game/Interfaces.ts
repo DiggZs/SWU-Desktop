@@ -169,6 +169,17 @@ export interface IAbilityProps<TContext extends AbilityContext> {
     // TODO: Update this property's interaction with SubSteps (then/ifYouDo) and the card A New Adventure
     canBeTriggeredBy?: RelativePlayerFilter;
 
+    /**
+     * Set for abilities whose text affects "an opponent" (or an opponent's cards, hand, deck...). With more than two
+     * players the controller is prompted to choose which opponent (CR 11.4.2); the chosen player is `context.opponent`
+     * for every effect of the ability and its `then` / `ifYouDo` steps. With a single opponent nothing is prompted.
+     * Implemented as an implicit player target resolver named `opponent`.
+     *
+     * A function names the opponent instead of asking, for text that fixes who it is ("the defending player",
+     * "its controller" of an enemy card): nothing is prompted and `context.opponent` is the player it returns.
+     */
+    chooseOpponent?: boolean | ((context: any) => Player | null | undefined);
+
     /** If this is a gained ability, gives the source card that is giving the ability */
     gainAbilitySource?: Card;
 
@@ -352,6 +363,7 @@ export type IKeywordProperties =
   | IOverwhelmKeywordProperties
   | IPilotingKeywordProperties
   | IPlotKeywordProperties
+  | IBolsterKeywordProperties
   | IRaidKeywordProperties
   | IRestoreKeywordProperties
   | ISaboteurKeywordProperties
@@ -514,6 +526,8 @@ export interface ISerializedGameState {
     opponent?: ISafeSerializedType<IPlayerSerializedState>;
     player1?: ISafeSerializedType<IPlayerSerializedState>;
     player2?: ISafeSerializedType<IPlayerSerializedState>;
+    player3?: ISafeSerializedType<IPlayerSerializedState>;
+    player4?: ISafeSerializedType<IPlayerSerializedState>;
     error?: string;
 }
 
@@ -670,6 +684,10 @@ interface IPlotKeywordProperties extends IKeywordPropertiesBase {
     keyword: KeywordName.Plot;
 }
 
+interface IBolsterKeywordProperties extends INumericKeywordProperties {
+    keyword: KeywordName.Bolster;
+}
+
 interface IRaidKeywordProperties extends INumericKeywordProperties {
     keyword: KeywordName.Raid;
 }
@@ -728,6 +746,7 @@ export type NonNumericKeywordName =
   | KeywordName.Support;
 
 export type NumericKeywordName =
+  | KeywordName.Bolster
   | KeywordName.Raid
   | KeywordName.Restore
   | KeywordName.Exploit;

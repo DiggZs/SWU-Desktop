@@ -13,6 +13,7 @@ import { useImageLoadStatus } from '@/app/_hooks/useImageLoadStatus';
 import { CardImageMissingOverlay, cardImageFillSx } from './CardImageMissingOverlay';
 import { DistributionEntry } from '@/app/_hooks/useDistributionPrompt';
 import { useOngoingEffectHighlightSx } from '@/app/_contexts/OngoingEffectHighlight.context';
+import { useLastActionCardSx } from '@/app/_components/Gameboard/_subcomponents/LastAction/useActionLog';
 
 import { DamageCounterToken } from '../_styledcomponents/damageCounterToken';
 import { TokenBadge, type TokenBadgeType } from './GameCard/TokenBadge';
@@ -73,6 +74,7 @@ const GameCard: React.FC<IGameCardProps> = ({
     const { sendGameMessage, connectedPlayer, getConnectedPlayerPrompt, distributionPromptData, gameState, isSpectator, hoveredChatCard } = useGame();
     const { clearPopups, openPopup, closePopup, popups } = usePopup();
     const highlightSx = useOngoingEffectHighlightSx(card?.uuid);
+    const lastActionSx = useLastActionCardSx(cardStyle === CardStyle.InPlay ? card?.uuid : undefined);
 
     const locale = useCardImageLocale();
 
@@ -81,7 +83,10 @@ const GameCard: React.FC<IGameCardProps> = ({
     const phase = gameState?.phase;
     const activePlayer = gameState?.players?.[connectedPlayer]?.isActionPhaseActivePlayer;
 
-    const cardInOpponentsHand = card.controllerId !== connectedPlayer && card.zone === 'hand';
+    // a Doubles teammate's hand is open to the connected player, so it is not hidden and gets the hover preview
+    const teammateId: string | undefined = isSpectator ? undefined : gameState?.players?.[connectedPlayer]?.teammateId;
+    const cardInOpponentsHand = card.controllerId !== connectedPlayer && card.zone === 'hand'
+        && !(teammateId && card.controllerId === teammateId);
     const isHiddenHandCard = overlapEnabled && (cardInOpponentsHand || (isSpectator && card.zone === 'hand'));
     const popoverConfig = usePopoverConfig(card);
     const isHoveredInChat = hoveredChatCard.id === card.uuid;
@@ -497,7 +502,7 @@ const GameCard: React.FC<IGameCardProps> = ({
         },
     }
     return (
-        <Box sx={[styles.cardContainer, highlightSx]} data-card-uuid={cardStyle === CardStyle.InPlay ? card.uuid : undefined}>
+        <Box sx={[styles.cardContainer, lastActionSx, highlightSx]} data-card-uuid={cardStyle === CardStyle.InPlay ? card.uuid : undefined}>
             {cardStyle === CardStyle.InPlay && card.clonedCardId && (
                 <Box
                     sx={styles.cloneIcon}

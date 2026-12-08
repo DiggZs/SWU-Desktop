@@ -15,7 +15,7 @@ export default class LifeWindSage extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: `While an enemy unit is exhausted, this unit gains ${TextHelper.Raid(2)}`,
-            condition: (context) => context.player.opponent.hasSomeArenaUnit({ condition: (card) => card.isUnit() && card.exhausted }),
+            condition: (context) => context.player.hasSomeEnemyArenaUnit({ condition: (card) => card.isUnit() && card.exhausted }),
             ongoingEffect: AbilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Raid, amount: 2 })
         });
     }

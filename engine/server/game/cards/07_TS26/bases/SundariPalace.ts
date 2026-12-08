@@ -15,13 +15,13 @@ export default class SundariPalace extends BaseCard {
         registrar.setEpicActionAbility({
             title: 'For each friendly leader unit, resource card from your hand. If you do, defeat that many friendly resources at the start of the regroup phase',
             contextTitle: (context) => {
-                const count = context.player.getArenaUnits({ condition: (c) => c.isLeaderUnit() }).length;
+                const count = context.player.getFriendlyArenaUnits({ condition: (c) => c.isLeaderUnit() }).length;
                 return `Resource up to ${count} ${count === 1 ? 'card' : 'cards'} from your hand (one for each friendly leader unit). If you do, defeat that many friendly resources at the start of the regroup phase`;
             },
             targetResolver: {
                 mode: TargetMode.UpToVariable,
                 zoneFilter: ZoneName.Hand,
-                numCardsFunc: (context) => context.player.getArenaUnits({ condition: (c) => c.isLeaderUnit() }).length,
+                numCardsFunc: (context) => context.player.getFriendlyArenaUnits({ condition: (c) => c.isLeaderUnit() }).length,
                 canChooseNoCards: true,
                 immediateEffect: abilityHelper.immediateEffects.resourceCard({ readyResource: true })
             },

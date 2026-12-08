@@ -16,7 +16,7 @@ export default class Rampage extends EventCard {
         registrar.setEventAbility({
             title: `Give all friendly ${TextHelper.Trait.Creature} units +2/+2 for the phase`,
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
-                target: context.player.getArenaUnits({ trait: Trait.Creature }),
+                target: context.player.getFriendlyArenaUnits({ trait: Trait.Creature }),
                 effect: AbilityHelper.ongoingEffects.modifyStats({ power: 2, hp: 2 })
             }))
         });

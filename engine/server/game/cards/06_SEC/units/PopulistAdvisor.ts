@@ -17,7 +17,7 @@ export default class PopulistAdvisor extends NonLeaderUnitCard {
             title: `This unit gains ${TextHelper.Sentinel} for this phase`,
             when: {
                 onDamageDealt: (event, context) =>
-                    event.damageSource?.attack?.attacker?.controller !== context.player &&
+                    !context.player.isFriendlyTo(event.damageSource?.attack?.attacker?.controller) &&
                     ((event.type === DamageType.Combat && event.damageSource.attack.getAllTargets().some((target) => target === context.player.base)) ||
                       event.type === DamageType.Overwhelm)
             },

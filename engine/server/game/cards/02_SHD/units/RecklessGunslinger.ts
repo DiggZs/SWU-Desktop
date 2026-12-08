@@ -13,16 +13,14 @@ export default class RecklessGunslinger extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'Deal 1 damage to each base',
-            immediateEffect: AbilityHelper.immediateEffects.simultaneous([
-                AbilityHelper.immediateEffects.damage((context) => ({
-                    amount: 1,
-                    target: context.player.opponent.base,
-                })),
-                AbilityHelper.immediateEffects.damage((context) => ({
-                    amount: 1,
-                    target: context.player.base,
-                })),
-            ]),
+            immediateEffect: AbilityHelper.immediateEffects.simultaneous((context) =>
+                [context.player, ...context.player.opponents].map((player) =>
+                    AbilityHelper.immediateEffects.damage({
+                        amount: 1,
+                        target: player.base,
+                    })
+                )
+            ),
         });
     }
 }

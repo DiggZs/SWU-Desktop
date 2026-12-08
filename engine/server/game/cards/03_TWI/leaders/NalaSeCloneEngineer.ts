@@ -32,7 +32,7 @@ export default class NalaSeCloneEngineer extends LeaderUnitCard {
 
         registrar.addConstantAbility({
             title: `Each friendly ${TextHelper.Trait.Clone} gains When Defeated: Heal 2 damage from your base`,
-            matchTarget: (card, context) => card.isUnit() && card.hasSomeTrait(Trait.Clone) && card.controller === context.player,
+            matchTarget: (card, context) => card.isUnit() && card.hasSomeTrait(Trait.Clone) && context.player.isFriendlyTo(card.controller),
             ongoingEffect: AbilityHelper.ongoingEffects.gainAbility({
                 type: AbilityType.Triggered,
                 title: 'Heal 2 damage from your base',

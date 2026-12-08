@@ -15,7 +15,7 @@ export default class FirstBattleMemorial extends BaseCard {
         registrar.setEpicActionAbility({
             title: 'For each friendly leader unit, give an Experience token to a unit',
             immediateEffect: abilityHelper.immediateEffects.simultaneous((context) => (
-                context.player.getArenaUnits({ condition: (c) => c.isLeaderUnit() }).map((_) =>
+                context.player.getFriendlyArenaUnits({ condition: (c) => c.isLeaderUnit() }).map((_) =>
                     abilityHelper.immediateEffects.selectCard({
                         cardTypeFilter: WildcardCardType.Unit,
                         immediateEffect: abilityHelper.immediateEffects.giveExperience()

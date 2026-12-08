@@ -149,6 +149,7 @@ import { CreateForceTokenSystem } from './CreateForceTokenSystem';
 import { UseTheForceSystem } from './UseTheForceSystem';
 import type { IPlayerTargetSystemProperties } from '../core/gameSystem/PlayerTargetSystem';
 import { OptionalSystem, type IOptionalSystemProperties } from './OptionalSystem';
+import { ForEachOpponentSystem, type IForEachOpponentSystemProperties } from './ForEachOpponentSystem';
 import type { IUseWhenPlayedProperties } from './UseWhenPlayedSystem';
 import { UseWhenPlayedSystem } from './UseWhenPlayedSystem';
 import type { IRandomSelectionSystemProperties } from './RandomSelectionSystem';
@@ -759,6 +760,10 @@ export function conditional<TContext extends AbilityContext = AbilityContext>(pr
 }
 export function optional<TContext extends AbilityContext = AbilityContext>(propertyFactory: PropsFactory<IOptionalSystemProperties<TContext>, TContext>) {
     return new OptionalSystem<TContext>(propertyFactory);
+}
+/** "Each opponent ...": resolves the inner system once per opponent, who is `context.opponent` while it does */
+export function forEachOpponent<TContext extends AbilityContext = AbilityContext>(propertyFactory: PropsFactory<IForEachOpponentSystemProperties<TContext>, TContext>) {
+    return new ForEachOpponentSystem<TContext>(propertyFactory);
 }
 export function randomSelection<TContext extends AbilityContext = AbilityContext>(propertyFactory: PropsFactory<IRandomSelectionSystemProperties<TContext>, TContext>) {
     return new RandomSelectionSystem<TContext>(propertyFactory);

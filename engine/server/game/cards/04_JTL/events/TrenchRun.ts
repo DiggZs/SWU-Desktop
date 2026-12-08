@@ -28,10 +28,13 @@ export default class TrenchRun extends EventCard {
                                 type: AbilityType.Triggered,
                                 when: { onAttack: true },
                                 immediateEffect: AbilityHelper.immediateEffects.sequential([
-                                    AbilityHelper.immediateEffects.discardFromDeck((context) => ({
-                                        target: context.player.opponent,
-                                        amount: 2
-                                    })),
+                                    AbilityHelper.immediateEffects.discardFromDeck((context) => {
+                                        Contract.assertTrue(context.source.isUnit());
+                                        return {
+                                            target: context.source.activeAttack.getDefendingPlayer(),
+                                            amount: 2
+                                        };
+                                    }),
                                     AbilityHelper.immediateEffects.damage((context) => {
                                         const discardEvents = context.events.filter((event) => event.name === EventName.OnCardDiscarded);
                                         if (discardEvents.length < 2) {

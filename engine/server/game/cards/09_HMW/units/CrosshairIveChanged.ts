@@ -29,11 +29,13 @@ export default class CrosshairIveChanged extends NonLeaderUnitCard {
             collectiveTrigger: true,
             when: {
                 onCardsDrawn: (event, context) =>
-                    event.player === context.player.opponent && context.game.currentPhase === PhaseName.Action,
+                    context.player.isOpponentOf(event.player) && context.game.currentPhase === PhaseName.Action,
             },
             immediateEffect: abilityHelper.immediateEffects.damage((context) => ({
                 amount: 2,
-                target: context.player.opponent.base
+                // "their base": opponents who draw at the same time each trigger this for their own draw (covered by
+                // test/scenarios/TwinSuns/EachOpponentCards.spec.ts)
+                target: context.event.player.base
             }))
         });
     }

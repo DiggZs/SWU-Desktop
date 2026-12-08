@@ -1,7 +1,7 @@
-import { CardPool, SwuGameFormat } from '../../../server/game/core/Constants';
+import { CardPool, CardType, SwuGameFormat } from '../../../server/game/core/Constants';
 import { UnitTestCardDataGetter } from '../../../server/utils/cardData/UnitTestCardDataGetter';
 import { DeckValidator } from '../../../server/utils/deck/DeckValidator';
-import { buildTestDecklist } from '../../../server/utils/deck/TestDecklistBuilder';
+import { buildTestDecklist, hasTestDecklistLeadersAndBase } from '../../../server/utils/deck/TestDecklistBuilder';
 
 /** Every format and card pool the client lets a player pick, for a lobby or for the queue. */
 const offeredFormatsAndCardPools: [SwuGameFormat, CardPool][] = [
@@ -27,11 +27,9 @@ describe('Test decklists', function () {
 
     for (const [format, cardPool] of offeredFormatsAndCardPools) {
         it(`are legal for ${format} with the ${cardPool} card pool`, function () {
-            try {
-                DeckValidator.getLegalSets(format, cardPool);
-            } catch (error) {
-                // e.g. Limited's next-set pool exists only while a mainline set is in preview
-                pending(`the set catalog has no ${format}/${cardPool} card pool right now: ${error.message}`);
+            // e.g. Limited's next-set pool exists only while a mainline set is in preview, and has no base until one is revealed
+            if (!hasTestDecklistLeadersAndBase(validator, format, cardPool)) {
+                pending(`the ${format}/${cardPool} card pool has no legal leader and base right now`);
             }
 
             const decklist = buildTestDecklist(validator, { format, cardPool });
@@ -44,6 +42,45 @@ describe('Test decklists', function () {
         const decklist = buildTestDecklist(validator, { format: SwuGameFormat.Premier, cardPool: CardPool.Current });
 
         expect(validator.getUnimplementedCardsInDeck(decklist)).toEqual([]);
+    });
+
+    describe('built to be playable', function () {
+        const playableFormats: [SwuGameFormat, CardPool][] = [
+            [SwuGameFormat.Premier, CardPool.Current],
+            [SwuGameFormat.Eternal, CardPool.Current],
+            [SwuGameFormat.FauxSuns, CardPool.Unlimited],
+        ];
+
+        for (const [format, cardPool] of playableFormats) {
+            it(`are legal, on aspect and mostly units for ${format}`, function () {
+                for (let run = 0; run < 5; run++) {
+                    const decklist = buildTestDecklist(validator, { format, cardPool, playable: true });
+                    expect(validator.validateSwuDbDeck(decklist, { format, cardPool })).toEqual({});
+                    expect(validator.getUnimplementedCardsInDeck(decklist)).toEqual([]);
+
+                    const deckAspects = [decklist.leader, decklist.secondleader, decklist.base]
+                        .filter((entry) => !!entry)
+                        .flatMap((entry) => validator.describeCard(entry.id).aspects);
+                    let units = 0;
+                    let cheap = 0;
+                    let total = 0;
+                    for (const entry of decklist.deck) {
+                        const card = validator.describeCard(entry.id);
+                        const available = [...deckAspects];
+                        for (const aspect of card.aspects) {
+                            const index = available.indexOf(aspect);
+                            expect(index).withContext(`${entry.id} needs ${aspect}`).not.toBe(-1);
+                            available.splice(index, 1);
+                        }
+                        total += entry.count;
+                        units += card.type === CardType.BasicUnit ? entry.count : 0;
+                        cheap += card.cost <= 2 ? entry.count : 0;
+                    }
+                    expect(units / total).toBeGreaterThanOrEqual(0.6);
+                    expect(cheap / total).toBeGreaterThanOrEqual(0.2);
+                }
+            });
+        }
     });
 
     it('are refused for a card pool the format does not have', function () {

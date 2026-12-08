@@ -14,16 +14,17 @@ export default class GarindanInformationBroker extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'Name a card, look at opponent\'s hand, and discard a card with that name',
+            chooseOpponent: true,
             targetResolver: {
                 mode: TargetMode.DropdownList,
                 options: this.game.playableCardTitles,
-                condition: (context) => context.player.opponent.hand.length > 0   // skip ability if opponent has no cards in hand
+                condition: (context) => context.player.opponents.some((opponent) => opponent.hand.length > 0)   // skip ability if opponent has no cards in hand
             },
             then: (thenContext) => ({
                 title: 'Look at opponent\'s hand and discard a card with that name from it',
-                thenCondition: (context) => context.player.opponent.hand.length > 0,   // skip ability if opponent has no cards in hand
+                thenCondition: (context) => context.opponent.hand.length > 0,   // skip ability if opponent has no cards in hand
                 immediateEffect: abilityHelper.immediateEffects.lookAtAndSelectCard((context) => ({
-                    target: context.player.opponent.hand,
+                    target: context.opponent.hand,
                     useDisplayPrompt: true,
                     canChooseFewer: false,
                     immediateEffect: abilityHelper.immediateEffects.discardSpecificCard(),

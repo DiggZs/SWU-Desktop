@@ -14,9 +14,10 @@ export default class NeverTellMeTheOdds extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Discard three cards from your deck and an opponent\'s deck, then deal damage to a unit equal to the number of odd-cost cards that were discarded',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.discardFromDeck((context) => ({
                 amount: 3,
-                target: [context.source.owner, context.source.owner.opponent]
+                target: [context.source.owner, context.opponent]
             })),
             ifYouDo: (ifYouDoContext) => {
                 const oddCostCount = this.getOddCostCountFromEvents(ifYouDoContext.events);

@@ -15,7 +15,6 @@ import {
     PhaseName,
     PlayType,
     RelativePlayer,
-    SwuGameFormat,
     TokenCardName,
     WildcardCardType,
     WildcardRelativePlayer,
@@ -67,6 +66,7 @@ export interface IPlayerState extends IGameObjectState {
     leader: GameObjectId<ILeaderCard>;
     base: GameObjectId<IBaseCard>;
     passedActionPhase: boolean;
+    eliminated?: boolean;
     // IDeckList is made up of arrays and GameObjectIds, so it's serializable.
     decklist: IDeckListForLoading;
     costAdjusters: GameObjectId<CostAdjuster>[];
@@ -93,10 +93,100 @@ export class Player extends GameObject implements IGameStatisticsTrackable {
     public promptedActionWindows: { setup?: boolean; action: boolean; regroup: boolean };
     public hasResolvedAbilityThisTimepoint = false;
 
-    public optionSettings: Partial<{ autoSingleTarget: boolean }>;
+    public optionSettings: Partial<{ autoSingleTarget: boolean; confirmTriggers: boolean }>;
     private _promptState: PlayerPromptState;
-    public opponent: Player;
     private playableZones: PlayableZone[];
+
+    /** This player's position in the clockwise seat order (CR 11.2.3), set by the game when it is created. */
+    public seatIndex = 0;
+
+    /**
+     * The single opponent of this player. Only valid while the player has exactly one opponent: in a 2-player game,
+     * or once a multiplayer game is down to two players. Card implementations must use {@link opponents} or the
+     * chosen opponent on the ability context instead (see docs/multiplayer-engine-design.md).
+     */
+    public get opponent(): Player {
+        const opponents = this.opponents;
+        Contract.assertTrue(opponents.length > 0, () => `An opponent of ${this.name} was requested, but they have none`);
+
+        // With several opponents this is the next one in turn order. It is what a legality check sees before the
+        // ability's controller has chosen an opponent (see AbilityContext.opponent), and what an effect that names
+        // nobody falls back on, so that neither brings the game down.
+        return opponents[0];
+    }
+
+    /** Every other player still in the game (CR 11.4.2), clockwise from this player. */
+    public get opponents(): Player[] {
+        return this.game.getOpponentsOf(this);
+    }
+
+    /** Whether `other` is an opponent of this player: another player who has not been eliminated and is not their Doubles teammate. */
+    public isOpponentOf(other: Player | null | undefined): boolean {
+        return !!other && other !== this && !other.eliminated && !this.isTeammateOf(other);
+    }
+
+    /** This player's teammate in a Doubles game, otherwise null. */
+    public get teammate(): Player | null {
+        return this.game.getTeammateOf(this);
+    }
+
+    /** This player and, in a Doubles game, their teammate. */
+    public get team(): Player[] {
+        return this.game.getTeamOf(this);
+    }
+
+    /** Whether `other` is this player's Doubles teammate. A teammate is not an opponent. */
+    public isTeammateOf(other: Player | null | undefined): boolean {
+        return !!other && other !== this && this.game.getTeammateOf(this) === other;
+    }
+
+    /**
+     * Whether the cards `other` controls are "friendly" to this player: their own, and in a Doubles game their
+     * teammate's ("each player's cards are friendly to their teammate"). Friendly is not control: a player still
+     * cannot attack with, pay for or play their teammate's cards.
+     */
+    public isFriendlyTo(other: Player | null | undefined): boolean {
+        return other === this || this.isTeammateOf(other);
+    }
+
+    /** Whether an AI plays this seat. */
+    public get isBot(): boolean {
+        return this.user.isBot === true;
+    }
+
+    /**
+     * The units in the arenas that are "friendly" to this player: their own and, in a Doubles game, their teammate's
+     * (Doubles "Friendly Cards"). For card text that says "friendly"; text that says "you control" means
+     * {@link getArenaUnits}, because a teammate's cards are friendly but not controlled by this player.
+     */
+    public getFriendlyArenaUnits(filter: IAllArenasForPlayerSpecificTypeCardFilterProperties = {}) {
+        return this.team.flatMap((member) => member.getArenaUnits(filter));
+    }
+
+    /** Whether a unit in the arenas that is friendly to this player matches `filter` (see {@link getFriendlyArenaUnits}). */
+    public hasSomeFriendlyArenaUnit(filter: IAllArenasForPlayerSpecificTypeCardFilterProperties = {}): boolean {
+        return this.team.some((member) => member.hasSomeArenaUnit(filter));
+    }
+
+    /** The cards in the arenas (units and upgrades) that are friendly to this player (see {@link getFriendlyArenaUnits}). */
+    public getFriendlyArenaCards(filter: IAllArenasForPlayerCardFilterProperties = {}) {
+        return this.team.flatMap((member) => member.getArenaCards(filter));
+    }
+
+    /** Whether a card in the arenas that is friendly to this player matches `filter` (see {@link getFriendlyArenaUnits}). */
+    public hasSomeFriendlyArenaCard(filter: IAllArenasForPlayerCardFilterProperties): boolean {
+        return this.team.some((member) => member.hasSomeArenaCard(filter));
+    }
+
+    /** The units in the arenas controlled by any opponent of this player (R17: "enemy units" pool every opponent's units). */
+    public getEnemyArenaUnits(filter: IAllArenasForPlayerSpecificTypeCardFilterProperties = {}) {
+        return this.opponents.flatMap((opponent) => opponent.getArenaUnits(filter));
+    }
+
+    /** Whether any opponent of this player controls a unit in the arenas matching `filter`. */
+    public hasSomeEnemyArenaUnit(filter: IAllArenasForPlayerSpecificTypeCardFilterProperties = {}): boolean {
+        return this.opponents.some((opponent) => opponent.hasSomeArenaUnit(filter));
+    }
 
     public activeForPreviousPrompt = false;
     private _rejectedOpponentUndoRequests = 0;
@@ -160,6 +250,9 @@ export class Player extends GameObject implements IGameStatisticsTrackable {
 
     @stateValue() public accessor passedActionPhase: boolean | null = null;
 
+    /** Whether this player has been eliminated from a multiplayer game (CR 11.3). */
+    @stateValue() public accessor eliminated = false;
+
     @stateValue() private accessor _decklist: IDeckListForLoading | null = null;
     public get decklist(): IDeckListForLoading {
         return this._decklist;
@@ -175,6 +268,11 @@ export class Player extends GameObject implements IGameStatisticsTrackable {
 
     public get autoSingleTarget() {
         return this.optionSettings.autoSingleTarget;
+    }
+
+    /** Whether this player clicks each of their triggered abilities to resolve it, even one that is the only one waiting. */
+    public get confirmTriggers(): boolean {
+        return this.optionSettings.confirmTriggers === true;
     }
 
     public get promptState() {
@@ -553,16 +651,18 @@ export class Player extends GameObject implements IGameStatisticsTrackable {
         return this.game.getActivePlayer() === this;
     }
 
+    /** Whether this player has the initiative. A Doubles team shares it: both of its players have it. */
     public hasInitiative() {
-        return this.game.initiativePlayer === this;
+        const initiativePlayer = this.game.initiativePlayer;
+        return initiativePlayer === this || this.isTeammateOf(initiativePlayer);
     }
 
     public hasClaimedPlan() {
-        return this.game.format === SwuGameFormat.FauxSuns && this.game.planCounterClaimedByPlayer === this;
+        return this.game.isCounterFormat && this.game.planCounterClaimedByPlayer === this;
     }
 
     public hasClaimedBlast() {
-        return this.game.format === SwuGameFormat.FauxSuns && this.game.blastCounterClaimedByPlayer === this;
+        return this.game.isCounterFormat && this.game.blastCounterClaimedByPlayer === this;
     }
 
     public assignIndirectDamageDealtToOpponents() {
@@ -778,7 +878,6 @@ export class Player extends GameObject implements IGameStatisticsTrackable {
      * Called when the Game object starts the game. Creates all cards on this players decklist, shuffles the decks and initialises player parameters for the start of the game
      */
     public async initialiseAsync() {
-        this.opponent = this.game.getOtherPlayer(this);
         await this.prepareDecksAsync();
         this.game.generateToken(this, TokenCardName.Force);
     }
@@ -1217,9 +1316,13 @@ export class Player extends GameObject implements IGameStatisticsTrackable {
                 // we don't get the deck summary here, as it is not needed in the UI
             },
             disconnected: this.disconnected,
+            eliminated: this.eliminated,
+            seatIndex: this.seatIndex,
+            // Doubles: the other player of this player's team
+            teammateId: this.teammate?.id,
             hasInitiative: this.hasInitiative(),
-            hasClaimedPlan: this.game.format === SwuGameFormat.FauxSuns ? this.hasClaimedPlan() : undefined,
-            hasClaimedBlast: this.game.format === SwuGameFormat.FauxSuns ? this.hasClaimedBlast() : undefined,
+            hasClaimedPlan: this.game.isCounterFormat ? this.hasClaimedPlan() : undefined,
+            hasClaimedBlast: this.game.isCounterFormat ? this.hasClaimedBlast() : undefined,
             availableResources: this.readyResourceCount,
             leaders: this.getAllDeckLeaders().map((l) => l.getSummary(activePlayer)),
             base: this.base?.getSummary(activePlayer),

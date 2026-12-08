@@ -14,8 +14,9 @@ export default class Beguile extends EventCard {
     public override setupCardAbilities (registrar: IEventAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Look at an opponent\'s hand. Then, return to hand an enemy non-leader unit which costs 6 or less',
+            chooseOpponent: true,
             immediateEffect: abilityHelper.immediateEffects.lookAt((context) => ({
-                target: context.player.opponent.hand,
+                target: context.opponent.hand,
                 useDisplayPrompt: true
             })),
             then: {
@@ -23,7 +24,7 @@ export default class Beguile extends EventCard {
                 targetResolver: {
                     cardTypeFilter: WildcardCardType.NonLeaderUnit,
                     controller: RelativePlayer.Opponent,
-                    cardCondition: (card) => card.isNonLeaderUnit() && card.cost <= 6,
+                    cardCondition: (card, context) => card.isNonLeaderUnit() && card.cost <= 6 && card.controller === context.opponent,
                     immediateEffect: abilityHelper.immediateEffects.returnToHand()
                 }
             }

@@ -29,7 +29,7 @@ export default class TurbolaserSalvo extends EventCard {
 
     private eventEffect(arena: Arena, AbilityHelper: IAbilityHelper) {
         return AbilityHelper.immediateEffects.conditional((context) => ({
-            condition: context.player.hasSomeArenaUnit({ arena: ZoneName.SpaceArena }),
+            condition: context.player.hasSomeFriendlyArenaUnit({ arena: ZoneName.SpaceArena }),
             onTrue: AbilityHelper.immediateEffects.selectCard({
                 activePromptTitle: `Select a friendly space unit to deal damage to each enemy unit in ${arena}`, // TODO: Better chat message
                 controller: RelativePlayer.Self,
@@ -39,7 +39,7 @@ export default class TurbolaserSalvo extends EventCard {
                 immediateEffect: AbilityHelper.immediateEffects.damage((damageContext) => {
                     return {
                         amount: damageContext.targets.friendlySpaceUnitDamageSource?.getPower(),
-                        target: damageContext.player.opponent.getArenaUnits({ arena: arena }),
+                        target: damageContext.player.getEnemyArenaUnits({ arena: arena }),
                         source: damageContext.targets.friendlySpaceUnitDamageSource
                     };
                 })

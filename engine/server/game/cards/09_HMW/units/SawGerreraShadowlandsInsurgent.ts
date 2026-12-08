@@ -14,7 +14,7 @@ export default class SawGerreraShadowlandsInsurgent extends NonLeaderUnitCard {
         registrar.addTriggeredAbility({
             title: 'Resource the top card of your deck',
             when: {
-                onCardPlayed: (event, context) => event.player !== context.player && event.card.isEvent(),
+                onCardPlayed: (event, context) => !context.player.isFriendlyTo(event.player) && event.card.isEvent(),
             },
             immediateEffect: AbilityHelper.immediateEffects.resourceCard((context) => ({ target: context.player.getTopCardOfDeck() }))
         });

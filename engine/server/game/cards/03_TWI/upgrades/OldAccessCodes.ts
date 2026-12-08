@@ -14,7 +14,7 @@ export default class OldAccessCodes extends UpgradeCard {
         registrar.addWhenPlayedAbility({
             title: 'Draw a card',
             immediateEffect: AbilityHelper.immediateEffects.conditional({
-                condition: (context) => context.player.getArenaUnits().length < context.player.opponent.getArenaUnits().length,
+                condition: (context) => context.player.opponents.some((opponent) => context.player.getArenaUnits().length < opponent.getArenaUnits().length),
                 onTrue: AbilityHelper.immediateEffects.draw(),
             })
         });

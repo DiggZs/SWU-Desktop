@@ -70,13 +70,25 @@ global.integration = function (definitions, enableUndo = false) {
                 throw error;
             });
 
-            const gameFlowWrapper = new GameFlowWrapper(
-                gameStateBuilder.cardDataGetter,
-                gameRouter,
+            const testPlayerInfos = [
                 { id: '111', username: 'player1', settings: { optionSettings: { autoSingleTarget: false } } },
                 { id: '222', username: 'player2', settings: { optionSettings: { autoSingleTarget: false } } },
-                enableUndo ? UndoMode.Full : UndoMode.Disabled
+                { id: '333', username: 'player3', settings: { optionSettings: { autoSingleTarget: false } } },
+                { id: '444', username: 'player4', settings: { optionSettings: { autoSingleTarget: false } } },
+            ];
+            const buildGameFlowWrapper = (playerCount) => new GameFlowWrapper(
+                gameStateBuilder.cardDataGetter,
+                gameRouter,
+                testPlayerInfos[0],
+                testPlayerInfos[1],
+                enableUndo ? UndoMode.Full : UndoMode.Disabled,
+                undefined,
+                undefined,
+                testPlayerInfos.slice(2, playerCount)
             );
+
+            // a two-player game by default; setupTestAsync rebuilds it with more players when the options name a player3 / player4
+            let gameFlowWrapper = buildGameFlowWrapper(2);
 
             /** @type {SwuTestContext} */
             const newContext = {};
@@ -84,8 +96,8 @@ global.integration = function (definitions, enableUndo = false) {
             contextRef.context = newContext;
 
             contextRef.snapshot = {
-                getCurrentSnapshotId: () => gameFlowWrapper.snapshotManager?.currentSnapshotId,
-                getCurrentSnapshottedAction: () => gameFlowWrapper.snapshotManager?.currentSnapshottedAction,
+                getCurrentSnapshotId: () => newContext.game.snapshotManager?.currentSnapshotId,
+                getCurrentSnapshottedAction: () => newContext.game.snapshotManager?.currentSnapshottedAction,
                 rollbackToSnapshot: (settings, requestingPlayerId) => {
                     let playerId = requestingPlayerId;
                     if (!playerId) {
@@ -135,6 +147,15 @@ global.integration = function (definitions, enableUndo = false) {
                 // On the first pass we (re)take the start-of-test snapshot after each setup, so a test that overrides a
                 // beforeEach board with its own setupTestAsync in the body snapshots the final board it actually runs against.
                 if (!newContext.isUndoTest || !newContext.undoReplayInProgress) {
+                    // a multiplayer test names a player3 (and maybe a player4): the game is rebuilt with that many seats
+                    const playerCount = options?.player4 ? 4 : options?.player3 ? 3 : 2;
+                    if (playerCount !== gameFlowWrapper.allPlayers.length) {
+                        gameFlowWrapper = buildGameFlowWrapper(playerCount);
+                        const playerNames = gameFlowWrapper.allPlayers.map((player) => player.name);
+                        gameStateBuilder.attachTestInfoToObj(this, gameFlowWrapper, ...playerNames);
+                        gameStateBuilder.attachTestInfoToObj(newContext, gameFlowWrapper, ...playerNames);
+                    }
+
                     await gameStateBuilder.setupGameStateAsync(newContext, options);
                     gameStateBuilder.attachAbbreviatedContextInfo(newContext, contextRef);
 
@@ -185,8 +206,8 @@ global.integration = function (definitions, enableUndo = false) {
                 return;
             }
 
-            const playersWithUnresolvedPrompts = [context.player1, context.player2]
-                .filter((player) => player.currentPrompt().menuTitle !== 'Choose an action' && !player.currentPrompt().menuTitle.startsWith('Waiting for opponent'));
+            const playersWithUnresolvedPrompts = (context.allPlayers ?? [context.player1, context.player2])
+                .filter((player) => player.currentPrompt().menuTitle !== 'Choose an action' && !player.currentPrompt().menuTitle.startsWith('Waiting for opponent') && !player.currentPrompt().menuTitle.startsWith('Waiting for your teammate'));
 
             if (playersWithUnresolvedPrompts.length > 0) {
                 if (parallelMode) {

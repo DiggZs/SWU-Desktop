@@ -50,12 +50,20 @@ export class RevealSystem<TContext extends AbilityContext = AbilityContext> exte
 
         switch (properties.promptedPlayer) {
             case RelativePlayer.Opponent:
-                return context.player.opponent;
+                return context.opponent;
             case RelativePlayer.Self:
                 return context.player;
             default:
                 throw new Error(`Unknown promptedPlayer value: ${properties.promptedPlayer}`);
         }
+    }
+
+    /** A card revealed to "the opponent" is shown to every opponent (CR 11.4.2: a player's opponents are each other player) */
+    protected override getViewOnlyPromptedPlayers(properties: IRevealProperties, context: TContext): Player[] {
+        if (properties.promptedPlayer === RelativePlayer.Opponent && context.player.opponents.length > 1) {
+            return context.player.opponents;
+        }
+        return super.getViewOnlyPromptedPlayers(properties, context);
     }
 
     public override addPropertiesToEvent(event, cards, context: TContext, additionalProperties: Record<string, any> = {}): void {

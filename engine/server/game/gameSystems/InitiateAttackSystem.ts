@@ -87,6 +87,13 @@ export class InitiateAttackSystem<TContext extends AbilityContext = AbilityConte
             return false;
         }
 
+        // A player attacks only with units they control. "Friendly" is wider than that in Doubles ("No Shared Control"):
+        // a teammate's units are friendly, but nothing lets a player attack with them, whatever a card's wording
+        // ("attack with a friendly unit", Padme Amidala Follow My Lead) or its target selector would allow.
+        if (card.controller !== context.player) {
+            return false;
+        }
+
         const attackAbility = this.generateAttackAbilityNoTarget(card, properties, context.source);
         const newContext = attackAbility.createContext(context.player);
 

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SWU Desktop</title>
+<style>
+    html, body { height: 100%; margin: 0; }
+    body {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem;
+        background: radial-gradient(ellipse at 50% 30%, #14233a 0%, #070b12 70%);
+        color: #e8eef6; font-family: "Segoe UI", system-ui, sans-serif; text-align: center;
+    }
+    h1 { margin: 0; font-size: 2.2rem; font-weight: 700; letter-spacing: 0.08em; }
+    p { margin: 0; color: #9fb0c5; font-size: 1rem; max-width: 34rem; line-height: 1.5; }
+    .bar { width: 16rem; height: 4px; border-radius: 2px; background: #1c2a3f; overflow: hidden; }
+    .bar::after {
+        content: ""; display: block; width: 40%; height: 100%; background: #4f9cf0; border-radius: 2px;
+        animation: slide 1.4s ease-in-out infinite;
+    }
+    @keyframes slide { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
+    @media (prefers-reduced-motion: reduce) { .bar::after { animation: none; width: 100%; opacity: 0.5; } }
+    #status { min-height: 1.5em; }
+</style>
+</head>
+<body>
+    <h1>SWU DESKTOP</h1>
+    <div class="bar" role="progressbar" aria-label="Starting"></div>
+    <p id="status">Starting the game server…</p>
+    <p id="hint" hidden>Still starting. If this goes on for more than a few minutes, look at the files in the <b>logs</b> folder next to the app.</p>
+<script>
+    const app = 'http://localhost:3000/';
+    const engine = 'http://localhost:9500/api/ongoing-games';
+    const status = document.getElementById('status');
+    const startedAt = Date.now();
+
+    async function isUp(url) {
+        try {
+            await fetch(url, { mode: 'no-cors', cache: 'no-store' });
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    async function check() {
+        const engineUp = await isUp(engine);
+        if (engineUp) {
+            status.textContent = 'Game server is up. Loading the table…';
+            if (await isUp(app)) {
+                location.replace(app);
+                return;
+            }
+        }
+        if (Date.now() - startedAt > 150000) {
+            document.getElementById('hint').hidden = false;
+        }
+        setTimeout(check, 1000);
+    }
+    check();
+</script>
+</body>
+</html>

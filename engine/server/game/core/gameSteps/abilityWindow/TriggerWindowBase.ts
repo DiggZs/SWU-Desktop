@@ -67,6 +67,17 @@ export abstract class TriggerWindowBase extends BaseStep {
         return Array.from(this.unresolved.values()).flat();
     }
 
+    /** Drops every unresolved trigger ordered by `player` (player elimination, CR 11.3.1). */
+    public dropPendingTriggersForPlayer(player: Player) {
+        this.unresolved.delete(player);
+        if (this.resolvePlayerOrder) {
+            this.resolvePlayerOrder = this.resolvePlayerOrder.filter((p) => p !== player);
+        }
+        if (this.pendingBatchResolve?.player === player) {
+            this.pendingBatchResolve = null;
+        }
+    }
+
     public constructor(
         game: Game,
         triggerAbilityType: AbilityType.Triggered | AbilityType.ReplacementEffect | AbilityType.DelayedEffect,
@@ -174,6 +185,12 @@ export abstract class TriggerWindowBase extends BaseStep {
             this.triggeredAbilityEvents.set(context.ability, existingEvents);
 
             const orderingPlayer = this.getOrderingPlayer(context);
+
+            // an eliminated player's remaining cards (their base and leaders) are inert: nothing of theirs triggers any more
+            if (orderingPlayer?.eliminated || context.player?.eliminated) {
+                return;
+            }
+
             if (!this.unresolved.has(orderingPlayer)) {
                 this.unresolved.set(orderingPlayer, [context]);
             } else {
@@ -285,12 +302,20 @@ export abstract class TriggerWindowBase extends BaseStep {
         const resolutionChoices = this.buildResolutionChoices(abilitiesToResolve);
 
         // if there's more than one choice still unresolved, prompt for next selection
-        if (resolutionChoices.length > 1) {
+        if (resolutionChoices.length > 1 || this.asksBeforeResolvingOnly(resolutionChoices[0])) {
             this.promptForNextAbilityToResolve(resolutionChoices);
             return false;
         }
 
         resolutionChoices[0].handler();
+        return false;
+    }
+
+    /**
+     * Whether the resolving player is shown `choice`, the only trigger left, and clicks it to resolve it, rather than
+     * have it resolve by itself. Never by default: see {@link TriggeredAbilityWindow}.
+     */
+    protected asksBeforeResolvingOnly(_choice: IResolutionChoice): boolean {
         return false;
     }
 
@@ -457,12 +482,20 @@ export abstract class TriggerWindowBase extends BaseStep {
     }
 
     protected postResolutionUpdate(resolver) {
+        const isJustResolved = (context: TriggeredAbilityContext) =>
+            context.ability === resolver.context.ability &&
+            context.event === resolver.context.event;
+
+        // If the player ordering this trigger was eliminated while it resolved (e.g. by their own "lose the game" effect),
+        // their remaining triggers were dropped with them (CR 11.3.1) and there is nothing left here to update
+        if (this.game.getPlayers().some((player) => player.eliminated) && !this.triggeredAbilities.some(isJustResolved)) {
+            this.resolved.push({ ability: resolver.context.ability, event: resolver.context.event });
+            return;
+        }
+
         const unresolvedAbilitiesForPlayer = this.getCurrentlyResolvingAbilities();
 
-        const justResolvedAbility = unresolvedAbilitiesForPlayer.find((context) =>
-            context.ability === resolver.context.ability &&
-            context.event === resolver.context.event
-        );
+        const justResolvedAbility = unresolvedAbilitiesForPlayer.find(isJustResolved);
 
         // if we can't find the ability to remove from the list, we have to error or else get stuck in an infinite loop
         if (justResolvedAbility == null) {
@@ -491,6 +524,19 @@ export abstract class TriggerWindowBase extends BaseStep {
 
     private promptForResolvePlayerOrder() {
         const activePlayer = this.game.getActivePlayer();
+
+        if (this.game.isMultiplayer) {
+            // with more than two players, the active player's triggers resolve first and the others follow clockwise
+            // (CR 7.6.10 is worded for two players; this is the natural extension of CR 11.2.3)
+            const playersWithTriggers = Array.from(this.unresolved.keys());
+            const ordered = this.game.getPlayersInSeatOrderFrom(activePlayer ?? this.game.getPlayers()[0])
+                .filter((player) => playersWithTriggers.includes(player));
+            this.resolvePlayerOrder = ordered.concat(playersWithTriggers.filter((player) => !ordered.includes(player)));
+            this.choosePlayerResolutionOrderComplete = true;
+            this.promptUnresolvedAbilities();
+            return;
+        }
+
         this.game.promptWithHandlerMenu(activePlayer, {
             activePromptTitle: 'Both players have triggered abilities in response. Choose a player to resolve all of their abilities first:',
             waitingPromptTitle: 'Waiting for opponent to choose a player to resolve their triggers first',

@@ -14,13 +14,14 @@ export default class LukeSkywalkerProfitOrBeDestroyed extends NonLeaderUnitCard 
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'Your opponent chooses an effect',
+            chooseOpponent: true,
             immediateEffect: abilityHelper.immediateEffects.chooseModalEffects((context) => ({
                 amountOfChoices: 1,
                 choosingPlayer: RelativePlayer.Opponent,
                 choices: {
                     ['Create a Credit token and ready this unit']:
                         abilityHelper.immediateEffects.simultaneous([
-                            abilityHelper.immediateEffects.createCreditToken({ target: context.player.opponent }),
+                            abilityHelper.immediateEffects.createCreditToken({ target: context.opponent }),
                             abilityHelper.immediateEffects.ready()
                         ]),
                     ['Your opponent may deal 5 damage to a unit']:

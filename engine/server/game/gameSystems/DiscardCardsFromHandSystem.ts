@@ -1,5 +1,5 @@
 import type { CardTypeFilter } from '../core/Constants';
-import { EventName, GameStateChangeRequired, TargetMode, WildcardCardType, ZoneName } from '../core/Constants';
+import { EventName, GameStateChangeRequired, TargetMode, WildcardCardType, WildcardRelativePlayer, ZoneName } from '../core/Constants';
 import type { AbilityContext } from '../core/ability/AbilityContext';
 import type { Player } from '../core/Player';
 import type { IPlayerTargetSystemProperties } from '../core/gameSystem/PlayerTargetSystem';
@@ -114,8 +114,10 @@ export class DiscardCardsFromHandSystem<TContext extends AbilityContext = Abilit
                 mode: TargetMode.Exactly,
                 numCards: amount,
                 zoneFilter: ZoneName.Hand,
-                controller: EnumHelpers.asRelativePlayer(player, context.player),
-                cardCondition: (card) => properties.cardCondition(card, context)
+                // the discarding player's own hand only: with several opponents (or a Doubles teammate) a relative
+                // `Opponent` / `Self` filter would also take in the hands of the other players on that side
+                controller: WildcardRelativePlayer.Any,
+                cardCondition: (card) => card.controller === player && properties.cardCondition(card, context)
             });
 
             context.game.promptForSelect(choosingPlayer, {

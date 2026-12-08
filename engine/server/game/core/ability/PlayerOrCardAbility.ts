@@ -56,6 +56,12 @@ export abstract class PlayerOrCardAbility extends GameObjectBase {
     public targetResolvers: TargetResolver<any>[];
     public cannotTargetFirst: boolean;
 
+    /** The implicit "choose an opponent" target resolver created by the `chooseOpponent` ability property, if any */
+    public opponentChoiceResolver: PlayerTargetResolver | null = null;
+
+    /** Names "the opponent" of this ability without a choice (the function form of the `chooseOpponent` property), if any */
+    public fixedOpponent: ((context: AbilityContext) => Player | null | undefined) | null = null;
+
     public readonly type: AbilityType;
     public readonly optional: boolean;
     public readonly immediateEffect?: GameSystem;
@@ -192,8 +198,24 @@ export abstract class PlayerOrCardAbility extends GameObjectBase {
         return cost;
     }
 
+    /** The target resolvers declared by the ability, without the implicit opponent choice (see {@link opponentChoiceResolver}) */
+    public get explicitTargetResolvers(): TargetResolver<any>[] {
+        return this.targetResolvers.filter((target) => target !== this.opponentChoiceResolver);
+    }
+
     protected buildTargetResolvers(properties: IPlayerOrCardAbilityProps<AbilityContext>) {
         this.targetResolvers = [];
+        if (typeof properties.chooseOpponent === 'function') {
+            this.fixedOpponent = properties.chooseOpponent;
+        } else if (properties.chooseOpponent) {
+            // "an opponent" is chosen before any explicit target so that those can refer to context.opponent (CR 11.4.2)
+            this.opponentChoiceResolver = new PlayerTargetResolver('opponent', {
+                mode: TargetMode.Player,
+                playerFilter: RelativePlayer.Opponent,
+                activePromptTitle: 'Choose an opponent',
+            }, this);
+            this.targetResolvers.push(this.opponentChoiceResolver);
+        }
         if (properties.targetResolver) {
             this.targetResolvers.push(this.buildTargetResolver('target', properties.targetResolver));
         } else if (properties.targetResolvers) {
@@ -311,7 +333,26 @@ export abstract class PlayerOrCardAbility extends GameObjectBase {
      * Returns whether there are eligible cards available to fulfill targets.
      */
     public canResolveSomeTarget(context: AbilityContext): boolean {
-        return this.nonDependentTargets.some((target) => target.canResolve(context));
+        return this.checkForSomeOpponentChoice(context, (opponentContext) =>
+            this.nonDependentTargets.some((target) => target !== this.opponentChoiceResolver && target.canResolve(opponentContext))
+        );
+    }
+
+    /**
+     * Runs a legality check for an ability whose controller names an opponent (`chooseOpponent: true`). Before the
+     * opponent is named, the check holds if it holds for any opponent that could still be named (CR 11.4.2), rather
+     * than for the next opponent in turn order only.
+     */
+    protected checkForSomeOpponentChoice(context: AbilityContext, check: (context: AbilityContext) => boolean): boolean {
+        if (!this.opponentChoiceResolver || context.chosenOpponent || context.player.opponents.length < 2) {
+            return check(context);
+        }
+
+        return context.player.opponents.some((opponent) => {
+            const opponentContext = context.copy();
+            opponentContext.chosenOpponent = opponent;
+            return check(opponentContext);
+        });
     }
 
     public resolveEarlyTargets(context: AbilityContext, passHandler?: IPassAbilityHandler, canCancel = false) {
@@ -335,7 +376,7 @@ export abstract class PlayerOrCardAbility extends GameObjectBase {
         // we check if the immediate effect has any legal target so that the ability can be cancelled automatically if not.
         // This is useful for abilities with a "if you do not" effect to trigger it automatically without prompting the player
         // in case the ability effect has no legal target.
-        if (targetResolvers.length === 0 && !this.canResolveWithoutLegalTargets && this.immediateEffect && !this.properties.then) {
+        if (targetResolvers.every((target) => target === this.opponentChoiceResolver) && !this.canResolveWithoutLegalTargets && this.immediateEffect && !this.properties.then) {
             const immediateEffect = this.immediateEffect;
             context.game.queueSimpleStep(() => {
                 targetResults.hasEffectiveTargets = targetResults.hasEffectiveTargets || immediateEffect.hasLegalTarget(context, {}, GameStateChangeRequired.MustFullyOrPartiallyResolve);
@@ -370,11 +411,13 @@ export abstract class PlayerOrCardAbility extends GameObjectBase {
     }
 
     public hasTargets() {
-        return this.nonDependentTargets.length > 0;
+        return this.nonDependentTargets.some((target) => target !== this.opponentChoiceResolver);
     }
 
     public hasSomeLegalTarget(context: AbilityContext) {
-        return this.nonDependentTargets.some((target) => target.hasLegalTarget(context));
+        return this.checkForSomeOpponentChoice(context, (opponentContext) =>
+            this.nonDependentTargets.some((target) => target !== this.opponentChoiceResolver && target.hasLegalTarget(opponentContext))
+        );
     }
 
     /**

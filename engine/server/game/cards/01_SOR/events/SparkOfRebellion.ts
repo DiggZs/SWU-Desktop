@@ -13,8 +13,9 @@ export default class SparkOfRebellion extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Look at an opponent\'s hand and discard a card from it',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.lookAtAndSelectCard((context) => ({
-                target: context.player.opponent.hand,
+                target: context.opponent.hand,
                 canChooseFewer: false,
                 immediateEffect: AbilityHelper.immediateEffects.discardSpecificCard()
             }))

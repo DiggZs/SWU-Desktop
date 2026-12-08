@@ -20,7 +20,7 @@ export default class EvisceratorBurnThemAway extends NonLeaderUnitCard {
             },
             immediateEffect: abilityHelper.immediateEffects.giveAdvantage((context) => ({
                 amount: 2,
-                target: context.player.getArenaUnits({ otherThan: context.source })
+                target: context.player.getFriendlyArenaUnits({ otherThan: context.source })
             }))
         });
 

@@ -17,18 +17,18 @@ export default class StolenStarpathUnit extends UpgradeCard {
             targetResolver: {
                 mode: TargetMode.DropdownList,
                 options: this.game.playableCardTitles,
-                condition: (context) => context.player.opponent.hand.length > 0   // skip ability if opponent has no cards in hand
+                condition: (context) => context.source.isUnit() && context.source.activeAttack?.getDefendingPlayer().hand.length > 0   // skip ability if the defending player has no cards in hand
             },
             then: (thenContext) => ({
                 title: 'An opponent reveals their hand. Create a Spy token for each card in their hand with that name',
-                thenCondition: (context) => context.player.opponent.hand.length > 0,   // skip ability if opponent has no cards in hand
+                thenCondition: () => thenContext.event.attack.getDefendingPlayer().hand.length > 0,   // skip ability if the defending player has no cards in hand
                 immediateEffect: abilityHelper.immediateEffects.sequential([
-                    abilityHelper.immediateEffects.reveal((context) => ({
-                        target: context.player.opponent.hand,
+                    abilityHelper.immediateEffects.reveal(() => ({
+                        target: thenContext.event.attack.getDefendingPlayer().hand,
                         useDisplayPrompt: true
                     })),
-                    abilityHelper.immediateEffects.createSpy((context) => ({
-                        amount: context.player.opponent.hand.filter((x) => x.title === thenContext.select).length,
+                    abilityHelper.immediateEffects.createSpy(() => ({
+                        amount: thenContext.event.attack.getDefendingPlayer().hand.filter((x) => x.title === thenContext.select).length,
                     }))
                 ])
             })

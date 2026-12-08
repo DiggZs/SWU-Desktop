@@ -22,7 +22,7 @@ export default class RexsDC17sThisShipIsGoingDown extends UpgradeCard {
                 onCardReadied: (event, context) => // When an enemy unit readies during the action phase
                     context.game.currentPhase === PhaseName.Action &&
                     event.card.isUnit() &&
-                    event.card.controller !== context.player
+                    !context.player.isFriendlyTo(event.card.controller)
             },
             immediateEffect: AbilityHelper.immediateEffects.ready()
         });

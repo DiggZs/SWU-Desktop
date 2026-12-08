@@ -15,7 +15,7 @@ export default class CorruptPolitician extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: `While you control more units than an opponent, this unit gains ${TextHelper.Sentinel}`,
-            condition: (context) => context.player.getArenaUnits().length > context.player.opponent.getArenaUnits().length,
+            condition: (context) => context.player.opponents.some((opponent) => context.player.getArenaUnits().length > opponent.getArenaUnits().length),
             ongoingEffect: abilityHelper.ongoingEffects.gainKeyword(KeywordName.Sentinel)
         });
     }

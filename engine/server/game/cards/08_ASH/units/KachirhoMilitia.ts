@@ -17,7 +17,7 @@ export default class KachirhoMilitia extends NonLeaderUnitCard {
             limit: AbilityHelper.limit.perRound(1),
             when: {
                 onAttackDeclared: (event, context) =>
-                    event.attackerLastKnownInformation.controller !== context.player &&
+                    !context.player.isFriendlyTo(event.attackerLastKnownInformation.controller) &&
                     event.attackerLastKnownInformation.arena === ZoneName.GroundArena &&
                     event.attack.getAllTargets().some((target) => target.isBase()),
             },

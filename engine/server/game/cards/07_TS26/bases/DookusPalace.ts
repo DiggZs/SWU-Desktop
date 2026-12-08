@@ -24,7 +24,7 @@ export default class DookusPalace extends BaseCard {
                     playAsType: WildcardCardType.Unit,
                     adjustCost: {
                         costAdjustType: CostAdjustType.Decrease,
-                        amount: context.player.getArenaUnits({ condition: (c) => c.isLeaderUnit() }).length
+                        amount: context.player.getFriendlyArenaUnits({ condition: (c) => c.isLeaderUnit() }).length
                     }
                 })),
             }

@@ -45,17 +45,24 @@ export class MulliganPrompt extends InitiativePlayerFirstPrompt {
         };
     }
 
-    protected override initiativePlayerChoiceProperties(): Partial<IPlayerPromptStateProperties> {
-        if (!this.initiativePlayerHasChosen()) {
+    protected override initiativePlayerChoiceProperties(player: Player): Partial<IPlayerPromptStateProperties> {
+        if (!this.earlierPlayersHaveChosen(player)) {
             return {
-                promptDescription: 'Your opponent has not chosen yet',
+                promptDescription: this.game.isMultiplayer ? 'The players before you have not all chosen yet' : 'Your opponent has not chosen yet',
                 opponentMulliganChoice: OpponentMulliganChoice.NotChosen,
             };
         }
 
-        return this.playerMulligan[this.game.initiativePlayer.name]
-            ? { promptDescription: 'Your opponent has taken a mulligan', opponentMulliganChoice: OpponentMulliganChoice.Mulligan }
-            : { promptDescription: 'Your opponent has kept their hand', opponentMulliganChoice: OpponentMulliganChoice.Keep };
+        const opponentMulliganChoice = this.playerMulligan[this.previousPlayer(player).name] ? OpponentMulliganChoice.Mulligan : OpponentMulliganChoice.Keep;
+        if (this.game.isMultiplayer) {
+            const choices = this.playersBefore(player)
+                .map((earlier) => `${earlier.name} ${this.playerMulligan[earlier.name] ? 'has taken a mulligan' : 'has kept their hand'}`);
+            return { promptDescription: choices.join('; '), opponentMulliganChoice };
+        }
+
+        return opponentMulliganChoice === OpponentMulliganChoice.Mulligan
+            ? { promptDescription: 'Your opponent has taken a mulligan', opponentMulliganChoice }
+            : { promptDescription: 'Your opponent has kept their hand', opponentMulliganChoice };
     }
 
     protected override waitingForInitiativePlayerProperties() {

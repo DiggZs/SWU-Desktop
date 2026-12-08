@@ -1,0 +1,430 @@
+/* eslint-disable no-console */
+// SWU Desktop launcher: starts the local game server (engine) and the client, opens the app in its own window (an
+// Electron program, tools\app-window), and stops both again when that window is closed. Everything runs on this
+// computer; nothing is published anywhere.
+//
+//     tools\node26\node.exe tools\launcher.js            (normal start; "SWU Desktop.vbs" runs this without a console)
+//     tools\node26\node.exe tools\launcher.js --no-window  (servers only: open http://localhost:3000 yourself)
+//     tools\node26\node.exe tools\launcher.js --dev-client (the client's development server, even when its build is current)
+//
+// Logs go to logs\engine.log, logs\client.log and logs\launcher.log.
+
+const { spawn, spawnSync, execFileSync } = require('child_process');
+const fs = require('fs');
+const http = require('http');
+const net = require('net');
+const path = require('path');
+
+const root = path.resolve(__dirname, '..');
+const engineDir = path.join(root, 'engine');
+const clientDir = path.join(root, 'client');
+const logsDir = path.join(root, 'logs');
+// the app window: Electron (tools\app-window), whose data is kept in .app-data. Only when it is missing does the
+// app open in Edge or Chrome as before, with their profile in .app-profile.
+// An installed copy has the window as a program of its own (tools\app-window\runtime, made by tools\package); this
+// folder runs it from Electron's development package instead.
+const appWindowDir = path.join(root, 'tools', 'app-window');
+const packagedWindowExe = path.join(appWindowDir, 'runtime', 'SWU Desktop Window.exe');
+const isPackagedWindow = fs.existsSync(packagedWindowExe);
+const electronExe = isPackagedWindow ? packagedWindowExe : path.join(appWindowDir, 'node_modules', 'electron', 'dist', 'electron.exe');
+const usesElectron = fs.existsSync(electronExe);
+const edgeProfileDir = path.join(root, '.app-profile');
+const profileDir = usesElectron ? path.join(root, '.app-data') : edgeProfileDir;
+const nodeExe = process.execPath;
+const enginePort = 9500;
+const clientPort = 3000;
+const appUrl = `http://localhost:${clientPort}/`;
+const noWindow = process.argv.includes('--no-window');
+// an installed copy updates itself before it starts (tools\update\updater.js); "SWU Desktop.exe" swaps the parts in
+const updater = require('./update/updater');
+const starterExe = path.join(root, 'SWU Desktop.exe');
+const checksForUpdates = fs.existsSync(starterExe) && !process.argv.includes('--no-update');
+
+fs.mkdirSync(logsDir, { recursive: true });
+const launcherLog = fs.createWriteStream(path.join(logsDir, 'launcher.log'), { flags: 'w' });
+function log(message) {
+    const line = `${new Date().toISOString()} ${message}`;
+    console.log(line);
+    launcherLog.write(line + '\n');
+}
+
+/**
+ * The secret the interface and the game server sign the player's session with: made for this copy of the app the
+ * first time it starts and kept in .app-data, so no two copies share one (the one in the .env files is only a
+ * default for development). Both servers must use the same one, so it is given only when this launcher starts both.
+ */
+function sessionSecret() {
+    const file = path.join(root, '.app-data', 'session-secret');
+    try {
+        const kept = fs.readFileSync(file, 'utf8').trim();
+        if (kept.length >= 32) {
+            return kept;
+        }
+    } catch {
+        // not made yet
+    }
+    const secret = require('crypto').randomBytes(32).toString('base64');
+    try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, secret);
+    } catch (error) {
+        log(`could not keep the session secret (${error.message}); players sign in again next start`);
+    }
+    return secret;
+}
+
+const childEnv = {
+    ...process.env,
+    NODE_ENV: 'development',
+    // lets the player choose the name they are shown under (there are no accounts in a local install)
+    LOCAL_PLAYER_NAMES: 'true',
+    // the game server answers this computer only: nothing on the network can reach it, and Windows' firewall has no
+    // reason to ask about it
+    GAME_NODE_LISTEN_ADDRESS: '127.0.0.1',
+    // the client's and engine's own scripts expect `node` on the PATH
+    PATH: `${path.dirname(nodeExe)}${path.delimiter}${process.env.PATH ?? ''}`,
+};
+
+/** Servers this launcher started (and so stops again); one that was already running is left alone. */
+const owned = [];
+
+function isPortOpen(port) {
+    return new Promise((resolve) => {
+        const socket = net.connect({ port, host: '127.0.0.1' });
+        socket.setTimeout(1000);
+        socket.once('connect', () => {
+            socket.destroy();
+            resolve(true);
+        });
+        const closed = () => {
+            socket.destroy();
+            resolve(false);
+        };
+        socket.once('error', closed);
+        socket.once('timeout', closed);
+    });
+}
+
+async function waitForPort(port, name, timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        if (await isPortOpen(port)) {
+            return true;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    log(`${name} did not start listening on port ${port} within ${Math.round(timeoutMs / 1000)}s`);
+    return false;
+}
+
+function startServer(name, args, cwd, logFile, extraEnv = {}) {
+    const out = fs.openSync(path.join(logsDir, logFile), 'w');
+    const child = spawn(nodeExe, args, { cwd, env: { ...childEnv, ...extraEnv }, stdio: ['ignore', out, out], windowsHide: true });
+    child.on('exit', (code) => log(`${name} exited (code ${code})`));
+    owned.push({ name, child });
+    log(`${name} starting (pid ${child.pid})`);
+}
+
+async function ensureEngine() {
+    if (await isPortOpen(enginePort)) {
+        log(`engine already running on port ${enginePort}`);
+        return;
+    }
+    if (!fs.existsSync(path.join(engineDir, 'build', 'server', 'gamenode'))) {
+        log('building the engine (first start only)');
+        execFileSync(nodeExe, ['scripts/build-server.js'], { cwd: engineDir, env: childEnv, stdio: 'ignore' });
+    }
+    startServer('engine', ['./build/server/gamenode'], engineDir, 'engine.log');
+}
+
+/** Where tools\build-client.cmd puts the client's production build, apart from the development server's .next. */
+const clientBuildDir = '.next-prod';
+
+/** When anything at `target` (a file, or a folder and all inside it) was last changed; 0 if it is not there. */
+function lastChanged(target) {
+    let stat;
+    try {
+        stat = fs.statSync(target);
+    } catch {
+        return 0;
+    }
+    if (!stat.isDirectory()) {
+        return stat.mtimeMs;
+    }
+    let newest = 0;
+    for (const entry of fs.readdirSync(target)) {
+        newest = Math.max(newest, lastChanged(path.join(target, entry)));
+    }
+    return newest;
+}
+
+/**
+ * Whether the client's production build is there and no older than the client's source. The build is far lighter on
+ * the processor than the development server (nothing is compiled while you play, and React runs without its
+ * development checks), so it is used whenever it is current; after a change to the source the development server
+ * serves the app until tools\build-client.cmd has been run again.
+ */
+function clientBuildIsCurrent() {
+    const built = lastChanged(path.join(clientDir, clientBuildDir, 'BUILD_ID'));
+    if (built === 0) {
+        log('client: no production build (tools\\build-client.cmd makes one): using the development server');
+        return false;
+    }
+    const sources = ['src', path.join('scripts', 'localAppModeLoader.js'), 'next.config.mjs', 'package.json', '.env.local', '.env.production'];
+    const changed = Math.max(...sources.map((source) => lastChanged(path.join(clientDir, source))));
+    if (changed > built) {
+        log('client: the source is newer than the production build (run tools\\build-client.cmd): using the development server');
+        return false;
+    }
+    return true;
+}
+
+/** Whether the client was started from its production build, whose pages need no warming up. */
+let clientIsBuilt = false;
+
+async function ensureClient() {
+    if (await isPortOpen(clientPort)) {
+        log(`client already running on port ${clientPort}`);
+        return;
+    }
+    // an installed copy of the app (see tools\package) has only the client's built server, not its source
+    if (fs.existsSync(path.join(clientDir, 'server.js'))) {
+        clientIsBuilt = true;
+        log('client: starting the built server');
+        startServer('client', ['server.js'], clientDir, 'client.log', {
+            NODE_ENV: 'production', NEXT_DIST_DIR: clientBuildDir, PORT: String(clientPort), HOSTNAME: '127.0.0.1',
+        });
+        return;
+    }
+    const next = path.join('node_modules', 'next', 'dist', 'bin', 'next');
+    clientIsBuilt = !process.argv.includes('--dev-client') && clientBuildIsCurrent();
+    if (clientIsBuilt) {
+        log('client: starting the production build');
+        startServer('client', [next, 'start', '-p', String(clientPort), '-H', '127.0.0.1'], clientDir, 'client.log', { NODE_ENV: 'production', NEXT_DIST_DIR: clientBuildDir });
+    } else {
+        startServer('client', [next, 'dev', '-p', String(clientPort), '-H', '127.0.0.1'], clientDir, 'client.log');
+    }
+}
+
+/** The client compiles each page the first time it is asked for; ask for the main ones now so the app opens quickly. */
+function warmUp(pagePath) {
+    return new Promise((resolve) => {
+        const request = http.get(`http://127.0.0.1:${clientPort}${pagePath}`, (response) => {
+            response.resume();
+            response.on('end', resolve);
+        });
+        request.on('error', resolve);
+        request.setTimeout(180000, () => {
+            request.destroy();
+            resolve();
+        });
+    });
+}
+
+function findBrowser() {
+    const candidates = [
+        path.join(process.env['ProgramFiles(x86)'] ?? '', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        path.join(process.env.ProgramFiles ?? '', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        path.join(process.env.ProgramFiles ?? '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+        path.join(process.env['ProgramFiles(x86)'] ?? '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+        path.join(process.env.LOCALAPPDATA ?? '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    ];
+    return candidates.find((candidate) => candidate && fs.existsSync(candidate)) ?? null;
+}
+
+/**
+ * Where the app window opens: the full height of the main screen's work area (the screen less the taskbar), as wide
+ * as a 16:9 table needs and no wider than the screen, centred. The browser would otherwise reuse whatever size it was
+ * given on the command line last time, so this is worked out on every start.
+ */
+function appWindowBounds() {
+    const fallback = { x: 40, y: 20, width: 1600, height: 960 };
+    try {
+        const script = 'Add-Type -AssemblyName System.Windows.Forms; $a = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea; "$($a.X),$($a.Y),$($a.Width),$($a.Height)"';
+        const output = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+        const [x, y, width, height] = output.trim().split(',').map(Number);
+        if (![x, y, width, height].every(Number.isFinite) || width < 800 || height < 500) {
+            return fallback;
+        }
+        const windowWidth = Math.min(width, Math.round(height * 16 / 9));
+        return { x: x + Math.round((width - windowWidth) / 2), y, width: windowWidth, height };
+    } catch (error) {
+        log(`could not read the screen size (${error.message}): using ${fallback.width}x${fallback.height}`);
+        return fallback;
+    }
+}
+
+/**
+ * The first time the Electron window starts, it takes over the decks, settings and player name that the Edge window
+ * kept (its profile's local storage, which Electron stores the same way). The Edge profile is left as it was.
+ */
+function carryOverEdgeData() {
+    const target = path.join(profileDir, 'Local Storage');
+    if (fs.existsSync(target)) {
+        return;
+    }
+    const source = ['Profile 1', 'Default'].map((name) => path.join(edgeProfileDir, name, 'Local Storage')).find((candidate) => fs.existsSync(candidate));
+    if (!source) {
+        return;
+    }
+    if (fs.existsSync(path.join(edgeProfileDir, 'lockfile'))) {
+        log('an Edge app window is still open: decks and settings are carried over the next time the app starts');
+        return;
+    }
+    try {
+        fs.mkdirSync(profileDir, { recursive: true });
+        fs.cpSync(source, target, { recursive: true, filter: (file) => path.basename(file) !== 'LOCK' });
+        log(`carried decks and settings over from ${path.relative(root, source)}`);
+    } catch (error) {
+        fs.rmSync(target, { recursive: true, force: true });
+        log(`could not carry decks and settings over from the Edge window: ${error.message}`);
+    }
+}
+
+function openAppWindow() {
+    if (usesElectron) {
+        carryOverEdgeData();
+        log('opening the app window');
+        const env = { ...process.env, SWU_ROOT: root };
+        delete env.ELECTRON_RUN_AS_NODE;
+        return spawn(electronExe, isPackagedWindow ? [] : [appWindowDir], { stdio: 'ignore', env, cwd: root });
+    }
+
+    const browser = findBrowser();
+    const loadingPage = 'file:///' + path.join(root, 'tools', 'loading.html').replace(/\\/g, '/');
+    if (!browser) {
+        log('no Edge or Chrome found: opening the default browser instead (close this launcher with tools\\stop.cmd)');
+        spawn('cmd', ['/c', 'start', '', loadingPage], { detached: true, stdio: 'ignore' });
+        return null;
+    }
+
+    const bounds = appWindowBounds();
+    log(`opening the app window with ${path.basename(browser)} at ${bounds.width}x${bounds.height}`);
+    return spawn(browser, [
+        `--app=${loadingPage}`,
+        `--user-data-dir=${profileDir}`,
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-background-mode',
+        `--window-size=${bounds.width},${bounds.height}`,
+        `--window-position=${bounds.x},${bounds.y}`,
+    ], { stdio: 'ignore' });
+}
+
+/** Whether an app window is open: it holds this file in its profile open, and Windows removes it when it exits. */
+function appBrowserIsRunning() {
+    return fs.existsSync(path.join(profileDir, 'lockfile'));
+}
+
+let shuttingDown = false;
+function shutdown(reason) {
+    if (shuttingDown) {
+        return;
+    }
+    shuttingDown = true;
+    log(`shutting down (${reason})`);
+    for (const { name, child } of owned) {
+        if (child.exitCode == null) {
+            try {
+                execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+                log(`stopped ${name}`);
+            } catch {
+                // already gone
+            }
+        }
+    }
+    launcherLog.end(() => process.exit(0));
+}
+
+/**
+ * Hands over to "SWU Desktop.exe" with `mode` (--apply-update or --rollback): it waits for this launcher to end,
+ * swaps the app's parts, and starts the launcher again.
+ */
+function handOverToStarter(mode) {
+    log(`update: handing over to ${path.basename(starterExe)} ${mode}`);
+    spawn(starterExe, [mode, String(process.pid)], { cwd: root, detached: true, stdio: 'ignore' }).unref();
+}
+
+process.on('SIGINT', () => shutdown('interrupted'));
+process.on('SIGTERM', () => shutdown('terminated'));
+
+(async () => {
+    log(`SWU Desktop starting from ${root}`);
+    // a server that is already running was started with the .env files' secret: the other one must use it too
+    const [engineRunning, clientRunning] = await Promise.all([isPortOpen(enginePort), isPortOpen(clientPort)]);
+    if (checksForUpdates && await updater.prepareUpdate(root, log)) {
+        if (engineRunning || clientRunning || appBrowserIsRunning()) {
+            log('update: the app is already open, so the release is swapped in at its next start');
+        } else {
+            handOverToStarter('--apply-update');
+            launcherLog.end(() => process.exit(0));
+            return;
+        }
+    }
+    if (!engineRunning && !clientRunning) {
+        childEnv.NEXTAUTH_SECRET = sessionSecret();
+    } else {
+        log('a server was already running: the session secret of the .env files is used');
+    }
+    await ensureEngine();
+    await ensureClient();
+
+    const windowOpenedAt = Date.now();
+    const appWindow = noWindow ? null : openAppWindow();
+    if (appWindow) {
+        appWindow.on('exit', () => {
+            // a start while an app window is already open hands the new window over to that browser and returns at once
+            const handedOver = Date.now() - windowOpenedAt < 5000 && appBrowserIsRunning();
+            if (!handedOver) {
+                shutdown('the app window was closed');
+            } else if (owned.length === 0) {
+                shutdown('the app is already open');
+            } else {
+                // a window had outlived its servers (they were stopped, or the computer woke without them): the servers
+                // started here now serve it, until the last app window is closed
+                log('an app window was already open: serving it until it is closed');
+                const watch = setInterval(() => {
+                    if (!appBrowserIsRunning()) {
+                        clearInterval(watch);
+                        shutdown('the app window was closed');
+                    }
+                }, 2000);
+            }
+        });
+    }
+
+    const engineUp = await waitForPort(enginePort, 'engine', 120000);
+    const clientUp = await waitForPort(clientPort, 'client', 120000);
+    if (!engineUp || !clientUp) {
+        log('could not start - see logs\\engine.log and logs\\client.log');
+        if (checksForUpdates && updater.isUnconfirmed(root)) {
+            // the release just swapped in does not start: the copy goes back to the one it had
+            if (appWindow?.exitCode == null && appWindow?.pid) {
+                spawnSync('taskkill', ['/PID', String(appWindow.pid), '/T', '/F'], { stdio: 'ignore' });
+            }
+            handOverToStarter('--rollback');
+            shutdown('the new release did not start');
+            return;
+        }
+        if (!appWindow) {
+            shutdown('start failed');
+        }
+        return;
+    }
+
+    // the development server compiles a page when it is first asked for; the production build has them ready
+    for (const pagePath of clientIsBuilt ? [] : ['/', '/lobby', '/GameBoard']) {
+        await warmUp(pagePath);
+    }
+    log(`ready: ${appUrl}`);
+    if (checksForUpdates) {
+        updater.confirm(root, log);
+    }
+
+    if (!appWindow && owned.length === 0) {
+        shutdown('nothing to keep running');
+    }
+})().catch((error) => {
+    log(`launcher error: ${error.stack}`);
+    shutdown('error');
+});

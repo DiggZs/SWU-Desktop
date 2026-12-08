@@ -23,6 +23,8 @@ export default class PoeDameronQuickToImprovise extends NonLeaderUnitCard {
             },
             ifYouDo: (ifYouDoContext) => ({
                 title: 'For each card discarded, choose a different option:',
+                // on this step rather than the attack trigger so the opponent is only chosen once cards were discarded
+                chooseOpponent: true,
                 effectArgs: [ifYouDoContext.target.length],
                 immediateEffect: AbilityHelper.immediateEffects.chooseModalEffects({
                     amountOfChoices: ifYouDoContext.target.length,
@@ -38,7 +40,7 @@ export default class PoeDameronQuickToImprovise extends NonLeaderUnitCard {
                         }),
                         ['An opponent discards a card from their hand.']: AbilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({
                             amount: 1,
-                            target: context.player.opponent,
+                            target: context.opponent,
                         })),
                     })
                 }),

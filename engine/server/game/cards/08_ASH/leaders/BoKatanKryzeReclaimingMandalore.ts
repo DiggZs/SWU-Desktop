@@ -17,7 +17,7 @@ export default class BoKatanKryzeReclaimingMandalore extends LeaderUnitCard {
 
     protected override deployActionAbilityProps() {
         return {
-            condition: (context) => (context.player.resources.length + context.player.getArenaUnits({ condition: (c) => c.hasSomeTrait(Trait.Mandalorian) }).length) >= 10
+            condition: (context) => (context.player.resources.length + context.player.getFriendlyArenaUnits({ condition: (c) => c.hasSomeTrait(Trait.Mandalorian) }).length) >= 10
         };
     }
 

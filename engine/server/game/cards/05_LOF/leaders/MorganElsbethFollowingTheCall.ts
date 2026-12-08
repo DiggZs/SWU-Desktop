@@ -64,7 +64,7 @@ export default class MorganElsbethFollowingTheCall extends LeaderUnitCard {
                     limit: AbilityHelper.limit.perPlayerPerGame(1),
                     amount: (card, player) => {
                         const cardKeywords = new Set(card.keywords.map((keyword) => keyword.name));
-                        const inPlayKeywords = player.getArenaUnits()
+                        const inPlayKeywords = player.getFriendlyArenaUnits()
                             .reduce((keywords, unit) => {
                                 const unitKeywords = new Set(unit.keywords.map((keyword) => keyword.name));
                                 return Helpers.setUnion(keywords, unitKeywords);

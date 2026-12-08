@@ -18,7 +18,7 @@ export default class DeathField extends EventCard {
             immediateEffect: AbilityHelper.immediateEffects.simultaneous([
                 AbilityHelper.immediateEffects.damage((context) => ({
                     amount: 2,
-                    target: context.player.opponent.getArenaUnits({ condition: (unit) => !unit.hasSomeTrait(Trait.Vehicle) }),
+                    target: context.player.getEnemyArenaUnits({ condition: (unit) => !unit.hasSomeTrait(Trait.Vehicle) }),
                 })),
                 AbilityHelper.immediateEffects.conditional((context) => ({
                     condition: context.player.hasSomeArenaUnit({ trait: Trait.Force }),

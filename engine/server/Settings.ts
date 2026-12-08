@@ -16,11 +16,17 @@ const defaultSettings = {
 export interface IUser {
     username: string;
     id: string;
+
+    /** An AI player. The engine only uses this to decide which member of a Doubles team is asked to act first. */
+    isBot?: boolean;
     blockList: string[];
     promptedActionWindows: Record<PhaseName, boolean>;
     settings: Partial<{
         optionSettings: Partial<{
             autoSingleTarget: boolean;
+
+            /** The player is asked to click each of their triggered abilities, even when it is the only one waiting. */
+            confirmTriggers: boolean;
         }>;
     }>;
     cosmetics?: Partial<{

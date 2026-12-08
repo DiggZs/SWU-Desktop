@@ -15,7 +15,7 @@ export default class SugiHiredGuardian extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: `Gain ${TextHelper.Sentinel} while an enemy unit is upgraded`,
-            condition: (context) => context.player.opponent.hasSomeArenaUnit({ condition: (card) => card.isUnit() && card.isUpgraded() }),
+            condition: (context) => context.player.hasSomeEnemyArenaUnit({ condition: (card) => card.isUnit() && card.isUpgraded() }),
             ongoingEffect: AbilityHelper.ongoingEffects.gainKeyword(KeywordName.Sentinel)
         });
     }

@@ -16,7 +16,7 @@ export default class SabineWrenGalvanizedRevolutionary extends LeaderUnitCard {
             cost: AbilityHelper.costs.exhaustSelf(),
             immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
                 amount: 1,
-                target: [context.player.base, context.player.opponent.base]
+                target: [context.player.base, ...context.player.opponents.map((opponent) => opponent.base)]
             }))
         });
     }
@@ -26,7 +26,7 @@ export default class SabineWrenGalvanizedRevolutionary extends LeaderUnitCard {
             title: 'Deal 1 damage to each enemy base',
             immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
                 amount: 1,
-                target: context.player.opponent.base
+                target: context.player.opponents.map((opponent) => opponent.base)
             }))
         });
     }

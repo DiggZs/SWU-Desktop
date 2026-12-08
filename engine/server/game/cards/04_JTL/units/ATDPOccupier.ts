@@ -19,7 +19,7 @@ export default class ATDPOccupier extends NonLeaderUnitCard {
                 player.getArenaUnits({
                     arena: ZoneName.GroundArena,
                     condition: (card) => card.canBeDamaged() && card.damage > 0
-                }).length + player.opponent.getArenaUnits({
+                }).length + player.getEnemyArenaUnits({
                     arena: ZoneName.GroundArena,
                     condition: (card) => card.canBeDamaged() && card.damage > 0
                 }).length

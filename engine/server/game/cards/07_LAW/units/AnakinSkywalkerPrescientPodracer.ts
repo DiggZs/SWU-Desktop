@@ -29,7 +29,7 @@ export default class AnakinSkywalkerPrescientPodracer extends NonLeaderUnitCard 
             optional: true,
             when: {
                 onAttackEnd: (event, context) =>
-                    event.attack.attacker.controller === context.player
+                    context.player.isFriendlyTo(event.attack.attacker.controller)
             },
             immediateEffect: AbilityHelper.immediateEffects.conditional({
                 condition: (context) =>

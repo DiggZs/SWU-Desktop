@@ -18,7 +18,7 @@ export default class TeeboStripedHunter extends NonLeaderUnitCard {
             matchTarget: (card, context) =>
                 card.isUnit() &&
                 card.hasSomeTrait(Trait.Ewok) &&
-                card.controller === context.player &&
+                context.player.isFriendlyTo(card.controller) &&
                 card !== context.source,
             ongoingEffect: abilityHelper.ongoingEffects.gainKeyword(KeywordName.Hidden)
 

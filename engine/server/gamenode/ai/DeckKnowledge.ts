@@ -1,0 +1,245 @@
+import type { Player } from '../../game/core/Player';
+import type { Card } from '../../game/core/card/Card';
+import { BotSandbox } from './BotSandbox';
+
+/** A card as an opening hand is rated: what it costs, and whether it is a unit. */
+export interface IOpeningCard {
+    cost: number;
+    isUnit: boolean;
+}
+
+/**
+ * What a player knows about their own deck: which cards are still in it (they built it, and have seen everything that
+ * has left it), though not in what order. Used to weigh choices by the odds of what is still to be drawn.
+ */
+export class DeckKnowledge {
+    /** How loosely {@link likelyHand} takes people to follow {@link keepValue}: the larger, the more alike every card's chance. */
+    private static readonly choiceLeeway = 1.5;
+
+    private readonly deck: Card[];
+    private readonly hand: Card[];
+    private readonly resourceCount: number;
+
+    public constructor(player: Player) {
+        this.deck = (player.deckZone.cards as Card[]).slice();
+        this.hand = (player.handZone.cards as Card[]).slice();
+        this.resourceCount = DeckKnowledge.numberFrom(() => player.resources.length, 0);
+    }
+
+    public static costOf(card: Card): number {
+        return DeckKnowledge.numberFrom(() => (card as unknown as { cost: number }).cost, 0);
+    }
+
+    /**
+     * The chance of drawing at least one of `successes` wanted cards in `draws` cards from a deck of `population`
+     * (hypergeometric).
+     */
+    public static chanceOfAtLeastOne(population: number, successes: number, draws: number): number {
+        if (successes <= 0 || draws <= 0 || population <= 0) {
+            return 0;
+        }
+        if (successes >= population || draws >= population) {
+            return 1;
+        }
+
+        let chanceOfNone = 1;
+        for (let i = 0; i < draws; i++) {
+            chanceOfNone *= Math.max(0, population - successes - i) / (population - i);
+        }
+        return 1 - chanceOfNone;
+    }
+
+    /** The chance that the next `draws` cards from the deck hold at least one card that `wanted` picks out. */
+    public chanceToDraw(wanted: (card: Card) => boolean, draws: number): number {
+        return DeckKnowledge.chanceOfAtLeastOne(this.deck.length, this.deck.filter(wanted).length, draws);
+    }
+
+    /**
+     * Whether one more resource is worth a card from hand. It is while the hand, or what the deck is likely to deal over
+     * the next two rounds, holds cards that cost more than the resources already down, or while two cards in hand could
+     * be played in one round with it.
+     */
+    public wantsAnotherResource(handAfterChoosing: Card[]): boolean {
+        const resources = this.resourceCount;
+        if (resources < 4) {
+            return true;
+        }
+        if (handAfterChoosing.length <= 1) {
+            return false;
+        }
+
+        const costs = handAfterChoosing.map((card) => DeckKnowledge.costOf(card)).sort((a, b) => a - b);
+        if (costs.some((cost) => cost > resources)) {
+            return true;
+        }
+
+        // two plays in one round that the resources do not cover yet
+        if (costs.length >= 3 && costs[0] + costs[1] > resources && costs[0] + costs[1] <= resources + 1) {
+            return true;
+        }
+
+        // cards the deck is likely to deal soon that will need it (two rounds of draws)
+        return this.chanceToDraw((card) => DeckKnowledge.costOf(card) > resources, 4) >= 0.5 && resources < 9;
+    }
+
+    /**
+     * How much the hand would miss `card` if it were put down as a resource: little for a card that cannot be played for
+     * rounds yet, for a spare copy, or for a cheap card late in the game; a lot for the play of the coming round.
+     */
+    public keepValue(card: Card, hand: Card[]): number {
+        return DeckKnowledge.keepValueAt(card, hand, this.resourceCount, this.deck);
+    }
+
+    /** {@link keepValue} for a player with `resourceCount` resources down and the cards `deck` still to draw from. */
+    private static keepValueAt(card: Card, hand: Card[], resourceCount: number, deck: Card[]): number {
+        const cost = DeckKnowledge.costOf(card);
+        const resourcesNextRound = resourceCount + 1;
+
+        // a card is worth roughly what it costs, and less for every round it has to wait
+        const roundsToWait = Math.max(0, cost - resourcesNextRound);
+        let value = (1 + cost) * Math.pow(0.55, roundsToWait);
+
+        // the card that uses next round's resources exactly is the one to hold on to
+        if (cost === resourcesNextRound || cost === resourcesNextRound - 1) {
+            value += 2;
+        }
+
+        // late in the game a cheap card does little; early on it is what gets the board started
+        if (resourcesNextRound >= 6 && cost <= 2) {
+            value *= 0.6;
+        }
+
+        // a spare copy: of a unique card only one can be in play, and the deck holds more of the others
+        const copiesInHand = hand.filter((other) => other.internalName === card.internalName).length;
+        if (copiesInHand > 1) {
+            value *= DeckKnowledge.isUnique(card) ? 0.5 : 0.85;
+        }
+
+        // a card the deck can easily deal again is less of a loss than the last of its kind
+        const copiesInDeck = deck.filter((other) => other.internalName === card.internalName).length;
+        value *= 1 - (0.1 * Math.min(2, copiesInDeck));
+
+        return value;
+    }
+
+    /**
+     * A hand an opponent is likely to hold, as someone who knows their deck list but not their hand would picture it.
+     * `unseen` are the opponent's cards whose whereabouts cannot be told apart (in hand, face down among the
+     * resources, or in the deck); `handSize` of them are in hand, and `resourcesChosen` were put down as resources
+     * from the hand.
+     *
+     * Which cards left the deck is down to the shuffle: a random handful of `unseen`. Which of those went down as
+     * resources was the opponent's choice, made a round at a time: from the 6 cards of the opening hand (2 resources)
+     * and 2 more cards each round after (1 resource), they put down the card they would miss least with the resources
+     * they had then ({@link keepValue}, with some leeway: people do not all choose alike). What is left is the hand,
+     * which so leans to the cards that fit their curve, as the expensive ones and spare copies go down early.
+     */
+    public static likelyHand(unseen: Card[], handSize: number, resourcesChosen: number, random: () => number): Card[] {
+        const shuffled = BotSandbox.shuffle(unseen, random);
+        const drawn = shuffled.slice(0, handSize + resourcesChosen);
+        const deck = shuffled.slice(drawn.length);
+
+        const held = drawn.slice(0, 6);
+        let nextDraw = held.length;
+        for (let chosen = 0; chosen < resourcesChosen; chosen++) {
+            if (chosen >= 2 || held.length === 0) {
+                held.push(...drawn.slice(nextDraw, nextDraw + 2));
+                nextDraw = Math.min(drawn.length, nextDraw + 2);
+            }
+            if (held.length === 0) {
+                break;
+            }
+            // the card they would miss least is the likeliest to go, by how much less they would miss it
+            const weights = held.map((card) => Math.exp(-DeckKnowledge.keepValueAt(card, held, chosen, deck) / DeckKnowledge.choiceLeeway));
+            let pick = random() * weights.reduce((total, weight) => total + weight, 0);
+            let index = 0;
+            while (index < held.length - 1 && pick >= weights[index]) {
+                pick -= weights[index];
+                index++;
+            }
+            held.splice(index, 1);
+        }
+        return [...held, ...drawn.slice(nextDraw)].slice(0, handSize);
+    }
+
+    /** A card as {@link openingScore} sees it: what it costs, and whether it is a unit. */
+    public static openingCardOf(card: Card): IOpeningCard {
+        let isUnit = false;
+        try {
+            isUnit = card.isUnit();
+        } catch {
+            isUnit = false;
+        }
+        return { cost: DeckKnowledge.costOf(card), isUnit };
+    }
+
+    /**
+     * How well a starting hand plays out over the first rounds: for each of them, the most expensive card not yet used
+     * that the resources of that round pay for (2 resources in the first round, one more each round after). A unit can
+     * always be played; an event or upgrade counts only from the round after a unit was, since most of them attack
+     * with, strengthen or protect a unit already in play and do little on an empty board.
+     */
+    public static openingScore(cards: IOpeningCard[]): number {
+        // the most expensive first, and of two that cost the same, the unit
+        const unused = cards.slice().sort((a, b) => b.cost - a.cost || Number(b.isUnit) - Number(a.isUnit));
+        let score = 0;
+        let unitInPlay = false;
+        for (let resources = 2; resources <= 5; resources++) {
+            const index = unused.findIndex((card) => card.cost <= resources && card.cost > 0 && (card.isUnit || unitInPlay));
+            if (index >= 0) {
+                score += unused[index].cost + 1;
+                unitInPlay ||= unused[index].isUnit;
+                unused.splice(index, 1);
+            }
+        }
+        return score;
+    }
+
+    /**
+     * Whether to take a mulligan: yes when the hand in front of the player opens worse than most of the hands the same
+     * deck would deal instead (by {@link openingScore}, against `samples` random hands from hand and deck together).
+     */
+    public shouldMulligan(random: () => number, samples = 200): boolean {
+        const handCards = this.hand.map((card) => DeckKnowledge.openingCardOf(card));
+        const allCards = [...this.hand, ...this.deck].map((card) => DeckKnowledge.openingCardOf(card));
+        if (handCards.length === 0 || allCards.length <= handCards.length) {
+            return false;
+        }
+
+        const handScore = DeckKnowledge.openingScore(handCards);
+        let worse = 0;
+        for (let sample = 0; sample < samples; sample++) {
+            const pool = allCards.slice();
+            const drawn: IOpeningCard[] = [];
+            while (drawn.length < handCards.length) {
+                const index = Math.min(pool.length - 1, Math.floor(random() * pool.length));
+                drawn.push(pool[index]);
+                pool[index] = pool[pool.length - 1];
+                pool.pop();
+            }
+            if (DeckKnowledge.openingScore(drawn) < handScore) {
+                worse++;
+            }
+        }
+
+        // keep anything that beats a third of the hands a mulligan could deal
+        return worse / samples < 0.33;
+    }
+
+    private static isUnique(card: Card): boolean {
+        try {
+            return (card as unknown as { unique?: boolean }).unique === true;
+        } catch {
+            return false;
+        }
+    }
+
+    private static numberFrom(read: () => unknown, fallback: number): number {
+        try {
+            const value = read();
+            return typeof value === 'number' && !Number.isNaN(value) ? value : fallback;
+        } catch {
+            return fallback;
+        }
+    }
+}

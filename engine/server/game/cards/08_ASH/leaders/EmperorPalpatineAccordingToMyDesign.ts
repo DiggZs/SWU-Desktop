@@ -23,7 +23,7 @@ export default class EmperorPalpatineAccordingToMyDesign extends LeaderUnitCard 
                 cardTypeFilter: WildcardCardType.Unit,
                 cardCondition: (card) => card.canBeExhausted() && card.exhausted,
                 immediateEffect: abilityHelper.immediateEffects.giveAdvantage((context) => ({
-                    amount: context.player.getArenaUnits({ otherThan: context.target }).length
+                    amount: context.player.getFriendlyArenaUnits({ otherThan: context.target }).length
                 }))
             }
         });
@@ -38,7 +38,7 @@ export default class EmperorPalpatineAccordingToMyDesign extends LeaderUnitCard 
                 cardTypeFilter: WildcardCardType.Unit,
                 cardCondition: (card, context) => card.isUnit() && card.exhausted && card !== context.source,
                 immediateEffect: abilityHelper.immediateEffects.giveAdvantage((context) => ({
-                    amount: context.player.getArenaUnits({ otherThan: context.target }).length
+                    amount: context.player.getFriendlyArenaUnits({ otherThan: context.target }).length
                 }))
             }
         });

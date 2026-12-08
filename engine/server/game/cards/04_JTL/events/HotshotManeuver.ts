@@ -44,7 +44,7 @@ export default class HotshotManeuver extends EventCard {
 
     private numberOfTargets<T extends Card>(context: AbilityContext<T>): number {
         return Math.min(
-            context.player.opponent.getArenaUnits().length,
+            context.player.getEnemyArenaUnits().length,
             context.target.getTriggeredAbilities().reduce((total: number, ability) => total + (ability.isOnAttackAbility ? 1 : 0), 0)
         );
     }

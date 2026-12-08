@@ -57,7 +57,8 @@ export class RegroupPhase extends Phase {
         }
 
         // Let's put both draws in the same event window, which should cause any resulting draw damage to be applied simultaneously
-        const players = this.game.getPlayers();
+        // a player eliminated earlier in this phase (the game ends when the phase does, CR 12.7.1) no longer draws
+        const players = this.game.getSurvivingPlayers();
         const drawEvents: GameEvent[] = [];
 
         for (const player of players) {

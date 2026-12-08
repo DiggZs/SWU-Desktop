@@ -14,7 +14,7 @@ export default class MarchionRoEyeOfTheNihil extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: 'Each friendly unit\'s Raid is doubled.',
-            matchTarget: (card, context) => card.isUnit() && card.controller === context.player,
+            matchTarget: (card, context) => card.isUnit() && context.player.isFriendlyTo(card.controller),
             ongoingEffect: AbilityHelper.ongoingEffects.multiplyNumericKeyword({
                 keyword: KeywordName.Raid,
                 multiplier: 2

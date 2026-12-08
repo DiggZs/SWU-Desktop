@@ -15,6 +15,7 @@ export default class LetTheWookieeWin extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Your opponent chooses an effect',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.chooseModalEffects({
                 amountOfChoices: 1,
                 choosingPlayer: RelativePlayer.Opponent,

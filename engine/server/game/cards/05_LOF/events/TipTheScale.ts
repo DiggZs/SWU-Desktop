@@ -13,8 +13,9 @@ export default class TipTheScale extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Look at an opponents hand. Discard a non-unit card from it.',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.lookAtAndSelectCard((context) => ({
-                target: context.player.opponent.hand,
+                target: context.opponent.hand,
                 canChooseFewer: false,
                 immediateEffect: AbilityHelper.immediateEffects.discardSpecificCard(),
                 cardCondition: (card) => !card.isUnit()

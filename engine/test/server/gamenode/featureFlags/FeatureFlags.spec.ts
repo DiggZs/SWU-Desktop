@@ -78,8 +78,8 @@ describe('Feature flags', function () {
             it('are reported to the client as off', async function () {
                 const { harness } = contextRef;
 
-                expect(await clientFlagsAsync(harness.createAccountClient(roles.accounts.nobody))).toEqual({ fauxSunsAccess: false });
-                expect(await clientFlagsAsync(harness.createClient())).toEqual({ fauxSunsAccess: false });
+                expect(await clientFlagsAsync(harness.createAccountClient(roles.accounts.nobody))).toEqual({ fauxSunsAccess: false, twinSunsAccess: false });
+                expect(await clientFlagsAsync(harness.createClient())).toEqual({ fauxSunsAccess: false, twinSunsAccess: false });
             });
         }, { database: roles.seed });
     });
@@ -98,7 +98,7 @@ describe('Feature flags', function () {
                     const response = await createFauxSunsLobbyAsync(harness, client);
 
                     expect(response.status).toBe(allowed[holder] ? 200 : 403);
-                    expect(await clientFlagsAsync(client)).toEqual({ fauxSunsAccess: allowed[holder] });
+                    expect(await clientFlagsAsync(client)).toEqual({ fauxSunsAccess: allowed[holder], twinSunsAccess: false });
                 });
             }
         }, { database: roles.seed });
@@ -168,7 +168,7 @@ describe('Feature flags', function () {
                 const response = await contextRef.harness.createAccountClient(roles.accounts.admin).requestAsync('get', '/api/mod/feature-flags');
 
                 expect(response.status).toBe(200);
-                expect(response.body.flags.map((flag: { flag: string }) => flag.flag)).toEqual([FeatureFlag.FauxSunsAccess]);
+                expect(response.body.flags.map((flag: { flag: string }) => flag.flag)).toEqual([FeatureFlag.FauxSunsAccess, FeatureFlag.TwinSunsAccess]);
             });
         }, {
             database: (db) => {
@@ -194,7 +194,7 @@ describe('Feature flags', function () {
                 await harness.clock.advanceAsync(oneMinuteMs);
                 const after = await clientFlagsAsync(client);
 
-                expect([before, justBefore, after]).toEqual([{ fauxSunsAccess: false }, { fauxSunsAccess: false }, { fauxSunsAccess: true }]);
+                expect([before, justBefore, after]).toEqual([{ fauxSunsAccess: false, twinSunsAccess: false }, { fauxSunsAccess: false, twinSunsAccess: false }, { fauxSunsAccess: true, twinSunsAccess: false }]);
             });
         }, { database: roles.seed });
     });
@@ -208,6 +208,15 @@ describe('Feature flags', function () {
                 expect(response.body.flags).toEqual([{
                     flag: FeatureFlag.FauxSunsAccess,
                     description: 'Can create Faux Suns lobbies',
+                    defaultEnabled: false,
+                    exposeToClient: true,
+                    enabled: false,
+                    roles: [],
+                    userIds: [],
+                    users: [],
+                }, {
+                    flag: FeatureFlag.TwinSunsAccess,
+                    description: 'Can create 3-4 player Twin Suns lobbies',
                     defaultEnabled: false,
                     exposeToClient: true,
                     enabled: false,
@@ -292,7 +301,7 @@ describe('Feature flags', function () {
                 const response = await createFauxSunsLobbyAsync(harness, client);
 
                 expect(response.status).toBe(200);
-                expect(await clientFlagsAsync(client)).toEqual({ fauxSunsAccess: true });
+                expect(await clientFlagsAsync(client)).toEqual({ fauxSunsAccess: true, twinSunsAccess: true });
             });
 
             // nobody can sign in without a database, so the admin routes refuse the caller before reaching their own

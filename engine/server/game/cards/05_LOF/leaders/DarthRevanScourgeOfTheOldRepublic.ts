@@ -16,7 +16,7 @@ export default class DarthRevanScourgeOfTheOldRepublic extends LeaderUnitCard {
             title: 'Exhaust this leader to give an Experience token to the attacking unit',
             when: {
                 onCardDefeated: (event, context) =>
-                    event.isDefeatedByAttacker && DefeatCardSystem.defeatSourceCard(event)?.controller === context.player
+                    event.isDefeatedByAttacker && context.player.isFriendlyTo(DefeatCardSystem.defeatSourceCard(event)?.controller)
             },
             optional: true,
             // currently the only way to have multiple simultaneous triggers for this is with TWI Darth Maul,
@@ -37,7 +37,7 @@ export default class DarthRevanScourgeOfTheOldRepublic extends LeaderUnitCard {
             title: 'Give an Experience token to the attacking unit',
             when: {
                 onCardDefeated: (event, context) =>
-                    event.isDefeatedByAttacker && DefeatCardSystem.defeatSourceCard(event)?.controller === context.player
+                    event.isDefeatedByAttacker && context.player.isFriendlyTo(DefeatCardSystem.defeatSourceCard(event)?.controller)
             },
             optional: true,
             immediateEffect: AbilityHelper.immediateEffects.giveExperience((context) => ({

@@ -29,7 +29,7 @@ export default class NuvoVindiBlueShadowPerfected extends NonLeaderUnitCard {
             when: {
                 onCardDefeated: (event, context) =>
                     EnumHelpers.isUnit(event.lastKnownInformation.type) &&
-                    event.lastKnownInformation.controller !== context.player &&
+                    !context.player.isFriendlyTo(event.lastKnownInformation.controller) &&
                     event.lastKnownInformation.upgrades?.some((upgrade) => upgrade.isWeakness())
             },
             targetResolver: {

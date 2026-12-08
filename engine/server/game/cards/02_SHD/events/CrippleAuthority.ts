@@ -20,9 +20,9 @@ export default class CrippleAuthority extends EventCard {
                         amount: 1
                     }),
                     AbilityHelper.immediateEffects.conditional({
-                        condition: context.player.opponent.resources.length > context.player.resources.length,
+                        condition: context.player.opponents.some((opponent) => opponent.resources.length > context.player.resources.length),
                         onTrue: AbilityHelper.immediateEffects.discardCardsFromOwnHand({
-                            target: context.player.opponent,
+                            target: context.player.opponents.filter((opponent) => opponent.resources.length > context.player.resources.length),
                             amount: 1
                         }),
                     })

@@ -16,7 +16,7 @@ export default class ShiftySuspects extends NonLeaderUnitCard {
             title: 'Bases can\'t be healed for this phase',
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
                 effect: AbilityHelper.ongoingEffects.cardCannot(AbilityRestriction.BeHealed),
-                target: [context.player.base, context.player.opponent.base],
+                target: [context.player.base, ...context.player.opponents.map((opponent) => opponent.base)],
             }))
         });
     }

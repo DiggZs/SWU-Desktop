@@ -15,9 +15,9 @@ export default class TurningTheTide extends EventCard {
         registrar.setEventAbility({
             title: 'Deal 1 damage to a unit for each friendly unit',
             targetResolver: {
-                activePromptTitle: (context) => `Choose a unit to deal ${context.player.getArenaUnits().length} damage to`,
+                activePromptTitle: (context) => `Choose a unit to deal ${context.player.getFriendlyArenaUnits().length} damage to`,
                 cardTypeFilter: WildcardCardType.Unit,
-                immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({ amount: context.player.getArenaUnits().length })),
+                immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({ amount: context.player.getFriendlyArenaUnits().length })),
             }
         });
     }

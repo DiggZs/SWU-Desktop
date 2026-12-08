@@ -22,7 +22,7 @@ export default class Fulcrum extends UpgradeCard {
 
         registrar.addGainConstantAbilityTargetingAttached({
             title: `Each other friendly ${TextHelper.Trait.Rebel} unit gets +2/+2`,
-            matchTarget: (card, context) => card !== context.source && card.controller === context.player && card.hasSomeTrait(Trait.Rebel),
+            matchTarget: (card, context) => card !== context.source && context.player.isFriendlyTo(card.controller) && card.hasSomeTrait(Trait.Rebel),
             ongoingEffect: abilityHelper.ongoingEffects.modifyStats({ power: 2, hp: 2 })
         });
     }

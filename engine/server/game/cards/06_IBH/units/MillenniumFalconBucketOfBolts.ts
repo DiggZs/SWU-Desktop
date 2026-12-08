@@ -14,7 +14,7 @@ export default class MillenniumFalconBucketOfBolts extends NonLeaderUnitCard {
         registrar.addWhenPlayedAbility({
             title: 'If your base has more damage on it than an enemy base, ready this unit',
             immediateEffect: abilityHelper.immediateEffects.conditional({
-                condition: (context) => context.player.base.damage > context.player.opponent.base.damage,
+                condition: (context) => context.player.opponents.some((opponent) => context.player.base.damage > opponent.base.damage),
                 onTrue: abilityHelper.immediateEffects.ready()
             })
         });

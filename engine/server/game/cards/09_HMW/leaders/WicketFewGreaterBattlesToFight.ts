@@ -18,7 +18,7 @@ export default class WicketFewGreaterBattlesToFight extends LeaderUnitCard {
             title: 'Exhaust this leader to draw a card',
             when: {
                 onAttackDeclared: (e, c) => {
-                    return e.attack.attacker.controller === c.player &&
+                    return c.player.isFriendlyTo(e.attack.attacker.controller) &&
                       e.attack.getLegalTargets().some((u) => u.isUnit() && u.cost > e.attack.attacker.cost);
                 }
             },

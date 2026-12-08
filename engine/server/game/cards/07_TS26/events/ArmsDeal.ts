@@ -13,9 +13,10 @@ export default class ArmsDeal extends EventCard {
     public override setupCardAbilities (registrar: IEventAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'You and an opponent each draw 2 cards',
+            chooseOpponent: true,
             immediateEffect: abilityHelper.immediateEffects.draw((context) => ({
                 amount: 2,
-                target: [context.player, context.player.opponent]
+                target: [context.player, context.opponent]
             }))
         });
     }

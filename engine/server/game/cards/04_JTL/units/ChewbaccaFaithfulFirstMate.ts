@@ -19,11 +19,11 @@ export default class ChewbaccaFaithfulFirstMate extends NonLeaderUnitCard {
                 onCardDefeated: (event, context) =>
                     event.card === context.source &&
                     event.defeatSource.type === DefeatSourceType.Ability &&
-                    event.defeatSource.player !== context.player,
+                    !context.player.isFriendlyTo(event.defeatSource.player),
                 onCardMoved: (event, context) =>
                     event.card === context.source &&
                     event.destination === ZoneName.Hand &&
-                    event.context.player !== context.player
+                    !context.player.isFriendlyTo(event.context.player)
             }
         });
 
@@ -34,11 +34,11 @@ export default class ChewbaccaFaithfulFirstMate extends NonLeaderUnitCard {
                 onCardDefeated: (event, context) =>
                     event.card === context.source &&
                     event.defeatSource.type === DefeatSourceType.Ability &&
-                    event.defeatSource.player !== context.player,
+                    !context.player.isFriendlyTo(event.defeatSource.player),
                 onCardMoved: (event, context) =>
                     event.card === context.source &&
                     event.destination === ZoneName.Hand &&
-                    event.context.player !== context.player
+                    !context.player.isFriendlyTo(event.context.player)
             }
         });
     }

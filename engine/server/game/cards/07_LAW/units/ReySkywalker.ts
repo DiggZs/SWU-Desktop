@@ -18,7 +18,7 @@ export default class ReySkywalker extends NonLeaderUnitCard {
                 onCardDefeated: (event, context) =>
                     event.card === context.source &&
                     event.defeatSource.type === DefeatSourceType.Ability &&
-                    event.defeatSource.player !== context.player,
+                    !context.player.isFriendlyTo(event.defeatSource.player),
                 onTakeControl: (event, context) =>
                     event.card === context.source &&
                     context.source.isInPlay() &&

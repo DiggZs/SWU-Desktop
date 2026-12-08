@@ -135,7 +135,7 @@ export class AttachUpgradeSystem<TContext extends AbilityContext = AbilityContex
             case RelativePlayer.Self:
                 return context.player;
             case RelativePlayer.Opponent:
-                return context.player.opponent;
+                return context.opponent;
             default:
                 Contract.fail(`Unknown value of RelativePlayer: ${properties.newController}`);
         }

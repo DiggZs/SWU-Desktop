@@ -25,7 +25,7 @@ export default class BobaFettKraytsClawCommander extends LeaderUnitCard {
             title: 'Exhaust Boba Fett to create a Credit token',
             when: {
                 onAttackEnd: (event, context) =>
-                    event.attack.attacker.controller === context.player &&
+                    context.player.isFriendlyTo(event.attack.attacker.controller) &&
                     event.attack.attacker.hasSomeTrait(Trait.BountyHunter)
             },
             optional: true,
@@ -45,7 +45,7 @@ export default class BobaFettKraytsClawCommander extends LeaderUnitCard {
             title: 'Create a Credit token',
             when: {
                 onAttackEnd: (event, context) =>
-                    event.attack.attacker.controller === context.player &&
+                    context.player.isFriendlyTo(event.attack.attacker.controller) &&
                     event.attack.attacker.hasSomeTrait(Trait.BountyHunter)
             },
             immediateEffect: AbilityHelper.immediateEffects.conditional({

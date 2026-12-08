@@ -14,7 +14,7 @@ export default class ExecutorFinalDestructionOfTheAlliance extends NonLeaderUnit
         registrar.addConstantAbility({
             title: 'This unit gets +1/+0 for each upgrade on other friendly units',
             ongoingEffect: abilityHelper.ongoingEffects.modifyStats((target) => {
-                const upgradeCountOnOtherFriendlyUnits = target.controller.getArenaUnits({ otherThan: target }).flatMap((x) => x.upgrades).length;
+                const upgradeCountOnOtherFriendlyUnits = target.controller.getFriendlyArenaUnits({ otherThan: target }).flatMap((x) => x.upgrades).length;
                 return ({
                     power: upgradeCountOnOtherFriendlyUnits,
                     hp: 0,
@@ -26,7 +26,7 @@ export default class ExecutorFinalDestructionOfTheAlliance extends NonLeaderUnit
             title: 'Give an Advantage token to each other friendly unit',
             immediateEffect: abilityHelper.immediateEffects.giveAdvantage((context) => ({
                 amount: 1,
-                target: context.player.getArenaUnits({ otherThan: context.source })
+                target: context.player.getFriendlyArenaUnits({ otherThan: context.source })
             }))
         });
     }

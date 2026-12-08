@@ -13,7 +13,6 @@ export default class GiantGorax extends NonLeaderUnitCard {
 
     public override setupCardAbilities (registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addTriggeredAbility({
-            // TODO TWIN SUNS
             title: 'Your opponent chooses an effect',
             when: {
                 onAttack: true,
@@ -21,7 +20,8 @@ export default class GiantGorax extends NonLeaderUnitCard {
             },
             immediateEffect: abilityHelper.immediateEffects.conditional({
                 condition: (context) => context.player.base.hasSomeTrait(Trait.Endor),
-                onTrue: abilityHelper.immediateEffects.chooseModalEffects((context) => ({
+                // each opponent chooses in turn; while one does, they are context.opponent
+                onTrue: abilityHelper.immediateEffects.forEachOpponent({ innerSystem: abilityHelper.immediateEffects.chooseModalEffects((context) => ({
                     amountOfChoices: 1,
                     choosingPlayer: RelativePlayer.Opponent,
                     choices: {
@@ -30,24 +30,26 @@ export default class GiantGorax extends NonLeaderUnitCard {
                                 activePromptTitle: 'Deal 3 damage to an enemy unit or base',
                                 cardTypeFilter: [WildcardCardType.Unit, CardType.Base],
                                 controller: RelativePlayer.Opponent,
+                                cardCondition: (card, context) => card.controller === context.opponent,
                                 immediateEffect: abilityHelper.immediateEffects.damage({ amount: 3 })
                             }),
                         ['Discard a card from your hand and defeat a resource you control']:
                             abilityHelper.immediateEffects.simultaneous([
                                 abilityHelper.immediateEffects.discardCardsFromOwnHand({
                                     amount: 1,
-                                    target: context.player.opponent,
+                                    target: context.opponent,
                                 }),
                                 abilityHelper.immediateEffects.selectCard({
                                     activePromptTitle: 'Defeat a resource you control',
                                     choosingPlayer: RelativePlayer.Opponent,
                                     zoneFilter: ZoneName.Resource,
                                     controller: RelativePlayer.Opponent,
+                                    cardCondition: (card, context) => card.controller === context.opponent,
                                     immediateEffect: abilityHelper.immediateEffects.defeat(),
                                 }),
                             ])
                     }
-                }))
+                })) })
             })
         });
     }

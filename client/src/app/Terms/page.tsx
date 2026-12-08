@@ -2,7 +2,6 @@
 import React from 'react';
 import { Box, Typography, Divider, List, ListItem, ListItemText } from '@mui/material';
 import { s3ImageURL } from '@/app/_utils/s3Utils';
-import { useRouter } from 'next/navigation';
 
 const tosBlocks = [
     { type: 'title', text: 'Karabast.net – Terms of Service' },
@@ -73,34 +72,14 @@ const tosBlocks = [
 ] as const;
 
 const TermsOfService: React.FC = () => {
-    const router = useRouter();
-    const handleExit = () => router.push('/');
-
     const styles = {
         page: {
-            minHeight: '100vh',
+            minHeight: 'calc(100vh - 64px)',
             backgroundImage: `url(${s3ImageURL('ui/board-background-1.webp')})`,
             backgroundSize: 'cover',
             backgroundPosition: 'center',
             display: 'flex',
             flexDirection: 'column' as const,
-        },
-        headerBar: {
-            width: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            marginBottom: '1rem',
-            position: 'relative' as const,
-            pb: '24px',
-            px: { xs: '15px', md: '32px' },
-            pt: { xs: '10px', md: 0 },
-            zIndex: 2,
-        },
-        brand: {
-            fontSize: '3.0em',
-            fontWeight: 600,
-            color: 'white',
-            cursor: 'pointer',
         },
         container: {
             flex: 1,
@@ -139,10 +118,6 @@ const TermsOfService: React.FC = () => {
 
     return (
         <Box sx={styles.page}>
-            <Box sx={styles.headerBar}>
-                <Typography sx={styles.brand} onClick={handleExit}>KARABAST</Typography>
-            </Box>
-
             <Box sx={styles.container}>
                 <Box sx={styles.cardWrapper}>
                     <Box sx={styles.card}>
@@ -204,7 +179,7 @@ const TermsOfService: React.FC = () => {
 
             <Box sx={{ textAlign: 'center', p: 2 }}>
                 <Typography variant="body2" sx={{ color: 'white', opacity: 0.9 }}>
-                    Karabast is in no way affiliated with Disney or Fantasy Flight Games. Star Wars characters, cards, logos, and art are property of their respective owners.
+                    SWU Desktop is in no way affiliated with Disney or Fantasy Flight Games. Star Wars characters, cards, logos, and art are property of their respective owners.
                 </Typography>
             </Box>
         </Box>

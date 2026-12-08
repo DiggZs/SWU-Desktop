@@ -19,9 +19,9 @@ export default class SupremeLeaderSnokeDarknessRising extends NonLeaderUnitCard 
             })),
             then: (thenContext) => ({
                 title: 'Draw a card for each friendly unit defeated this way',
-                thenCondition: () => thenContext.resolvedEvents.some((e) => e.willDefeat && e.card.controller === thenContext.player),
+                thenCondition: () => thenContext.resolvedEvents.some((e) => e.willDefeat && thenContext.player.isFriendlyTo(e.card.controller)),
                 immediateEffect: AbilityHelper.immediateEffects.draw({
-                    amount: thenContext.resolvedEvents.reduce((total, e) => total + (e.willDefeat && e.card.controller === thenContext.player ? 1 : 0), 0)
+                    amount: thenContext.resolvedEvents.reduce((total, e) => total + (e.willDefeat && thenContext.player.isFriendlyTo(e.card.controller) ? 1 : 0), 0)
                 })
             })
         });

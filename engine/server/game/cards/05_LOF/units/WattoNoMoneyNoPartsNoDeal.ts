@@ -14,6 +14,7 @@ export default class WattoNoMoneyNoPartsNoDeal extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addOnAttackAbility({
             title: 'Your opponent chooses an effect',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.chooseModalEffects({
                 amountOfChoices: 1,
                 choosingPlayer: RelativePlayer.Opponent,

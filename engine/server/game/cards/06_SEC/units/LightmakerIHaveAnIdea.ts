@@ -19,10 +19,10 @@ export default class LightmakerIHaveAnIdea extends NonLeaderUnitCard {
                 activePromptTitle: 'Choose an arena',
                 choices: {
                     ['Space']: abilityHelper.immediateEffects.exhaust((context) => ({
-                        target: context.player.opponent.getArenaUnits({ arena: ZoneName.SpaceArena })
+                        target: context.player.getEnemyArenaUnits({ arena: ZoneName.SpaceArena })
                     })),
                     ['Ground']: abilityHelper.immediateEffects.exhaust((context) => ({
-                        target: context.player.opponent.getArenaUnits({ arena: ZoneName.GroundArena })
+                        target: context.player.getEnemyArenaUnits({ arena: ZoneName.GroundArena })
                     }))
                 }
             }

@@ -30,7 +30,7 @@ export default class GeneralGrievousTrophyCollector extends NonLeaderUnitCard {
                     cardTypeFilter: WildcardCardType.Unit,
                     controller: RelativePlayer.Opponent,
                     mode: TargetMode.ExactlyVariable,
-                    numCardsFunc: (context) => Math.min(4, context.player.opponent.getArenaUnits().length),
+                    numCardsFunc: (context) => Math.min(4, context.player.getEnemyArenaUnits().length),
                     immediateEffect: AbilityHelper.immediateEffects.defeat()
                 }),
             })

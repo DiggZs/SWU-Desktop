@@ -11,12 +11,12 @@ export default class WartimeRefugee extends NonLeaderUnitCard {
     }
 
     public override setupCardAbilities (registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
-        // THIS IMPLEMENTATION IS NOT ACCURATE FOR TWIN SUNS
         registrar.addOnAttackAbility({
             title: 'Your opponent heals 1 damage from their base',
+            chooseOpponent: true,
             immediateEffect: abilityHelper.immediateEffects.heal((context) => ({
                 amount: 1,
-                target: context.player.opponent.base,
+                target: context.opponent.base,
             }))
         });
     }

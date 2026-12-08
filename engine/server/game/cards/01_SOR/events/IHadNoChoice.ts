@@ -14,6 +14,7 @@ export default class IHadNoChoice extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Choose up to 2 non-leader units. An opponent chooses 1 of those units. Return that unit to its owner’s hand and put the other on the bottom of its owner’s deck.',
+            chooseOpponent: true,
             targetResolvers: {
                 targetUnits: {
                     mode: TargetMode.UpTo,

@@ -16,7 +16,7 @@ export default class AssassinProbe extends NonLeaderUnitCard {
             title: 'Deal 1 damage to each exhausted enemy ground unit',
             immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
                 amount: 1,
-                target: context.player.opponent.getArenaUnits({ arena: ZoneName.GroundArena, condition: (card) => card.isUnit() && card.exhausted }),
+                target: context.player.getEnemyArenaUnits({ arena: ZoneName.GroundArena, condition: (card) => card.isUnit() && card.exhausted }),
             }))
         });
     }

@@ -15,7 +15,7 @@ export default class K2SOEvacuateTheVaultDoor extends NonLeaderUnitCard {
             title: 'Deal 5 damage to each enemy unit and each enemy base',
             immediateEffect: abilityHelper.immediateEffects.damage((context) => ({
                 amount: 5,
-                target: [...context.player.opponent.getArenaUnits(), context.player.opponent.base]
+                target: [...context.player.getEnemyArenaUnits(), ...context.player.opponents.map((opponent) => opponent.base)]
             }))
         });
     }

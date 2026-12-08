@@ -73,7 +73,7 @@ export default class OshaHauntedByHerPast extends LeaderUnitCard {
 
     private friendlyHeroismUnitDefeatedThisPhase<TSource extends Card>(context: AbilityContext<TSource>): boolean {
         return this.cardsDefeatedThisPhaseWatcher.someUnitDefeatedThisPhase((entry) =>
-            entry.controlledBy === context.player &&
+            context.player.isFriendlyTo(entry.controlledBy) &&
             entry.card.hasSomeAspect(Aspect.Heroism)
         );
     }

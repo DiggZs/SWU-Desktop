@@ -32,7 +32,7 @@ export default class MoffGideonFormidableCommander extends LeaderUnitCard {
         registrar.addConstantAbility({
             title: `Each friendly unit that costs 3 or less gets +1/+0 and gains ${TextHelper.Overwhelm} while attacking an enemy unit`,
             targetZoneFilter: WildcardZoneName.AnyArena,
-            matchTarget: (card, context) => card.isUnit() && card.isAttacking() && card.controller === context.player && card.cost <= 3 && card.activeAttack?.getSingleTarget().isUnit(),
+            matchTarget: (card, context) => card.isUnit() && card.isAttacking() && context.player.isFriendlyTo(card.controller) && card.cost <= 3 && card.activeAttack?.getSingleTarget().isUnit(),
             ongoingEffect: [AbilityHelper.ongoingEffects.gainKeyword(KeywordName.Overwhelm), AbilityHelper.ongoingEffects.modifyStats({ power: 1, hp: 0 })],
         });
     }

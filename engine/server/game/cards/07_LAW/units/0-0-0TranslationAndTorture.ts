@@ -26,7 +26,7 @@ export default class _000TranslationAndTorture extends NonLeaderUnitCard {
                 title: 'Deal 1 damage to each enemy base',
                 immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
                     amount: 1,
-                    target: context.player.opponent.base
+                    target: context.player.opponents.map((opponent) => opponent.base)
                 }))
             }
         });

@@ -15,7 +15,7 @@ export default class Encircle extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addDecreaseCostAbility({
             title: `This event costs ${TextHelper.resource(1)} less to play for each friendly unit`,
-            amount: (_, player) => player.getArenaUnits().length,
+            amount: (_, player) => player.getFriendlyArenaUnits().length,
         });
 
         registrar.setEventAbility({

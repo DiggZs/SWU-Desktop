@@ -16,7 +16,7 @@ export default class MilitaryAcademy extends UpgradeCard {
         registrar.addGainConstantAbilityTargetingAttached({
             title: `Friendly units gain ${TextHelper.Overwhelm}`,
             gainCondition: (context) => context.source.parentCard?.isBase(),
-            matchTarget: (card, context) => card.controller === context.player,
+            matchTarget: (card, context) => context.player.isFriendlyTo(card.controller),
             ongoingEffect: abilityHelper.ongoingEffects.gainKeyword(KeywordName.Overwhelm)
         });
     }

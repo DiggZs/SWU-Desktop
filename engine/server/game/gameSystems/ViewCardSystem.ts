@@ -74,6 +74,11 @@ export abstract class ViewCardSystem<TContext extends AbilityContext = AbilityCo
 
     protected abstract getPromptedPlayer(properties: IViewCardProperties, context: TContext): Player;
 
+    /** Everyone shown a view-only prompt: by default the one {@link getPromptedPlayer} */
+    protected getViewOnlyPromptedPlayers(properties: IViewCardProperties, context: TContext): Player[] {
+        return [this.getPromptedPlayer(properties, context)];
+    }
+
     public override queueGenerateEventGameSteps(events: GameEvent[], context: TContext, additionalProperties: Partial<TProperties> = {}): void {
         const { target } = this.generatePropertiesFromContext(context, additionalProperties);
         const cards = Helpers.asArray(target).filter((card) => this.canAffect(card, context));
@@ -117,8 +122,11 @@ export abstract class ViewCardSystem<TContext extends AbilityContext = AbilityCo
         const promptedPlayer = this.getPromptedPlayer(properties, context);
 
         switch (properties.interactMode) {
-            case ViewCardInteractMode.ViewOnly:
-                return this.buildViewOnlyPrompt(promptedPlayer, cards, properties, context);
+            case ViewCardInteractMode.ViewOnly: {
+                const prompts = this.getViewOnlyPromptedPlayers(properties, context)
+                    .map((viewingPlayer) => this.buildViewOnlyPrompt(viewingPlayer, cards, properties, context));
+                return () => prompts.forEach((prompt) => prompt());
+            }
             case ViewCardInteractMode.SelectCards:
                 return this.buildSelectCardsPrompt(promptedPlayer, cards, properties, context);
             case ViewCardInteractMode.PerCardButtons:

@@ -23,7 +23,7 @@ export default class VigilSecuringTheFuture extends NonLeaderUnitCard {
             title: 'Reduce all damage dealt to friendly non-Vigil units by 1',
             modificationType: DamageModificationType.Reduce,
             amount: 1,
-            shouldCardHaveDamageModification: (card, context) => card !== context.source && card.isUnit() && card.controller === context.source.controller
+            shouldCardHaveDamageModification: (card, context) => card !== context.source && card.isUnit() && context.source.controller.isFriendlyTo(card.controller)
         });
     }
 }

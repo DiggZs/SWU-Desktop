@@ -48,7 +48,9 @@ export class DamageUnitsCostAdjuster extends TargetedCostAdjuster {
                 costPropertyName: DamageUnitsCostAdjuster.contextPropertyName,
                 eventName: EventName.OnDamageUnitsToPayCost,
                 promptSuffix: 'to deal damage to',
-                targetCondition: properties.canDamageUnitCondition
+                targetCondition: properties.canDamageUnitCondition,
+                // The Marauder: "choose any number of friendly units": in Doubles, the teammate's too
+                targetsFriendlyUnits: true
             }
         );
 

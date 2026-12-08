@@ -18,6 +18,7 @@ export default class CikatroVizagoBusinessIsWhatMatters extends NonLeaderUnitCar
     ) {
         registrar.addOnAttackAbility({
             title: `Reveal the top card of your deck. Opponent pays ${TextHelper.resource(1)} or you draw that card.`,
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.reveal((context) => ({
                 useDisplayPrompt: true,
                 promptedPlayer: RelativePlayer.Self,
@@ -35,7 +36,7 @@ export default class CikatroVizagoBusinessIsWhatMatters extends NonLeaderUnitCar
                         choosingPlayer: RelativePlayer.Opponent,
                         choices: {
                             [`Pay ${TextHelper.resource(1)}`]: AbilityHelper.immediateEffects.payResources({
-                                target: thenContext.player.opponent,
+                                target: thenContext.opponent,
                                 amount: 1
                             }),
                             [`Opponent draws ${topCard?.title}`]: AbilityHelper.immediateEffects.drawSpecificCard({

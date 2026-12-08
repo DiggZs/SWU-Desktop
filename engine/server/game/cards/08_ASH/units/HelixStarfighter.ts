@@ -15,7 +15,7 @@ export default class HelixStarfighter extends NonLeaderUnitCard {
         registrar.addWhenPlayedAbility({
             title: 'If an opponent controls a space unit, give a Shield token to this unit. Otherwise, give 2 Advantage tokens to this unit',
             immediateEffect: abilityHelper.immediateEffects.conditional({
-                condition: (context) => context.player.opponent.hasSomeArenaUnit({ arena: ZoneName.SpaceArena }),
+                condition: (context) => context.player.hasSomeEnemyArenaUnit({ arena: ZoneName.SpaceArena }),
                 onTrue: abilityHelper.immediateEffects.giveShield((context) => ({
                     target: context.source
                 })),

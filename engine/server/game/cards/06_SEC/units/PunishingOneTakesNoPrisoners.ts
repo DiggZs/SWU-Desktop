@@ -17,7 +17,7 @@ export default class PunishingOneTakesNoPrisoners extends NonLeaderUnitCard {
             title: `This unit gains ${TextHelper.Raid(1)} for each damaged enemy unit`,
             ongoingEffect: abilityHelper.ongoingEffects.gainKeyword((_, context) => ({
                 keyword: KeywordName.Raid,
-                amount: context.player.opponent.getArenaUnits({ condition: (card) => card.isUnit() && card.damage > 0 }).length
+                amount: context.player.getEnemyArenaUnits({ condition: (card) => card.isUnit() && card.damage > 0 }).length
             }))
         });
 

@@ -36,7 +36,7 @@ export default class SeismicDetonation extends EventCard {
             },
             immediateEffect: abilityHelper.immediateEffects.damage((context) => ({
                 amount: 3,
-                target: context.player.opponent.getArenaUnits({ arena })
+                target: context.player.getEnemyArenaUnits({ arena })
             }))
         });
     }

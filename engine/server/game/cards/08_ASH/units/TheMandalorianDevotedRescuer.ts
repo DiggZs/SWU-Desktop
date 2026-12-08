@@ -19,7 +19,7 @@ export default class TheMandalorianDevotedRescuer extends NonLeaderUnitCard {
             modificationType: DamageModificationType.PreventAll,
             optional: true,
             shouldCardHaveDamageModification: (card, context) =>
-                card.isUnit() && card.controller === context.player && card !== context.source,
+                card.isUnit() && context.player.isFriendlyTo(card.controller) && card !== context.source,
             onlyIfYouDoEffect: AbilityHelper.immediateEffects.defeat((context) => {
                 // Auto-select the shield to defeat, preferring highPriorityRemoval (Jetpack) shields. During actual
                 // resolution (replacement context) only consider shields not already queued for defeat by another

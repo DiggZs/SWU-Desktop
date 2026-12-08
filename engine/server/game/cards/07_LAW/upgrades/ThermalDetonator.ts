@@ -27,7 +27,7 @@ export default class ThermalDetonator extends UpgradeCard {
                 condition: (context) => !context.event.lastKnownInformation.exhausted,
                 onTrue: AbilityHelper.immediateEffects.damage((context) => ({
                     amount: 2,
-                    target: context.player.opponent.getArenaUnits({ arena: ZoneName.GroundArena })
+                    target: context.player.getEnemyArenaUnits({ arena: ZoneName.GroundArena })
                 }))
             })
         });

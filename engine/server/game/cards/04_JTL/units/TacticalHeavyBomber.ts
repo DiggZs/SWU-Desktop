@@ -19,7 +19,7 @@ export default class TacticalHeavyBomber extends NonLeaderUnitCard {
             contextTitle: (context) => `Deal ${context.source.getPower()} indirect damage to the defending player. If a base is damaged this way, draw a card`,
             immediateEffect: AbilityHelper.immediateEffects.indirectDamageToPlayer((context) => ({
                 amount: context.source.getPower(),
-                target: context.player.opponent,
+                target: context.source.activeAttack.getDefendingPlayer(),
             })),
             ifYouDo: {
                 title: 'Draw a card',

@@ -48,7 +48,7 @@ export default class JabbaTheHuttWonderfulHumanBeing extends LeaderUnitCard {
                     !event.willDefeat &&
                     event.card.isUnit() &&
                     event.card !== context.source &&
-                    event.card.controller === context.player
+                    context.player.isFriendlyTo(event.card.controller)
             },
             optional: true,
             limit: abilityHelper.limit.perRound(1),

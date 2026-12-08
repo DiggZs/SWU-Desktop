@@ -15,7 +15,7 @@ export default class BarrissOffeeItsOnlyAMatterOfTime extends NonLeaderUnitCard 
             title: 'Give an Experience token to the attacker',
             contextTitle: (context) => `Give an Experience token to ${context.event.attack.attacker.title}`,
             when: {
-                onAttackDeclared: (event, context) => event.attack.attacker.controller !== context.player,
+                onAttackDeclared: (event, context) => !context.player.isFriendlyTo(event.attack.attacker.controller),
             },
             optional: true,
             immediateEffect: abilityHelper.immediateEffects.giveExperience((context) => ({

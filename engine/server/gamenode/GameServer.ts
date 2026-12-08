@@ -26,10 +26,12 @@ import * as env from '../env';
 import { requireEnvVars } from '../env';
 import type { Deck } from '../utils/deck/Deck';
 import type { CardDataGetter } from '../utils/cardData/CardDataGetter';
+import type { ISetCode } from '../utils/cardData/CardDataInterfaces';
 import { Contract } from '../game/core/utils/Contract';
 import { LocalFolderCardDataGetter } from '../utils/cardData/LocalFolderCardDataGetter';
 import { DeckValidator } from '../utils/deck/DeckValidator';
 import { buildTestDecklist } from '../utils/deck/TestDecklistBuilder';
+import { BotDifficulty, parseBotDifficulty } from './ai/BotBrain';
 import { DeckSource, type IDeckValidationProperties, type ISwuDbFormatDecklist } from '../utils/deck/DeckInterfaces';
 import { SwuDbDeckFetcher } from '../utils/deck/SwuDbDeckFetcher';
 import { MeleeDeckFetcher } from '../utils/deck/MeleeDeckFetcher';
@@ -71,7 +73,7 @@ import {
 } from '../services/DynamoDBInterfaces';
 import { RuntimeProfiler } from '../utils/profiler';
 import { GamesToWinMode } from '../game/core/Constants';
-import { CardPool, MatchmakingCompetitivenessPreference, SwuGameFormat } from '../game/core/Constants';
+import { CardPool, MatchmakingCompetitivenessPreference, SwuGameFormat, SwuGameMode } from '../game/core/Constants';
 import { SwuBaseHandler } from '../utils/statHandlers/SwuBaseHandler';
 import { RefreshTokenSource } from '../utils/statHandlers/StatHandlerTypes';
 import { ModActionService } from '../utils/ModActionService';
@@ -103,6 +105,13 @@ import type { IGameNodeConfig } from './GameNodeConfig';
 import type { IHttpClient } from '../utils/IHttpClient';
 import { RealHttpClient } from '../utils/RealHttpClient';
 import { buildGameNodeConfigFromEnvironment } from './GameNodeConfig';
+import type { ISimulationRunRequest } from './sim/SimulationManager';
+import { SimulationManager, SimulationRequestError, maxGauntletOpponents } from './sim/SimulationManager';
+import { changedDecklistAsync, describeDeckCardsAsync, searchDeckCardsAsync } from './sim/SimulationDeckEditor';
+import { listSimulationOpponents } from './sim/SimulationOpponents';
+import { getGameHistoryStore } from './history/GameHistoryStore';
+import type { ISimulationDeck, ISimulationRunSummary, ISimulationVariantInfo } from './sim/SimulationTypes';
+import { SimulationSide } from './sim/SimulationTypes';
 
 /**
  * Represents additional Socket types we can leverage these later.
@@ -158,6 +167,12 @@ export function isSuccessfulSocketAuth(result: ISocketAuthResult): result is { s
 enum UserRole {
     Player = 'player',
     Spectator = 'spectator'
+}
+
+/** A simulation deck checked and named, with its leader and base titles for the history. */
+interface IPreparedSimulationDeck {
+    deck: ISimulationDeck;
+    titles: { leader: string; base: string };
 }
 
 interface ILobbyMapping {
@@ -386,6 +401,9 @@ export class GameServer {
     private readonly io: IOServer;
     private readonly cardDataGetter: CardDataGetter;
     private readonly deckValidator: DeckValidator;
+
+    /** Deck simulations (AI against AI), made on first use: it reads the saved runs from disk. */
+    private simulationManager?: SimulationManager;
     private readonly testGameBuilder?: any;
     protected readonly scheduler: IScheduler;
     private readonly taskScope: SchedulerTaskScope;
@@ -542,8 +560,13 @@ export class GameServer {
 
 
         if (listen) {
-            server.listen(env.gameNodeSocketIoPort);
-            logger.info(`GameServer: listening on port ${env.gameNodeSocketIoPort}`);
+            if (env.gameNodeListenAddress) {
+                server.listen(env.gameNodeSocketIoPort, env.gameNodeListenAddress);
+                logger.info(`GameServer: listening on ${env.gameNodeListenAddress} port ${env.gameNodeSocketIoPort}`);
+            } else {
+                server.listen(env.gameNodeSocketIoPort);
+                logger.info(`GameServer: listening on port ${env.gameNodeSocketIoPort}`);
+            }
         }
         logger.info(`GameServer: Detected ${cpus().length} logical CPU cores.`);
 
@@ -1715,13 +1738,16 @@ export class GameServer {
             }
         });
 
+        this.registerSimulationRoutes(app);
+        this.registerGameHistoryRoutes(app);
+
         app.post('/api/create-lobby', this.buildAuthMiddleware(), async (req, res, next) => {
             try {
                 if (!this.areGamesEnabled()) {
                     return this.sendGamesDisabledResponse(res);
                 }
 
-                const { deck, swudbLink, format, isPrivate, gamesToWinMode, lobbyName, cardPool } = req.body;
+                const { deck, swudbLink, format, isPrivate, gamesToWinMode, lobbyName, cardPool, playerCount, aiOpponents, gameMode: requestedGameMode, controlAlly, startImmediately } = req.body;
                 const user = req.user;
 
                 // track daily active user (req.user is set by auth middleware)
@@ -1788,6 +1814,11 @@ export class GameServer {
                     return res.status(403).json({ success: false, message: 'Faux Suns is not available yet' });
                 }
 
+                if (format === SwuGameFormat.TwinSuns && !this.isFeatureEnabledFor(FeatureFlag.TwinSunsAccess, user)) {
+                    logger.info(`GameServer (create-lobby): User ${user.getId()} blocked from creating a Twin Suns lobby`);
+                    return res.status(403).json({ success: false, message: 'Twin Suns is not available yet' });
+                }
+
                 // Check Bo3 access restrictions for anonymous users
                 const bo3AccessError = this.validateBo3Access(user, gamesToWinMode, isPrivate, 'create a public best of three lobby');
                 if (bo3AccessError) {
@@ -1795,15 +1826,84 @@ export class GameServer {
                     return res.status(400).json({ success: false, message: bo3AccessError });
                 }
 
+                // Doubles (2v2) is played with the decks of any two-player format: the creator and the first AI player
+                // against the other two.
+                const gameMode = requestedGameMode ?? SwuGameMode.Standard;
+                if (typeof gameMode !== 'string' || !EnumHelpers.isEnumValue(gameMode, SwuGameMode)) {
+                    return res.status(400).json({ success: false, message: `Invalid game mode '${String(requestedGameMode)}'` });
+                }
+                const isDoubles = gameMode === SwuGameMode.Doubles;
+                if (isDoubles && format === SwuGameFormat.TwinSuns) {
+                    return res.status(400).json({ success: false, message: 'Doubles is not played with Twin Suns decks' });
+                }
+
+                // Seats: two, three to four in Twin Suns, four in Doubles. Any of the other seats may be given to an AI player.
+                const seatCount = playerCount ?? (isDoubles || format === SwuGameFormat.TwinSuns ? 4 : 2);
+                const seatCountAllowed = isDoubles ? seatCount === 4 : format === SwuGameFormat.TwinSuns ? [3, 4].includes(seatCount) : seatCount === 2;
+                if (!seatCountAllowed) {
+                    logger.warn(`GameServer (create-lobby): User ${user.getId()} asked for ${String(playerCount)} players in ${format} (${gameMode})`);
+                    return res.status(400).json({
+                        success: false,
+                        message: isDoubles ? 'Doubles is played with 4 players' : format === SwuGameFormat.TwinSuns ? 'Twin Suns is played with 3 or 4 players' : 'This format is played with 2 players'
+                    });
+                }
+
+                const requestedAiOpponents: unknown[] = aiOpponents == null ? [] : aiOpponents;
+                if (!Array.isArray(requestedAiOpponents) || requestedAiOpponents.length > seatCount - 1) {
+                    return res.status(400).json({ success: false, message: `A ${seatCount}-player game has room for at most ${seatCount - 1} AI opponents` });
+                }
+
                 const resolvedDeck = await this.resolveDeckInputAsync({ deck, swudbLink }, res);
                 if (!resolvedDeck) {
                     return;
                 }
 
-                await this.processDeckValidation(resolvedDeck, true, { format, cardPool }, res, () => {
+                // Each AI opponent plays the deck given for it (a decklist or a deck link), or a copy of the creator's deck
+                const bots: { name: string; difficulty: BotDifficulty; deck: ISwuDbFormatDecklist; playedByCreator?: boolean }[] = [];
+                for (const [index, requested] of requestedAiOpponents.entries()) {
+                    const aiOpponent = (requested ?? {}) as { difficulty?: unknown; deck?: ISwuDbFormatDecklist; swudbLink?: string };
+                    const difficulty = parseBotDifficulty(aiOpponent.difficulty ?? BotDifficulty.Normal);
+                    if (difficulty == null) {
+                        return res.status(400).json({ success: false, message: `Invalid AI difficulty '${String(aiOpponent.difficulty)}'` });
+                    }
+
+                    const hasOwnDeck = aiOpponent.deck != null || (typeof aiOpponent.swudbLink === 'string' && aiOpponent.swudbLink.trim().length > 0);
+                    const botDeck = hasOwnDeck
+                        ? await this.resolveDeckInputAsync({ deck: aiOpponent.deck, swudbLink: aiOpponent.swudbLink }, res)
+                        : resolvedDeck;
+                    if (!botDeck) {
+                        return;
+                    }
+
+                    const botDeckFailures = DeckValidator.filterOutSideboardingErrors(this.deckValidator.validateSwuDbDeck(botDeck, { format, cardPool }));
+                    if (Object.keys(botDeckFailures).length > 0) {
+                        return res.status(400).json({
+                            success: false,
+                            message: `The deck for ${isDoubles && index === 0 ? 'your AI teammate' : `AI opponent ${isDoubles ? index : index + 1}`} is not legal in this format`,
+                            aiOpponentIndex: index,
+                            errors: botDeckFailures,
+                        });
+                    }
+
+                    // In Doubles the first AI player sits next to the creator as their teammate
+                    const difficultyLabel = difficulty.charAt(0).toUpperCase() + difficulty.slice(1);
+                    const seatName = !isDoubles ? `AI ${index + 1}` : index === 0 ? 'AI Ally' : `AI ${index}`;
+
+                    // Doubles: the creator may play their teammate's seat themself, from the same client
+                    if (isDoubles && index === 0 && controlAlly === true) {
+                        bots.push({ name: `${user.getUsername()} (Ally)`, difficulty, deck: botDeck, playedByCreator: true });
+                        continue;
+                    }
+                    bots.push({ name: `${seatName} (${difficultyLabel})`, difficulty, deck: botDeck });
+                }
+
+                // SWU Desktop: a game the client starts at once, with no lobby step (its deck screen does the sideboarding),
+                // gets the full check, sideboarding included: a deck that could not start is refused here, where the
+                // player can still fix it, instead of in a lobby they never meant to see
+                await this.processDeckValidation(resolvedDeck, startImmediately !== true, { format, cardPool }, res, () => {
                     // createLobby's `deck` parameter is mistyped as `Deck` but receives the raw
                     // decklist at runtime; cast preserves the pre-existing behavior.
-                    this.createLobby(lobbyName, user, resolvedDeck as any, format, gamesToWinMode, isPrivate, cardPool);
+                    this.createLobby(lobbyName, user, resolvedDeck as any, format, gamesToWinMode, isPrivate, cardPool, seatCount, bots, gameMode as SwuGameMode);
                     res.status(200).json({ success: true });
                 });
             } catch (err) {
@@ -2653,6 +2753,414 @@ export class GameServer {
         };
     }
 
+    /**
+     * The deck simulator: AI against AI in 1v1 formats, played in worker processes (see `sim/SimulationManager`).
+     * Limits on how much a user may simulate come from `simulator-settings.json`.
+     */
+    private registerSimulationRoutes(app: express.Application) {
+        const simulator = () => (this.simulationManager ??= new SimulationManager());
+        const simulationFormats = new Set<string>([SwuGameFormat.Premier, SwuGameFormat.Eternal, SwuGameFormat.Open]);
+
+        // every route is a POST: an anonymous caller is known by the user it sends in the body
+        app.post('/api/simulations/settings', this.buildAuthMiddleware(), (req, res) => {
+            const manager = simulator();
+            res.status(200).json({ success: true, limits: manager.limits, remainingToday: manager.remainingToday(req.user.getId()) });
+        });
+
+        app.post('/api/simulations/list', this.buildAuthMiddleware(), (req, res) => {
+            res.status(200).json({ success: true, runs: simulator().listRuns(req.user.getId()) });
+        });
+
+        app.post('/api/simulations/:id/view', this.buildAuthMiddleware(), (req, res) => {
+            const run = simulator().getRun(req.user.getId(), String(req.params.id));
+            if (!run) {
+                return res.status(404).json({ success: false, message: 'No such simulation' });
+            }
+            res.status(200).json({ success: true, ...run });
+        });
+
+        app.post('/api/simulations/:id/cancel', this.buildAuthMiddleware(), (req, res) => {
+            const cancelled = simulator().cancelRun(req.user.getId(), String(req.params.id));
+            res.status(cancelled ? 200 : 404).json({ success: cancelled });
+        });
+
+        app.post('/api/simulations/:id/delete', this.buildAuthMiddleware(), (req, res) => {
+            const deleted = simulator().deleteRun(req.user.getId(), String(req.params.id));
+            res.status(deleted ? 200 : 404).json({ success: deleted });
+        });
+
+        app.post('/api/simulations/start', this.buildAuthMiddleware(), async (req, res, next) => {
+            try {
+                const { format, cardPool, games, parallelGames, processorShare, decks } = req.body ?? {};
+                if (!simulationFormats.has(format)) {
+                    return res.status(400).json({ success: false, message: 'Simulations are for 1v1 formats: Premier, Eternal or Open' });
+                }
+                if (!EnumHelpers.isEnumValue(cardPool, CardPool)) {
+                    return res.status(400).json({ success: false, message: `Invalid card pool '${cardPool}'` });
+                }
+                if (!Array.isArray(decks) || decks.length !== 2) {
+                    return res.status(400).json({ success: false, message: 'A simulation needs two decks' });
+                }
+
+                const prepared: IPreparedSimulationDeck[] = [];
+                for (const [index, requested] of decks.entries()) {
+                    const deck = await this.prepareSimulationDeckAsync(requested, index === 0 ? SimulationSide.A : SimulationSide.B, format, cardPool, res, index);
+                    if (!deck) {
+                        return;
+                    }
+                    prepared.push(deck);
+                }
+
+                const summary = simulator().startRun(req.user.getId(), this.simulationRunRequest(format, prepared[0], prepared[1], games, parallelGames, processorShare));
+                res.status(200).json({ success: true, run: summary });
+            } catch (error) {
+                if (error instanceof SimulationRequestError) {
+                    return res.status(error.status).json({ success: false, message: error.message });
+                }
+                next(error);
+            }
+        });
+
+        // the published lists a gauntlet can be played against, with whether each is legal in the format now
+        app.post('/api/simulations/opponents', this.buildAuthMiddleware(), async (req, res, next) => {
+            try {
+                const { format, cardPool } = req.body ?? {};
+                if (!simulationFormats.has(format) || !EnumHelpers.isEnumValue(cardPool, CardPool)) {
+                    return res.status(400).json({ success: false, message: 'Choose a 1v1 format and card pool' });
+                }
+                const opponents = [];
+                for (const opponent of listSimulationOpponents(format)) {
+                    const failures = DeckValidator.filterOutSideboardingErrors(this.deckValidator.validateSwuDbDeck(opponent.decklist, { format, cardPool }));
+                    opponents.push({
+                        id: opponent.id,
+                        name: opponent.name,
+                        author: opponent.author,
+                        team: opponent.team,
+                        leader: await this.cardTitleAsync(opponent.decklist.leader),
+                        base: await this.cardTitleAsync(opponent.decklist.base),
+                        legal: Object.keys(failures).length === 0,
+                    });
+                }
+                res.status(200).json({ success: true, opponents });
+            } catch (error) {
+                next(error);
+            }
+        });
+
+        // the picture of each card a report names, so the page can show a card when its name is hovered: by the
+        // title the report uses ("Title, Subtitle"), the set and number its image is filed under
+        let cardImageIndex: Promise<Map<string, { setId: ISetCode; types: string[] }>> | null = null;
+        const buildCardImageIndexAsync = async () => {
+            const index = new Map<string, { setId: ISetCode; types: string[] }>();
+            for (const entry of this.cardDataGetter.cardMap.values()) {
+                const title = entry.subtitle ? `${entry.title}, ${entry.subtitle}` : entry.title;
+                if (index.has(title)) {
+                    continue;
+                }
+                const card = await this.cardDataGetter.getCardAsync(entry.id);
+                if (card?.setId && !card.types?.includes('token')) {
+                    index.set(title, { setId: card.setId, types: card.types ?? [] });
+                }
+            }
+            return index;
+        };
+        app.post('/api/simulations/card-images', this.buildAuthMiddleware(), async (req, res, next) => {
+            try {
+                const titles: unknown[] = Array.isArray(req.body?.titles) ? req.body.titles.slice(0, 1000) : [];
+                cardImageIndex ??= buildCardImageIndexAsync().catch((error) => {
+                    cardImageIndex = null;
+                    throw error;
+                });
+                const index = await cardImageIndex;
+                const cards: Record<string, { setId: ISetCode; types: string[] }> = {};
+                for (const title of titles) {
+                    const found = typeof title === 'string' ? index.get(title) : undefined;
+                    if (found) {
+                        cards[title as string] = found;
+                    }
+                }
+                res.status(200).json({ success: true, cards });
+            } catch (error) {
+                next(error);
+            }
+        });
+
+        // one deck against each of several opponents: a run per opponent, played one after another
+        app.post('/api/simulations/start-gauntlet', this.buildAuthMiddleware(), async (req, res, next) => {
+            try {
+                const { format, cardPool, games, parallelGames, processorShare, deck, opponents, opponentDifficulty } = req.body ?? {};
+                if (!simulationFormats.has(format)) {
+                    return res.status(400).json({ success: false, message: 'Simulations are for 1v1 formats: Premier, Eternal or Open' });
+                }
+                if (!EnumHelpers.isEnumValue(cardPool, CardPool)) {
+                    return res.status(400).json({ success: false, message: `Invalid card pool '${cardPool}'` });
+                }
+                if (!Array.isArray(opponents) || opponents.length === 0) {
+                    return res.status(400).json({ success: false, message: 'Choose at least one opponent' });
+                }
+                if (opponents.length > maxGauntletOpponents) {
+                    return res.status(400).json({ success: false, message: `A gauntlet can have at most ${maxGauntletOpponents} opponents` });
+                }
+
+                const tested = await this.prepareSimulationDeckAsync(deck, SimulationSide.A, format, cardPool, res, 0);
+                if (!tested) {
+                    return;
+                }
+
+                const published = new Map(listSimulationOpponents(format).map((opponent) => [opponent.id, opponent]));
+                const requests: ISimulationRunRequest[] = [];
+                for (const requested of opponents) {
+                    // a published list is named by its id; a deck of the user's own comes as a list or a link
+                    const listed = typeof requested?.id === 'string' ? published.get(requested.id) : undefined;
+                    if (typeof requested?.id === 'string' && !listed) {
+                        return res.status(400).json({ success: false, message: `There is no published list '${requested.id}' for this format` });
+                    }
+                    const input = listed
+                        ? { deck: listed.decklist, name: listed.name, difficulty: opponentDifficulty }
+                        : { ...requested, difficulty: requested?.difficulty ?? opponentDifficulty };
+                    const opponent = await this.prepareSimulationDeckAsync(input, SimulationSide.B, format, cardPool, res, 1, listed?.name);
+                    if (!opponent) {
+                        return;
+                    }
+                    requests.push(this.simulationRunRequest(format, tested, opponent, games, parallelGames, processorShare));
+                }
+
+                const runs = simulator().startGauntlet(req.user.getId(), tested.deck.name, requests);
+                res.status(200).json({ success: true, runs });
+            } catch (error) {
+                if (error instanceof SimulationRequestError) {
+                    return res.status(error.status).json({ success: false, message: error.message });
+                }
+                next(error);
+            }
+        });
+
+        // The run (or gauntlet) a changed copy of a deck starts from: the caller's own, named in the body.
+        const variantSource = (userId: string, body: { runId?: unknown; gauntletId?: unknown } | undefined) => {
+            if (typeof body?.gauntletId === 'string') {
+                const runs = simulator().getGauntletDecks(userId, body.gauntletId);
+                return runs.length > 0 ? { gauntletId: body.gauntletId, runs } : null;
+            }
+            const run = typeof body?.runId === 'string' ? simulator().getRunDecks(userId, body.runId) : null;
+            return run ? { gauntletId: undefined as string | undefined, runs: [run] } : null;
+        };
+        const withoutSideMark = (name: string) => name.replace(/ \((A|B)\)$/, '');
+
+        // the decks of a run card by card (of a gauntlet, the deck that was tried): what a changed copy starts from
+        app.post('/api/simulations/deck', this.buildAuthMiddleware(), async (req, res, next) => {
+            try {
+                const source = variantSource(req.user.getId(), req.body);
+                if (!source) {
+                    return res.status(404).json({ success: false, message: 'No such simulation' });
+                }
+                const [first] = source.runs;
+                const decks = [];
+                for (const deck of first.decks.filter((candidate) => !source.gauntletId || candidate.side === SimulationSide.A)) {
+                    decks.push({
+                        side: deck.side,
+                        name: withoutSideMark(deck.name),
+                        difficulty: deck.difficulty,
+                        leader: await this.cardTitleAsync(deck.decklist.leader),
+                        base: await this.cardTitleAsync(deck.decklist.base),
+                        cards: await describeDeckCardsAsync(deck.decklist.deck, this.cardDataGetter),
+                    });
+                }
+                res.status(200).json({
+                    success: true,
+                    format: first.summary.format,
+                    games: first.summary.gamesRequested,
+                    parallelGames: first.summary.parallelGames,
+                    processorShare: first.summary.processorShare ?? 1,
+                    opponents: source.runs.length,
+                    decks,
+                });
+            } catch (error) {
+                next(error);
+            }
+        });
+
+        // cards by name, to put into a changed copy of a deck: with a format and card pool, only the cards legal in them
+        app.post('/api/simulations/card-search', this.buildAuthMiddleware(), async (req, res, next) => {
+            try {
+                const query = typeof req.body?.query === 'string' ? req.body.query.slice(0, 80) : '';
+                const { format, cardPool } = req.body ?? {};
+                const allowed = simulationFormats.has(format) && EnumHelpers.isEnumValue(cardPool, CardPool)
+                    ? new Set(this.deckValidator.getDeckbuildingCandidates(format, cardPool).deckCards)
+                    : undefined;
+                res.status(200).json({ success: true, cards: await searchDeckCardsAsync(query, this.cardDataGetter, allowed) });
+            } catch (error) {
+                next(error);
+            }
+        });
+
+        // a changed copy of a deck from an earlier run, played against the same deck (or, for a gauntlet, the same
+        // opponents) at the same AI levels, so that the two results can be set side by side
+        app.post('/api/simulations/start-variant', this.buildAuthMiddleware(), async (req, res, next) => {
+            try {
+                const { side, cards, cardPool, games, parallelGames, processorShare, name } = req.body ?? {};
+                const source = variantSource(req.user.getId(), req.body);
+                if (!source) {
+                    return res.status(404).json({ success: false, message: 'No such simulation' });
+                }
+                if (!EnumHelpers.isEnumValue(cardPool, CardPool)) {
+                    return res.status(400).json({ success: false, message: `Invalid card pool '${cardPool}'` });
+                }
+
+                const [first] = source.runs;
+                const format = first.summary.format;
+                const changedSide = !source.gauntletId && side === SimulationSide.B ? SimulationSide.B : SimulationSide.A;
+                const original = first.decks.find((deck) => deck.side === changedSide);
+                const { decklist, changes } = await changedDecklistAsync(original.decklist, cards, this.cardDataGetter);
+                const changedName = (typeof name === 'string' && name.trim()) || `${withoutSideMark(original.name).replace(/ \(changed\)$/, '')} (changed)`;
+                const changed = await this.prepareSimulationDeckAsync(
+                    { deck: decklist, name: changedName, difficulty: original.difficulty }, changedSide, format, cardPool, res, changedSide === SimulationSide.A ? 0 : 1, changedName
+                );
+                if (!changed) {
+                    return;
+                }
+
+                const variantOf: ISimulationVariantInfo = { runId: source.gauntletId ? undefined : first.summary.id, gauntletId: source.gauntletId, side: changedSide, changes };
+                const requests: ISimulationRunRequest[] = source.runs.map((run) => {
+                    const otherDeck = run.decks.find((deck) => deck.side !== changedSide);
+                    const otherTitles = run.summary.decks.find((deck) => deck.side !== changedSide);
+                    const other: IPreparedSimulationDeck = {
+                        deck: { ...otherDeck, name: withoutSideMark(otherDeck.name) },
+                        titles: { leader: otherTitles?.leader ?? '', base: otherTitles?.base ?? '' },
+                    };
+                    const [a, b] = changedSide === SimulationSide.A ? [changed, other] : [other, changed];
+                    return {
+                        ...this.simulationRunRequest(format, a, b, games ?? run.summary.gamesRequested, parallelGames ?? run.summary.parallelGames, processorShare ?? run.summary.processorShare ?? 1),
+                        variantOf,
+                    };
+                });
+
+                const runs: ISimulationRunSummary[] = source.gauntletId
+                    ? simulator().startGauntlet(req.user.getId(), changed.deck.name, requests)
+                    : [simulator().startRun(req.user.getId(), requests[0])];
+                res.status(200).json({ success: true, runs });
+            } catch (error) {
+                if (error instanceof SimulationRequestError) {
+                    return res.status(error.status).json({ success: false, message: error.message });
+                }
+                next(error);
+            }
+        });
+
+        app.post('/api/simulations/gauntlet/:id/cancel', this.buildAuthMiddleware(), (req, res) => {
+            const cancelled = simulator().cancelGauntlet(req.user.getId(), String(req.params.id));
+            res.status(cancelled ? 200 : 404).json({ success: cancelled });
+        });
+
+        app.post('/api/simulations/gauntlet/:id/delete', this.buildAuthMiddleware(), (req, res) => {
+            const deleted = simulator().deleteGauntlet(req.user.getId(), String(req.params.id));
+            res.status(deleted ? 200 : 404).json({ success: deleted });
+        });
+    }
+
+    /**
+     * The player's own finished games (see GameHistoryStore), for the My games page. POST, like the simulator's routes,
+     * because an anonymous caller is known by the `user` in the request body.
+     */
+    private registerGameHistoryRoutes(app: express.Application) {
+        // with history off (as in the test suites) the routes answer as for a player with no games
+        app.post('/api/game-history/list', this.buildAuthMiddleware(), (req, res) => {
+            res.status(200).json({ success: true, games: getGameHistoryStore()?.list(req.user.getId()) ?? [] });
+        });
+
+        app.post('/api/game-history/delete', this.buildAuthMiddleware(), (req, res) => {
+            const gameId = typeof req.body?.gameId === 'string' ? req.body.gameId : '';
+            const deleted = gameId !== '' && (getGameHistoryStore()?.remove(req.user.getId(), gameId) ?? false);
+            res.status(deleted ? 200 : 404).json({ success: deleted });
+        });
+
+        app.post('/api/game-history/clear', this.buildAuthMiddleware(), (req, res) => {
+            getGameHistoryStore()?.clear(req.user.getId());
+            res.status(200).json({ success: true });
+        });
+    }
+
+    /** "Title, Subtitle" of the card a decklist entry names, for the simulator's history. */
+    private async cardTitleAsync(entry?: { id: string }): Promise<string> {
+        if (!entry?.id) {
+            return '';
+        }
+        try {
+            const card = await this.cardDataGetter.getCardBySetCodeAsync(entry.id);
+            return card.subtitle ? `${card.title}, ${card.subtitle}` : card.title;
+        } catch {
+            return entry.id;
+        }
+    }
+
+    /**
+     * One deck of a simulation, from what the page sent (`deck` or `swudbLink`, `name`, `difficulty`): fetched,
+     * checked against the format, and named. Null when it cannot be used, the answer then already sent (naming the
+     * deck by `deckIndex`, or by `listName` for a published list).
+     */
+    private async prepareSimulationDeckAsync(
+        requested: { deck?: ISwuDbFormatDecklist; swudbLink?: string; name?: unknown; difficulty?: unknown } | undefined,
+        side: SimulationSide,
+        format: SwuGameFormat,
+        cardPool: CardPool,
+        res: express.Response,
+        deckIndex: number,
+        listName?: string,
+    ): Promise<IPreparedSimulationDeck | null> {
+        const difficulty = parseBotDifficulty(String(requested?.difficulty ?? BotDifficulty.Normal));
+        if (difficulty == null) {
+            res.status(400).json({ success: false, message: `Invalid AI level '${String(requested?.difficulty)}'` });
+            return null;
+        }
+
+        const decklist = await this.resolveDeckInputAsync({ deck: requested?.deck, swudbLink: requested?.swudbLink }, res);
+        if (!decklist) {
+            return null;
+        }
+        const failures = DeckValidator.filterOutSideboardingErrors(this.deckValidator.validateSwuDbDeck(decklist, { format, cardPool }));
+        if (Object.keys(failures).length > 0) {
+            res.status(400).json({
+                success: false,
+                message: listName ? `${listName} is not legal in this format` : `Deck ${side} is not legal in this format`,
+                deckIndex,
+                deckName: listName,
+                errors: failures,
+            });
+            return null;
+        }
+
+        const titles = { leader: await this.cardTitleAsync(decklist.leader), base: await this.cardTitleAsync(decklist.base) };
+        const requestedName = typeof requested?.name === 'string' ? requested.name.trim().slice(0, 60) : '';
+        return {
+            deck: {
+                side,
+                name: requestedName || decklist.metadata?.name?.trim().slice(0, 60) || `Deck ${side}: ${titles.leader}`,
+                decklist,
+                difficulty,
+            },
+            titles,
+        };
+    }
+
+    private simulationRunRequest(
+        format: SwuGameFormat, a: IPreparedSimulationDeck, b: IPreparedSimulationDeck, games: unknown, parallelGames: unknown, processorShare?: unknown,
+    ): ISimulationRunRequest {
+        const decks: [ISimulationDeck, ISimulationDeck] = [{ ...a.deck }, { ...b.deck }];
+
+        // the two names tell the sides apart in the game log, so they must differ
+        if (decks[0].name === decks[1].name) {
+            decks[0].name = `${decks[0].name} (A)`;
+            decks[1].name = `${decks[1].name} (B)`;
+        }
+        return {
+            format,
+            decks,
+            deckTitles: [a.titles, b.titles],
+            games: Number(games),
+            parallelGames: parallelGames == null ? undefined : Number(parallelGames),
+            processorShare: processorShare == null ? undefined : Number(processorShare),
+        };
+    }
+
     // dev only endpoints
     private setupDevAppRoutes(app: express.Application) {
         app.get('/api/test-game-setups', (_, res, next) => {
@@ -2675,7 +3183,7 @@ export class GameServer {
             }
 
             try {
-                const deck = buildTestDecklist(this.deckValidator, { format, cardPool });
+                const deck = buildTestDecklist(this.deckValidator, { format, cardPool, shuffle: req.query.shuffle === 'true', playable: req.query.playable === 'true' });
                 return res.status(200).json({ success: true, deck });
             } catch (err) {
                 return res.status(400).json({ success: false, message: err.message });
@@ -3061,7 +3569,10 @@ export class GameServer {
         format: SwuGameFormat,
         gamesToWinMode: GamesToWinMode,
         isPrivate: boolean,
-        cardPool: CardPool = CardPool.Current
+        cardPool: CardPool = CardPool.Current,
+        maxPlayers = 2,
+        bots: { name: string; difficulty: BotDifficulty; deck: ISwuDbFormatDecklist; playedByCreator?: boolean }[] = [],
+        gameMode: SwuGameMode = SwuGameMode.Standard
     ) {
         if (!user) {
             throw new Error('User must be provided to create a lobby');
@@ -3082,8 +3593,17 @@ export class GameServer {
             this.testGameBuilder
         );
         this.lobbies.set(lobby.id, lobby);
+        lobby.setGameMode(gameMode);
+        lobby.setMaxPlayers(maxPlayers);
         lobby.createLobbyUser(user, deck);
         lobby.setLobbyOwner(user.getId());
+        for (const bot of bots) {
+            if (bot.playedByCreator) {
+                lobby.addControlledSeat(user.getId(), bot.name, bot.deck);
+            } else {
+                lobby.addBotUser(bot.name, bot.difficulty, bot.deck);
+            }
+        }
         this.setUserLobbyMapping(user, lobby.id, UserRole.Player);
     }
 
@@ -3672,6 +4192,7 @@ export class GameServer {
         try {
             await this.taskScope.cancelAsync();
         } finally {
+            this.simulationManager?.shutdown();
             this.queue.shutdown();
             this.matchmakingRetryTask = undefined;
 

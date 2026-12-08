@@ -15,8 +15,27 @@ import {
 import { CARD_IMAGE_CACHE_VERSION } from '@/app/_constants/constants';
 
 export const s3ImageURL = (path: string) => {
+    // SWU-Desktop: with NEXT_PUBLIC_LOCAL_ASSETS_PATH set (e.g. `/swu-assets`), images are read from the local mirror of
+    // the image store under public/ (filled by tools/download-assets.js) instead of from the network
+    const localAssetsPath = process.env.NEXT_PUBLIC_LOCAL_ASSETS_PATH;
+    if (localAssetsPath) {
+        return `${localAssetsPath.replace(/\/$/, '')}/${path}`;
+    }
+
     const s3Bucket = 'https://karabast-data.s3.amazonaws.com/';
     return s3Bucket + path;
+};
+
+/**
+ * SWU-Desktop: an image URL the game server hands out (the default card back and board background) points at the
+ * image store. With a local mirror configured, read the same file from the mirror instead.
+ */
+export const localAssetURL = (url: string | undefined): string | undefined => {
+    const imageStore = 'https://karabast-data.s3.amazonaws.com/';
+    if (url && process.env.NEXT_PUBLIC_LOCAL_ASSETS_PATH && url.startsWith(imageStore)) {
+        return s3ImageURL(url.slice(imageStore.length));
+    }
+    return url;
 };
 
 /**

@@ -17,7 +17,7 @@ export default class RallyingCry extends EventCard {
             title: `Each friendly unit gains ${TextHelper.Raid(2)} this phase`,
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
                 effect: AbilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Raid, amount: 2 }),
-                target: context.player.getArenaUnits()
+                target: context.player.getFriendlyArenaUnits()
             }))
         });
     }

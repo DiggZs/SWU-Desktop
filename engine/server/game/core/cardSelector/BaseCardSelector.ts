@@ -139,7 +139,7 @@ export abstract class BaseCardSelector<TContext extends AbilityContext> {
             if (controller === RelativePlayer.Self) {
                 return context.game.allCards.filter((card) => card.controller === context.player);
             } else if (controller === RelativePlayer.Opponent) {
-                return context.game.allCards.filter((card) => card.controller === context.player.opponent);
+                return context.game.allCards.filter((card) => context.player.isOpponentOf(card.controller));
             }
             return context.game.allCards;
         }
@@ -149,11 +149,24 @@ export abstract class BaseCardSelector<TContext extends AbilityContext> {
             possibleCards = this.zoneFilter.reduce(
                 (array, zoneFilter) => array.concat(this.getCardsForPlayerZones(zoneFilter, context.player, context.game)), possibleCards
             );
+
+            // Doubles ("Friendly Cards"): a teammate's cards in play are friendly too. Their hand, deck, resources and
+            // discard pile stay their own.
+            const teammate = context.player.teammate;
+            if (teammate) {
+                possibleCards = this.zoneFilter.reduce(
+                    // (a selector for any player's cards takes every zone of the teammate, as it does of an opponent)
+                    (array, zoneFilter) => array.concat(this.getCardsForPlayerZones(zoneFilter, teammate, context.game).filter((card) => controller !== RelativePlayer.Self || EnumHelpers.isZoneSharedWithTeammate(card.zoneName))),
+                    possibleCards
+                );
+            }
         }
-        if (controller !== RelativePlayer.Self && context.player.opponent) {
-            possibleCards = this.zoneFilter.reduce(
-                (array, zoneFilter) => array.concat(this.getCardsForPlayerZones(zoneFilter, context.player.opponent, context.game)), possibleCards
-            );
+        if (controller !== RelativePlayer.Self) {
+            for (const opponent of context.player.opponents) {
+                possibleCards = this.zoneFilter.reduce(
+                    (array, zoneFilter) => array.concat(this.getCardsForPlayerZones(zoneFilter, opponent, context.game)), possibleCards
+                );
+            }
         }
 
         possibleCards = this.filterCaptureZones(possibleCards, context);
@@ -228,10 +241,10 @@ export abstract class BaseCardSelector<TContext extends AbilityContext> {
         if (this.checkTarget && !card.canBeTargeted(context, selectedCards)) {
             return false;
         }
-        if (controllerProp === RelativePlayer.Self && card.controller !== context.player) {
+        if (controllerProp === RelativePlayer.Self && !EnumHelpers.isFriendlyCard(card, context.player)) {
             return false;
         }
-        if (controllerProp === RelativePlayer.Opponent && card.controller !== context.player.opponent) {
+        if (controllerProp === RelativePlayer.Opponent && !context.player.isOpponentOf(card.controller)) {
             return false;
         }
         if (!EnumHelpers.cardZoneMatches(card.zoneName, this.zoneFilter)) {

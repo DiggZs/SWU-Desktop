@@ -56,7 +56,7 @@ export abstract class UiPrompt extends BaseStep {
             }
         }
 
-        const completed = this.isComplete();
+        const completed = this.isComplete() || this.abandonIfOnlyEliminatedPlayersAreAsked();
 
         if (completed) {
             this.clearPrompts();
@@ -71,6 +71,24 @@ export abstract class UiPrompt extends BaseStep {
 
     public isComplete(): boolean {
         return this.completed;
+    }
+
+    /**
+     * A prompt that only eliminated players could answer is abandoned (multiplayer, CR 11.3): they make no more choices,
+     * and waiting for one would hold up the players still in the game.
+     */
+    private abandonIfOnlyEliminatedPlayersAreAsked(): boolean {
+        if (!this.game.isMultiplayer) {
+            return false;
+        }
+
+        const askedPlayers = this.game.getPlayers().filter((player) => this.activeCondition(player));
+        if (askedPlayers.length === 0 || askedPlayers.some((player) => !player.eliminated)) {
+            return false;
+        }
+
+        this.complete();
+        return true;
     }
 
     public complete(): void {

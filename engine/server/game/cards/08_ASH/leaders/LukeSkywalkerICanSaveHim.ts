@@ -28,7 +28,7 @@ export default class LukeSkywalkerICanSaveHim extends LeaderUnitCard {
             contextTitle: (context) => `Exhaust ${context.source.title} to heal 1 damage from ${context.event.attack.attacker.title}`,
             when: {
                 onAttackEnd: (event, context) =>
-                    event.attack.attacker.controller === context.player
+                    context.player.isFriendlyTo(event.attack.attacker.controller)
             },
             optional: true,
             immediateEffect: abilityHelper.immediateEffects.conditional({
@@ -49,7 +49,7 @@ export default class LukeSkywalkerICanSaveHim extends LeaderUnitCard {
             contextTitle: (context) => `Heal 2 damage from ${context.event.attack.attacker.title} or from your base`,
             when: {
                 onAttackEnd: (event, context) =>
-                    event.attack.attacker.controller === context.player,
+                    context.player.isFriendlyTo(event.attack.attacker.controller),
             },
             targetResolver: {
                 cardCondition: (card, context) => card === context.player.base || card === context.event.attack.attacker,

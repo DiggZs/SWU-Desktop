@@ -25,7 +25,7 @@ export default class PyrrhicAssault extends EventCard {
                         immediateEffect: AbilityHelper.immediateEffects.damage({ amount: 2 })
                     }
                 }),
-                target: context.player.getArenaUnits()
+                target: context.player.getFriendlyArenaUnits()
             }))
         });
     }

@@ -14,11 +14,12 @@ export default class YouHoldThis extends EventCard {
     public override setupCardAbilities (registrar: IEventAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Choose a friendly non-leader unit. An opponent takes control of it.',
+            chooseOpponent: true,
             targetResolver: {
                 controller: RelativePlayer.Self,
                 cardTypeFilter: WildcardCardType.NonLeaderUnit,
                 immediateEffect: abilityHelper.immediateEffects.takeControlOfUnit((context) => ({
-                    newController: context.player.opponent,
+                    newController: context.opponent,
                 }))
             },
             ifYouDo: (ifYouDoContext) => ({

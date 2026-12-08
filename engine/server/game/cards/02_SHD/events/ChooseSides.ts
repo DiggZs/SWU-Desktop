@@ -28,13 +28,17 @@ export default class ChooseSides extends EventCard {
                     cardTypeFilter: WildcardCardType.NonLeaderUnit,
                     zoneFilter: WildcardZoneName.AnyArena,
                     immediateEffect: AbilityHelper.immediateEffects.simultaneous([
+                        // "exchange control": each unit goes to the other unit's controller. The friendly unit is the
+                        // player's own, so the enemy unit comes to them whichever of the two changes hands first.
                         AbilityHelper.immediateEffects.takeControlOfUnit((context) => ({
                             target: context.targets.friendlyUnit,
-                            newController: context.targets.friendlyUnit.controller.opponent,
+                            newController: context.targets.enemyUnit.controller === context.player
+                                ? context.targets.friendlyUnit.controller
+                                : context.targets.enemyUnit.controller,
                         })),
                         AbilityHelper.immediateEffects.takeControlOfUnit((context) => ({
                             target: context.targets.enemyUnit,
-                            newController: context.targets.enemyUnit.controller.opponent,
+                            newController: context.player,
                         })),
                     ])
                 }

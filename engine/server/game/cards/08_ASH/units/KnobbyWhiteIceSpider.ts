@@ -13,9 +13,9 @@ export default class KnobbyWhiteIceSpider extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'For each enemy unit, give an Advantage token to this unit',
-            contextTitle: (context) => `Give ${context.player.opponent.getArenaUnits().length} Advantage tokens to this unit`,
+            contextTitle: (context) => `Give ${context.player.getEnemyArenaUnits().length} Advantage tokens to this unit`,
             immediateEffect: AbilityHelper.immediateEffects.giveAdvantage((context) => ({
-                amount: context.player.opponent.getArenaUnits().length
+                amount: context.player.getEnemyArenaUnits().length
             }))
         });
     }

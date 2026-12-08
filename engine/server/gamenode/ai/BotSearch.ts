@@ -1,0 +1,826 @@
+import type { Game } from '../../game/core/Game';
+import type { Player } from '../../game/core/Player';
+import type { Card } from '../../game/core/card/Card';
+import { PhaseName } from '../../game/core/Constants';
+import { PromptType } from '../../game/core/gameSteps/PromptInterfaces';
+import type { IButton } from '../../game/core/gameSteps/PromptInterfaces';
+import { GameCommand } from '../SocketCommands';
+import type { BotCommand } from './BotBrain';
+import { BotEvaluator } from './BotEvaluator';
+import type { BotSandbox } from './BotSandbox';
+
+/** How hard a search looks. */
+export interface IBotSearchSettings {
+
+    /**
+     * How many actions ahead it looks at most: 1 is the AI player's own action, 2 adds the opponent's answer, 3 its own
+     * next action, and so on. It looks one action deeper at a time, for as long as there is time.
+     */
+    maxDepth: number;
+
+    /** How many of the lines found at each depth are looked into further; the rest are left out. */
+    beamWidths: number[];
+
+    /** When to stop looking and go with the deepest look that was finished. */
+    budgetMs: number;
+
+    /**
+     * Doubles: whether the AI player's own first action may be left to its teammate (when the rules still allow it),
+     * so that the search weighs the teammate's actions against its own. On by default.
+     */
+    rootHandoff?: boolean;
+
+    /**
+     * Whether the AI player's own first action may be to end its round (pass, or take a counter). Off for a Doubles
+     * player who would rather give the action back to a human teammate than end the round for both. On by default.
+     */
+    rootMayEndRound?: boolean;
+
+    /**
+     * The cards of the copy that the AI player's own first action may start with: those the real game offers it. The
+     * copy does not hold everything about the game, and may offer a card the real game would not take. Any, when left out.
+     */
+    rootCardUuids?: Set<string>;
+
+    /**
+     * Whether a line is judged by where the round ends rather than by where the look stops: from the last action looked
+     * at, every player plays the rest of the round by rule of thumb ({@link IPlayoutPolicy}) and the position is scored
+     * then. Needs a policy to play by.
+     */
+    playsRoundOut?: boolean;
+
+}
+
+/** Plays a line on by rule of thumb, to the end of the round. */
+export interface IPlayoutPolicy {
+
+    /** Called before each line is played on: nothing remembered of the last one applies. */
+    begin: () => void;
+
+    /** The next command of `player`, whom the game is waiting on. Null when there is none to give. */
+    choose: (game: Game, player: Player) => BotCommand | null;
+}
+
+export enum PlanStepKind {
+    Card = 'card',
+    Button = 'button',
+    Advice = 'advice',
+}
+
+/**
+ * One answer to one prompt, kept in a form that can be given again after the game has been rewound (when prompts have
+ * new ids) and in the real game (where the cards have other ids): a card to click, a button by its text, or "whatever
+ * the heuristics say" for prompts the search does not branch on.
+ */
+export interface IPlanStep {
+    playerId: string;
+    kind: PlanStepKind;
+    promptType: string;
+    promptTitle: string;
+    cardUuid?: string;
+    buttonArg?: string;
+    buttonText?: string;
+}
+
+export interface ISearchResult {
+
+    /** The best line's answers, in order, for every player who is asked something while it plays out. */
+    steps: IPlanStep[];
+    score: number;
+    linesTried: number;
+    depthReached: number;
+    elapsedMs: number;
+
+    /** The longest the copy of the game took over one answer, and which answer that was. */
+    slowestStepMs: number;
+    slowestStep: string;
+
+    /** How many lines were played out to the end of the round, and how long that took in all. */
+    playouts: number;
+    playoutMs: number;
+
+
+    /** The first action each finished look settled on, shallowest first. */
+    picks: string[];
+
+    /**
+     * Every first action of the AI player's that the deepest finished look scored, with what it came to for the AI
+     * player there: the line it starts and its score. The best one is {@link steps}.
+     */
+    rootLines: IRootLine[];
+}
+
+export interface IRootLine {
+    steps: IPlanStep[];
+    score: number;
+}
+
+enum LeafKind {
+    GameOver = 'gameOver',
+    RoundOver = 'roundOver',
+    NextAction = 'nextAction',
+}
+
+interface ILeaf {
+    id: number;
+    steps: IPlanStep[];
+    kind: LeafKind;
+    nextActorId: string | null;
+
+    /** What the position at the end of the line is worth, by seat (see {@link BotSearch.scoresOf}). */
+    staticScores: number[];
+
+    /** What the round comes to when it is played out from the end of the line, by seat, once that has been done. */
+    playedOutScores?: number[];
+}
+
+interface INodeResult {
+    scores: number[];
+    steps: IPlanStep[] | null;
+}
+
+/** The buttons of an action window that end the player's round, in the order they are tried. */
+const endOfRoundButtons = ['claimInitiative', 'claimBlast', 'claimPlan', 'pass'];
+const handoffButton = 'teammateActs';
+
+/** Gives the answer the heuristics would give to a prompt that is not an action window. */
+export type PromptAdvisor = (game: Game, player: Player) => BotCommand | null;
+
+/** Tells whether the game is waiting on a player. */
+export type NeedsToAct = (game: Game, player: Player) => boolean;
+
+const maxStepsPerLine = 14;
+const maxLinesPerNode = [40, 24, 14, 10, 8];
+const maxCardOptions = 8;
+
+/**
+ * A menu with more buttons than this is tried with the first few only. A prompt for a number (how many Credit tokens to
+ * pay with, say) is given the one answer the rules of thumb pick, which for Credit tokens is {@link BotCredits}'.
+ */
+const maxButtonOptions = 4;
+
+/** How many lines a position may start for each line it is allowed to keep: most are over quickly, called off or refused. */
+const attemptsPerLine = 4;
+
+/** At the first position a line is needed whatever the time: this many attempts are made for one before giving up. */
+const minRootAttempts = 30;
+const defaultBeamWidth = 2;
+
+/** How many of the AI player's own first actions are played out to the end of the round, at least. */
+const rootPlayoutWidth = 8;
+
+/** A line that is played out stops after this many answers, wherever the round then stands. */
+const maxPlayoutCommands = 160;
+
+/**
+ * Looks ahead from the start of an AI player's action, on a {@link BotSandbox}: every action it could take, with every
+ * way of choosing its targets, then the opponent's best answers to the most promising of them, then its own next action
+ * after those, and so on down to the depth of its settings. Each line is played out with the real rules, and the
+ * position it leads to is scored by a {@link BotEvaluator}; the opponent is assumed to pick the answer that is worst
+ * for the AI player, from what the sandbox holds for them (cards the AI player knows nothing about are never played).
+ *
+ * With more than two players the actions follow the turn order of the game, and who is assumed to want what follows
+ * the way it is won:
+ * - Doubles: a team takes one action a turn, by either of its players. The search weighs the actions of both (the one
+ *   holding the action can leave it to the other, which costs no action). The AI player's teammate picks what is best
+ *   for their team, the two opponents what is worst for it.
+ * - Twin Suns: every opponent picks what is best for themself, by the same scoring the AI player uses, as far as the
+ *   AI player can see their position. They are not assumed to gang up on the AI player.
+ *
+ * It looks one action ahead first, then two, and so on: when time runs out part-way through a deeper look, the answer
+ * of the last finished one stands.
+ *
+ * With {@link IBotSearchSettings.playsRoundOut} the lines at the edge of a look are not scored where they stop: the
+ * rest of the round is played out from there by rule of thumb, for every player, and the score is that of the round's
+ * end. A position in the middle of a round is hard to judge (who still has which attacks to make, what passing now
+ * gives away), the end of one is not, and every line is then judged at the same point.
+ */
+export class BotSearch {
+    private readonly sandbox: BotSandbox;
+    private readonly settings: IBotSearchSettings;
+    private readonly advisor: PromptAdvisor;
+    private readonly needsToAct: NeedsToAct;
+    private readonly playout: IPlayoutPolicy | null;
+
+    private readonly evaluator = new BotEvaluator();
+
+    /** Three or four players, each for themself (Twin Suns): everybody maximizes their own score. */
+    private readonly freeForAll: boolean;
+    private readonly meIndex: number;
+
+    private deadline = 0;
+    private linesTried = 0;
+    private slowestStepMs = 0;
+    private slowestStep = '';
+    private playouts = 0;
+    private playoutMs = 0;
+    private nextLeafId = 0;
+
+    /** How many actions ahead the look in progress goes, and what became of it. */
+    private depthLimit = 1;
+    private depthSeen = 0;
+    private ranOutOfTime = false;
+    private couldGoDeeper = false;
+
+    /** The lines found from each position looked at so far, by the way to it from the start, best first. */
+    private readonly linesByPath = new Map<string, ILeaf[]>();
+
+    /** What the look in progress has found each first action (a line from the start, by its id) to come to. */
+    private readonly lookRootScores = new Map<number, number[]>();
+
+    public constructor(sandbox: BotSandbox, settings: IBotSearchSettings, advisor: PromptAdvisor, needsToAct: NeedsToAct, playout: IPlayoutPolicy | null = null) {
+        this.sandbox = sandbox;
+        this.settings = settings;
+        this.advisor = advisor;
+        this.needsToAct = needsToAct;
+        this.playout = settings.playsRoundOut === true ? playout : null;
+        this.freeForAll = sandbox.game.isMultiplayer && !sandbox.game.isDoubles;
+        this.meIndex = sandbox.game.getPlayers().indexOf(sandbox.me);
+    }
+
+    /** The best line found for the sandbox's player from where the sandbox stands, or null when none could be played. */
+    public run(): ISearchResult | null {
+        const startedAt = Date.now();
+        this.deadline = startedAt + this.settings.budgetMs;
+        this.linesTried = 0;
+        this.linesByPath.clear();
+
+        const rootMark = this.sandbox.mark();
+        let best: INodeResult | null = null;
+        let depthReached = 0;
+        let rootLines: IRootLine[] = [];
+        const picks: string[] = [];
+
+        // Most lines are played once, scored and rewound: their positions are never gone back to, so the copy is spared
+        // keeping a snapshot of the game at each of their actions. Only a line that is looked into further is replayed
+        // with snapshots, since its end is marked (see replayToLookFurther).
+        this.sandbox.game.setSnapshotCapture(false);
+        try {
+            ({ best, depthReached, rootLines } = this.deepen(rootMark, picks));
+        } finally {
+            this.sandbox.game.setSnapshotCapture(true);
+        }
+
+        if (!best) {
+            return null;
+        }
+        return {
+            steps: best.steps,
+            score: best.scores[this.meIndex],
+            linesTried: this.linesTried,
+            depthReached,
+            elapsedMs: Date.now() - startedAt,
+            slowestStepMs: this.slowestStepMs,
+            slowestStep: this.slowestStep,
+            playouts: this.playouts,
+            playoutMs: this.playoutMs,
+            picks,
+            rootLines,
+        };
+    }
+
+    /** Looks one action deeper at a time from `rootMark`, for as long as there is time; the best line of the deepest whole look. */
+    private deepen(rootMark: number, picks: string[]): { best: INodeResult | null; depthReached: number; rootLines: IRootLine[] } {
+        let best: INodeResult | null = null;
+        let depthReached = 0;
+        let rootLines: IRootLine[] = [];
+        for (let depthLimit = 1; depthLimit <= this.settings.maxDepth; depthLimit++) {
+            const lookStartedAt = Date.now();
+            this.depthLimit = depthLimit;
+            this.depthSeen = 0;
+            this.ranOutOfTime = false;
+            this.couldGoDeeper = false;
+            if (depthLimit > 1 && !this.sandbox.rewind(rootMark)) {
+                break;
+            }
+
+            this.lookRootScores.clear();
+            const result = this.searchNode(rootMark, this.sandbox.me.id, 0, '');
+
+            // a look that was cut short has compared lines looked into with lines that were not: the last whole one stands
+            if (this.ranOutOfTime && best) {
+                break;
+            }
+            if (result.steps && result.steps.length > 0) {
+                best = result;
+                depthReached = this.depthSeen;
+                picks.push(this.nameOfAction(result.steps));
+                rootLines = this.rootLinesOfLook();
+            }
+
+            // no line goes on any further, or there is no time for another look (it takes at least as long as the last)
+            const now = Date.now();
+            if (!this.couldGoDeeper || this.ranOutOfTime || this.deadline - now < now - lookStartedAt) {
+                break;
+            }
+        }
+        return { best, depthReached, rootLines };
+    }
+
+    /** Every first action the look just finished has a score for, with the best it found that action to come to. */
+    private rootLinesOfLook(): IRootLine[] {
+        return (this.linesByPath.get('') ?? []).map((leaf) => {
+            const scores = this.lookRootScores.get(leaf.id) ?? leaf.playedOutScores ?? leaf.staticScores;
+            return { steps: leaf.steps, score: scores[this.meIndex] };
+        });
+    }
+
+    /** What a line's action is, in a few words: the card it starts with (after leaving the action to a teammate, if it does). */
+    private nameOfAction(steps: IPlanStep[]): string {
+        const nameOf = (step: IPlanStep) => (step.kind === PlanStepKind.Card
+            ? this.sandbox.game.allCards.find((card) => card.uuid === step.cardUuid)?.internalName ?? 'card'
+            : step.kind === PlanStepKind.Button ? `[${step.buttonArg}]` : 'advice');
+        const first = steps.slice(0, steps[0]?.buttonArg === handoffButton ? 3 : 2);
+        return first.map(nameOf).join('>');
+    }
+
+    /**
+     * What the position the sandbox stands at is worth, by seat. In a free-for-all that is every player's own score, as
+     * far as the AI player can judge it; otherwise only the AI player's own score is filled in (its side's gain is the
+     * other side's loss).
+     *
+     * In a two-player game the way to the position counts as well, for what the board does not show: a unit that was
+     * played with none of its When Played abilities used is on the table like any other, but that part of the card is
+     * gone for good (see {@link BotSandbox.entryBalance}).
+     */
+    private scoresOf(game: Game): number[] {
+        const me = this.sandbox.me;
+        if (!this.freeForAll) {
+            const scores = game.getPlayers().map(() => 0);
+            scores[this.meIndex] = this.evaluator.evaluate(game, me);
+            if (!game.isMultiplayer && !game.isEnded) {
+                scores[this.meIndex] += this.sandbox.entryBalance(me);
+            }
+            return scores;
+        }
+        return this.evaluator.evaluateAll(game, me);
+    }
+
+    /** What a position with `scores` is worth to the player `actorId`, who picks the line that makes this largest. */
+    private valueFor(scores: number[], actorId: string): number {
+        const me = this.sandbox.me;
+        if (actorId === me.id) {
+            return scores[this.meIndex];
+        }
+        if (this.freeForAll) {
+            const index = this.sandbox.game.getPlayers().findIndex((player) => player.id === actorId);
+            return index >= 0 ? scores[index] : -scores[this.meIndex];
+        }
+        return me.teammate?.id === actorId ? scores[this.meIndex] : -scores[this.meIndex];
+    }
+
+    /** Doubles: the teammate that `actor`, at the start of their action, may leave it to; null when they may not. */
+    private handoffPartnerOf(game: Game, actor: Player, depth: number): Player | null {
+        if (!game.isDoubles || game.teammateHandoffs > 0 || !game.canHandActionToTeammate(actor)) {
+            return null;
+        }
+        if (depth === 0 && this.settings.rootHandoff === false) {
+            return null;
+        }
+        return actor.teammate;
+    }
+
+    private timeIsUp(): boolean {
+        return Date.now() >= this.deadline;
+    }
+
+    /**
+     * The value of the position at `mark` with `actorId` to act, and the line that gets it. The sandbox must stand at
+     * `mark` when this is called. `path` names the position by the way to it from the start.
+     */
+    private searchNode(mark: number, actorId: string, depth: number, path: string): INodeResult {
+        this.depthSeen = Math.max(this.depthSeen, depth + 1);
+
+        // an earlier, shallower look has usually been here already
+        let leaves = this.linesByPath.get(path);
+        const isNew = leaves == null;
+        if (!leaves) {
+            const game = this.sandbox.game;
+            const actor = game.getPlayerById(actorId);
+            const partner = actor ? this.handoffPartnerOf(game, actor, depth) : null;
+
+            leaves = this.expand(mark, actorId, depth, null);
+            if (partner && !this.ranOutOfTime && this.sandbox.rewind(mark)) {
+                // the same action, taken by the teammate instead
+                leaves.push(...this.expand(mark, actorId, depth, partner.id));
+            }
+
+            // either member of a team picks for the team, so the lines of both are ranked as the actor's own
+            leaves.sort((a, b) => this.valueFor(b.staticScores, actorId) - this.valueFor(a.staticScores, actorId));
+            if (!this.ranOutOfTime) {
+                this.linesByPath.set(path, leaves);
+            }
+        }
+        if (leaves.length === 0) {
+            const scores = this.sandbox.rewind(mark) ? this.scoresOf(this.sandbox.game) : this.sandbox.game.getPlayers().map(() => 0);
+            return { scores, steps: null };
+        }
+        if (isNew && process.env.BOT_SEARCH_DEBUG === 'true') {
+            const nameOf = (uuid: string) => this.sandbox.game.allCards.find((card) => card.uuid === uuid)?.internalName ?? uuid;
+            for (const leaf of leaves) {
+                // eslint-disable-next-line no-console
+                console.log(`${'  '.repeat(depth)}d${depth} ${leaf.kind} ${leaf.staticScores.map((score) => score.toFixed(1)).join('/')}: ${leaf.steps.map((step) => `${step.playerId === this.sandbox.me.id ? '' : 'opp:'}${step.kind === PlanStepKind.Card ? nameOf(step.cardUuid) : step.kind === PlanStepKind.Button ? `[${step.buttonText}]` : '<advice>'}`).join(' > ')}`);
+            }
+        }
+
+        const beam = leaves.slice(0, this.settings.beamWidths[depth] ?? defaultBeamWidth);
+        const goesOn = (leaf: ILeaf) => leaf.kind === LeafKind.NextAction && leaf.nextActorId != null;
+        if (depth + 1 >= this.depthLimit) {
+            this.couldGoDeeper ||= beam.some(goesOn);
+            return this.playout ? this.playOutEdge(mark, leaves, actorId, depth) : { scores: leaves[0].staticScores, steps: leaves[0].steps };
+        }
+
+        let best: INodeResult | null = null;
+        for (const leaf of beam) {
+            let scores = leaf.staticScores;
+            if (goesOn(leaf)) {
+                if (this.timeIsUp()) {
+                    this.ranOutOfTime = true;
+                }
+                if (this.ranOutOfTime) {
+                    break;
+                }
+                if (!this.sandbox.rewind(mark) || !this.replayToLookFurther(leaf.steps)) {
+                    continue;
+                }
+                scores = this.searchNode(this.sandbox.mark(), leaf.nextActorId, depth + 1, `${path}/${leaf.id}`).scores;
+            } else if (leaf.playedOutScores) {
+                scores = leaf.playedOutScores;
+            }
+            if (depth === 0) {
+                this.lookRootScores.set(leaf.id, scores);
+            }
+            if (!best || this.valueFor(scores, actorId) > this.valueFor(best.scores, actorId)) {
+                best = { scores, steps: leaf.steps };
+            }
+        }
+        return best ?? { scores: leaves[0].staticScores, steps: leaves[0].steps };
+    }
+
+    /**
+     * The edge of a look, when lines are played out: the most promising of the lines from the position at `mark` are
+     * each played to the end of the round, and the one that comes out best for `actorId` is the position's value. The
+     * lines are left in that order (played out ones first), so that a deeper look goes on from the ones that held up.
+     */
+    private playOutEdge(mark: number, leaves: ILeaf[], actorId: string, depth: number): INodeResult {
+        const width = Math.max(this.settings.beamWidths[depth] ?? defaultBeamWidth, depth === 0 ? rootPlayoutWidth : 0);
+        for (const leaf of leaves.slice(0, width)) {
+            if (leaf.playedOutScores) {
+                continue;
+            }
+            if (leaf.kind === LeafKind.GameOver || leaf.kind === LeafKind.RoundOver) {
+                // the game, or the part of it that is played out, ends with this line
+                leaf.playedOutScores = leaf.staticScores;
+                continue;
+            }
+            if (this.timeIsUp()) {
+                this.ranOutOfTime = true;
+            }
+            const scores = this.ranOutOfTime ? null : this.playOut(mark, leaf);
+            if (!scores) {
+                break;
+            }
+            leaf.playedOutScores = scores;
+        }
+
+        const valueOf = (leaf: ILeaf) => this.valueFor(leaf.playedOutScores ?? leaf.staticScores, actorId);
+        leaves.sort((a, b) => ((a.playedOutScores ? 0 : 1) - (b.playedOutScores ? 0 : 1)) || (valueOf(b) - valueOf(a)));
+        return { scores: leaves[0].playedOutScores ?? leaves[0].staticScores, steps: leaves[0].steps };
+    }
+
+    /**
+     * Plays the round out from the end of `leaf`, a line from the position at `mark`, with every player choosing by
+     * rule of thumb, and scores where that ends. Null when time ran out on the way.
+     */
+    private playOut(mark: number, leaf: ILeaf): number[] | null {
+        if (!this.sandbox.rewind(mark) || !this.replay(leaf.steps)) {
+            return leaf.staticScores;
+        }
+
+        const startedAt = Date.now();
+        const game = this.sandbox.game;
+        this.playout.begin();
+        for (let commands = 0; commands < maxPlayoutCommands; commands++) {
+            if (game.isEnded) {
+                break;
+            }
+            if (game.currentPhase !== PhaseName.Action) {
+                break;
+            }
+            const waitingOn = this.playerToAnswer(game);
+            if (!waitingOn) {
+                break;
+            }
+            if (commands % 8 === 7 && this.timeIsUp()) {
+                this.ranOutOfTime = true;
+                this.playoutMs += Date.now() - startedAt;
+                return null;
+            }
+
+            const command = this.playout.choose(game, waitingOn);
+            if (!command) {
+                break;
+            }
+            if (!this.sandbox.apply(waitingOn.id, command)) {
+                // the copy of the game failed on it: what it holds now is not a position to score
+                this.playoutMs += Date.now() - startedAt;
+                return leaf.staticScores;
+            }
+        }
+        this.playouts++;
+        this.playoutMs += Date.now() - startedAt;
+        return this.scoresOf(game);
+    }
+
+    /**
+     * Every way `actorId` can spend the action that starts at `mark`: each card they can act with, each way of choosing
+     * among what its prompts offer, plus passing and taking a counter. Each is played to the end of the action and
+     * scored there. The sandbox must stand at `mark` when this is called.
+     *
+     * With `partnerId` (Doubles) the lines are those of the actor's teammate instead: each starts with the actor
+     * leaving the action to them, which is not an action itself.
+     */
+    private expand(mark: number, holderId: string, depth: number, partnerId: string | null): ILeaf[] {
+        const game = this.sandbox.game;
+        const startSignature = this.signatureOf(game);
+        const maxLines = maxLinesPerNode[Math.min(depth, maxLinesPerNode.length - 1)];
+        const leaves: ILeaf[] = [];
+        const actorId = partnerId ?? holderId;
+
+        // the steps every line starts with before the action proper
+        const lead: IPlanStep[] = [];
+        if (partnerId != null) {
+            const handoff = this.handoffStep(game.getPlayerById(holderId));
+            if (!handoff) {
+                return leaves;
+            }
+            lead.push(handoff);
+        }
+        const pending: IPlanStep[][] = [lead];
+        let atMark = lead.length === 0;
+
+        let attempts = 0;
+        while (pending.length > 0 && leaves.length < maxLines && attempts < maxLines * attemptsPerLine) {
+            // out of time. Only the first position goes on a little without a line, since without one there is no plan
+            if (this.timeIsUp() && (leaves.length > 0 || depth > 0 || attempts >= minRootAttempts)) {
+                this.ranOutOfTime = true;
+                break;
+            }
+            attempts++;
+
+            // The line that parts from the first one earliest comes next (of several, the most promising), so that every
+            // action gets a line before any action gets its second: an action with many ways of paying or many targets
+            // would otherwise use up all the lines this position is allowed.
+            let next = pending.length - 1;
+            for (let i = pending.length - 2; i >= 0; i--) {
+                if (pending[i].length < pending[next].length) {
+                    next = i;
+                }
+            }
+            const steps = pending.splice(next, 1)[0].slice();
+            if (!atMark && (!this.sandbox.rewind(mark) || !this.replay(steps))) {
+                atMark = false;
+                continue;
+            }
+            atMark = false;
+
+            // play the line on from here, taking the first choice at each prompt and queueing the others
+            for (;;) {
+                const waitingOn = this.playerToAnswer(game);
+                const atActionWindow = waitingOn != null && waitingOn.promptState.promptType === PromptType.ActionWindow;
+                const lineIsOver = game.isEnded || game.currentPhase !== PhaseName.Action || atActionWindow;
+
+                if (steps.length > lead.length && lineIsOver) {
+                    // an action that was called off part-way has done nothing: not a line worth keeping
+                    const calledOff = atActionWindow && waitingOn.id === actorId && this.signatureOf(game) === startSignature;
+                    if (!calledOff) {
+                        this.linesTried++;
+                        leaves.push({
+                            id: this.nextLeafId++,
+                            steps,
+                            kind: game.isEnded ? LeafKind.GameOver : (atActionWindow ? LeafKind.NextAction : LeafKind.RoundOver),
+                            nextActorId: atActionWindow ? waitingOn.id : null,
+                            staticScores: this.scoresOf(game),
+                        });
+                    }
+                    break;
+                }
+                if (waitingOn == null || steps.length >= maxStepsPerLine) {
+                    break;
+                }
+
+                const isActionStart = steps.length === lead.length;
+                if (isActionStart && waitingOn.id !== actorId) {
+                    break;
+                }
+                const options = this.optionsFor(game, waitingOn, waitingOn.id === actorId, isActionStart, depth);
+                if (options.length === 0) {
+                    break;
+                }
+                for (let i = options.length - 1; i >= 1; i--) {
+                    pending.push([...steps, options[i]]);
+                }
+
+                const before = this.promptFingerprint(waitingOn);
+                steps.push(options[0]);
+                if (!this.applyStep(options[0])) {
+                    break;
+                }
+
+                // the answer was refused: the prompt is as it was
+                const stillWaitingOn = this.playerToAnswer(game);
+                if (stillWaitingOn === waitingOn && this.promptFingerprint(waitingOn) === before) {
+                    break;
+                }
+            }
+        }
+        return leaves;
+    }
+
+    /** What the prompt in front of `player` offers, most promising first. */
+    private optionsFor(game: Game, player: Player, isActor: boolean, isActionStart: boolean, depth: number): IPlanStep[] {
+        const state = player.promptState;
+        const base = { playerId: player.id, promptType: String(state.promptType ?? ''), promptTitle: String(state.promptTitle ?? '') };
+        const advice: IPlanStep = { ...base, kind: PlanStepKind.Advice };
+        // an ability that would do nothing is offered with a warning: never worth an action
+        const buttons = (state.buttons as IButton[]).filter((button) => !button.disabled && button.text !== 'Use it anyway' && !button.text.startsWith('(No effect)'));
+        const buttonStep = (button: IButton): IPlanStep => ({ ...base, kind: PlanStepKind.Button, buttonArg: String(button.arg), buttonText: button.text });
+        const cardStep = (card: Card): IPlanStep => ({ ...base, kind: PlanStepKind.Card, cardUuid: card.uuid });
+
+        if (isActionStart) {
+            // a card the AI player knows nothing about is not one it can expect to be played
+            const offered = depth === 0 && player === this.sandbox.me ? this.settings.rootCardUuids : undefined;
+            const options = (state.selectableCards as Card[])
+                .filter((card) => !this.sandbox.isUnknown(card.uuid) && (offered == null || offered.has(card.uuid)))
+                .map(cardStep);
+            if (depth > 0 || this.settings.rootMayEndRound !== false) {
+                for (const arg of endOfRoundButtons) {
+                    const button = buttons.find((candidate) => candidate.arg === arg);
+                    if (button) {
+                        options.push(buttonStep(button));
+                    }
+                }
+            }
+            return options;
+        }
+
+        // another player's choice in the middle of the action, and prompts with too many answers to try each: one answer
+        const isSimpleChoice = state.distributeAmongTargets == null && state.displayCards.length === 0 && state.selectNumber == null &&
+          state.dropdownListOptions.length === 0 && state.promptType !== PromptType.Resource && (state.selectedCards ?? []).length === 0;
+        if (!isActor || !isSimpleChoice) {
+            return this.advisor(game, player) ? [advice] : [];
+        }
+
+        const options: IPlanStep[] = [];
+        const advised = this.advisor(game, player);
+        const advisedCardUuid = advised?.[0] === GameCommand.CardClicked ? String(advised[1]) : null;
+        const advisedButtonArg = advised && advised[0] !== GameCommand.CardClicked ? String(advised[1]) : null;
+
+        const cards = (state.selectableCards as Card[]).slice(0, maxCardOptions);
+        const advisedCard = cards.find((card) => card.uuid === advisedCardUuid);
+        if (advisedCard) {
+            options.push(cardStep(advisedCard));
+        }
+        const advisedButton = buttons.find((button) => String(button.arg) === advisedButtonArg);
+        if (advisedButton && advisedButton.arg !== 'cancel' && advisedButton.text !== 'Cancel') {
+            options.push(buttonStep(advisedButton));
+        }
+        if (options.length === 0 && advised) {
+            options.push(advice);
+        }
+        for (const card of cards) {
+            if (card !== advisedCard) {
+                options.push(cardStep(card));
+            }
+        }
+        const otherButtons = buttons.filter((button) => button !== advisedButton && button.arg !== 'cancel' && button.text !== 'Cancel');
+        for (const button of otherButtons.slice(0, maxButtonOptions)) {
+            options.push(buttonStep(button));
+        }
+        return options;
+    }
+
+    /** Doubles: the step by which `holder`, at the start of their action, leaves it to their teammate. */
+    private handoffStep(holder: Player | undefined): IPlanStep | null {
+        const state = holder?.promptState;
+        if (!state || state.promptType !== PromptType.ActionWindow) {
+            return null;
+        }
+        const button = (state.buttons as IButton[]).find((candidate) => candidate.arg === handoffButton && !candidate.disabled);
+        if (!button) {
+            return null;
+        }
+        return {
+            playerId: holder.id,
+            promptType: String(state.promptType ?? ''),
+            promptTitle: String(state.promptTitle ?? ''),
+            kind: PlanStepKind.Button,
+            buttonArg: String(button.arg),
+            buttonText: button.text,
+        };
+    }
+
+    /** Plays `steps` from where the sandbox stands. False when one of them can no longer be given. */
+    private replay(steps: IPlanStep[]): boolean {
+        for (const step of steps) {
+            if (!this.applyStep(step)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * {@link replay}, for a line whose end is looked into further: the end of the line is marked, so the snapshot the
+     * copy takes there must hold the game (see {@link run}).
+     */
+    private replayToLookFurther(steps: IPlanStep[]): boolean {
+        const game = this.sandbox.game;
+        game.setSnapshotCapture(true);
+        try {
+            return this.replay(steps);
+        } finally {
+            game.setSnapshotCapture(false);
+        }
+    }
+
+    private applyStep(step: IPlanStep): boolean {
+        const game = this.sandbox.game;
+        const player = game.getPlayerById(step.playerId);
+        if (!player || !this.needsToAct(game, player)) {
+            return false;
+        }
+
+        const startedAt = Date.now();
+        const command = BotSearch.commandFor(step, game, player, this.advisor, step.cardUuid);
+        const applied = command != null && this.sandbox.apply(player.id, command);
+        const took = Date.now() - startedAt;
+        if (took > this.slowestStepMs) {
+            const card = step.cardUuid != null ? game.allCards.find((candidate) => candidate.uuid === step.cardUuid) : null;
+            this.slowestStepMs = took;
+            this.slowestStep = `${card?.internalName ?? step.buttonText ?? (command ? command.join(' ') : 'advice')} at '${step.promptTitle}'`;
+        }
+        return applied;
+    }
+
+    /**
+     * The command that gives `step` as an answer to the prompt now in front of `player`, or null when that prompt does
+     * not take it. `cardUuid` is the step's card in this game (the real game knows it by another id).
+     */
+    public static commandFor(step: IPlanStep, game: Game, player: Player, advisor: PromptAdvisor, cardUuid: string | undefined): BotCommand | null {
+        const state = player.promptState;
+        if (String(state.promptType ?? '') !== step.promptType) {
+            return null;
+        }
+
+        switch (step.kind) {
+            case PlanStepKind.Card:
+                return cardUuid != null && (state.selectableCards as Card[]).some((card) => card.uuid === cardUuid)
+                    ? [GameCommand.CardClicked, cardUuid]
+                    : null;
+            case PlanStepKind.Button: {
+                const buttons = (state.buttons as IButton[]).filter((button) => !button.disabled && button.text === step.buttonText);
+                const button = buttons.find((candidate) => String(candidate.arg) === step.buttonArg) ?? buttons[0];
+                if (!button) {
+                    return null;
+                }
+                const command = (button.command as GameCommand) || GameCommand.MenuButton;
+                return [command, button.arg, (button as unknown as { uuid?: string }).uuid ?? state.promptUuid];
+            }
+            default:
+                return advisor(game, player);
+        }
+    }
+
+    /** The player the game is waiting on, if any. */
+    private playerToAnswer(game: Game): Player | null {
+        return game.getPlayers().find((player) => this.needsToAct(game, player)) ?? null;
+    }
+
+    private promptFingerprint(player: Player): string {
+        const state = player.promptState;
+        return `${state.promptUuid}|${(state.selectedCards ?? []).length}|${state.selectableCards.length}|${state.buttons.length}`;
+    }
+
+    /** A summary of the board that changes whenever an action has really done something. */
+    private signatureOf(game: Game): string {
+        const parts: (string | number)[] = [game.roundNumber, game.isInitiativeClaimed ? 1 : 0];
+        for (const player of game.getPlayers()) {
+            try {
+                parts.push(
+                    player.hand.length, player.drawDeck.length, player.discard.length, player.resources.length,
+                    player.readyResourceCount, player.base?.damage ?? 0, player.passedActionPhase ? 1 : 0
+                );
+                for (const leader of player.getAllDeckLeaders() as unknown as { zoneName: string; exhausted?: boolean }[]) {
+                    parts.push(`${leader.zoneName}${leader.exhausted ? 'x' : ''}`);
+                }
+                for (const unit of player.getArenaUnits() as unknown as { uuid: string; damage?: number; exhausted?: boolean; upgrades?: unknown[]; getPower?: () => number }[]) {
+                    parts.push(`${unit.uuid}:${unit.damage ?? 0}:${unit.exhausted ? 'x' : ''}:${unit.upgrades?.length ?? 0}:${unit.getPower?.() ?? ''}`);
+                }
+            } catch {
+                parts.push('?');
+            }
+        }
+        return parts.join('|');
+    }
+}

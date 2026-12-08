@@ -16,7 +16,7 @@ export default class SavageOpressYouMustHaveYourRevenge extends LeaderUnitCard {
         registrar.addConstantAbility({
             title: `Each friendly unit with the most power among friendly units gains ${TextHelper.Overwhelm}`,
             matchTarget: (card, context) => {
-                return card.isUnit() && card.getPower() === context.player.getArenaUnits().map((x) => x.getPower())
+                return card.isUnit() && card.getPower() === context.player.getFriendlyArenaUnits().map((x) => x.getPower())
                     .reduce((p, c) => (p > c ? p : c), 0);
             },
             ongoingEffect: AbilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Overwhelm })
@@ -26,7 +26,7 @@ export default class SavageOpressYouMustHaveYourRevenge extends LeaderUnitCard {
     protected override setupLeaderUnitSideAbilities(registrar: ILeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: `Each other friendly unit gains ${TextHelper.Overwhelm}`,
-            matchTarget: (card, context) => card.isUnit() && card.controller === context.player && card !== context.source,
+            matchTarget: (card, context) => card.isUnit() && context.player.isFriendlyTo(card.controller) && card !== context.source,
             ongoingEffect: AbilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Overwhelm })
         });
     }

@@ -22,7 +22,7 @@ export default class HK47ExclamationDieMeatbag extends NonLeaderUnitCard {
                     const defeated = cardStates.getLastKnownProperties(event.cardRef);
                     return defeated.isUnit() &&
                       defeated.wasInPlay() &&
-                      defeated.controller !== context.player;
+                      !context.player.isFriendlyTo(defeated.controller);
                 }
             },
             immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({

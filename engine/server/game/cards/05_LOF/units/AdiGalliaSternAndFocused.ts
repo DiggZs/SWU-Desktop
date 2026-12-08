@@ -15,11 +15,11 @@ export default class AdiGalliaSternAndFocused extends NonLeaderUnitCard {
         registrar.addTriggeredAbility({
             title: 'Deal 1 damage to that player\'s base',
             when: {
-                onCardPlayed: (event, context) => event.player !== context.player && event.cardTypeWhenInPlay === CardType.Event,
+                onCardPlayed: (event, context) => !context.player.isFriendlyTo(event.player) && event.cardTypeWhenInPlay === CardType.Event,
             },
             immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
                 amount: 1,
-                target: context.player.opponent.base,
+                target: context.event.player.base,
             }))
         });
     }

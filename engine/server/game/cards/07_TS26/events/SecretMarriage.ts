@@ -24,7 +24,7 @@ export default class SecretMarriage extends EventCard {
             },
             ifYouDo: (thenContext) => ({
                 title: 'Draw a card',
-                ifYouDoCondition: (context) => thenContext.target.some((x) => x.controller !== context.player),
+                ifYouDoCondition: (context) => thenContext.target.some((x) => !context.player.isFriendlyTo(x.controller)),
                 immediateEffect: abilityHelper.immediateEffects.draw()
             })
         });

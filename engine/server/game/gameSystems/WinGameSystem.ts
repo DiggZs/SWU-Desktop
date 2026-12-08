@@ -18,7 +18,8 @@ export class WinGameSystem<TContext extends AbilityContext = AbilityContext> ext
         const context = event.context;
 
         context.game.addMessage(event.gameWinMessage.format, ...event.gameWinMessage.args);
-        context.game.endGame(event.player, event.endGameReason);
+        // Doubles: if one teammate wins the game through a card ability, they both win
+        context.game.endGame((event.player as Player).team.length > 1 ? (event.player as Player).team : event.player, event.endGameReason);
     }
 
     public override defaultTargets(context: TContext): Player[] {

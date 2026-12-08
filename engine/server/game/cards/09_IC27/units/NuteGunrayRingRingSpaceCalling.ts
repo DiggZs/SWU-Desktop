@@ -15,7 +15,7 @@ export default class NuteGunrayRingRingSpaceCalling extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: `Each other friendly ${TextHelper.Trait.Separatist} unit gains ${TextHelper.Restore(1)}`,
-            matchTarget: (card, context) => card.isUnit() && card.controller === context.player && card !== context.source && card.hasSomeTrait(Trait.Separatist),
+            matchTarget: (card, context) => card.isUnit() && context.player.isFriendlyTo(card.controller) && card !== context.source && card.hasSomeTrait(Trait.Separatist),
             ongoingEffect: AbilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Restore, amount: 1 })
         });
     }

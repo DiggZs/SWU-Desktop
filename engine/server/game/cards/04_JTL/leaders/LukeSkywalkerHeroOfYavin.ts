@@ -49,7 +49,7 @@ export default class LukeSkywalkerHeroOfYavin extends LeaderUnitCard {
                 onCardDefeated: (event, context) =>
                     event.card === context.source &&
                     event.defeatSource.type === DefeatSourceType.Ability &&
-                    event.defeatSource.player !== context.player
+                    !context.player.isFriendlyTo(event.defeatSource.player)
             }
         });
 

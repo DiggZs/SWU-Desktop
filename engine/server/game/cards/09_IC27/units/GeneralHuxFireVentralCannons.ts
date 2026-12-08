@@ -15,7 +15,7 @@ export default class GeneralHuxFireVentralCannons extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: `Each other friendly ${TextHelper.Trait.FirstOrder} unit gets +1/+0 and gains ${TextHelper.Overwhelm}`,
-            matchTarget: (card, context) => card.isUnit() && card.controller === context.player && card !== context.source && card.hasSomeTrait(Trait.FirstOrder),
+            matchTarget: (card, context) => card.isUnit() && context.player.isFriendlyTo(card.controller) && card !== context.source && card.hasSomeTrait(Trait.FirstOrder),
             ongoingEffect: [abilityHelper.ongoingEffects.modifyStats({ power: 1, hp: 0 }), abilityHelper.ongoingEffects.gainKeyword(KeywordName.Overwhelm)]
         });
     }

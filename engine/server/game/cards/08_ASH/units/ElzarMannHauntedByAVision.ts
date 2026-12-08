@@ -23,6 +23,7 @@ export default class ElzarMannHauntedByAVision extends NonLeaderUnitCard {
 
         registrar.addWhenPlayedAbility({
             title: 'Distribute up to 5 Advantage tokens among other friendly units',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.distributeAdvantageAmong({
                 amountToDistribute: 5,
                 canChooseNoTargets: true,
@@ -36,7 +37,7 @@ export default class ElzarMannHauntedByAVision extends NonLeaderUnitCard {
                 ifYouDoCondition: () => ifYouDoContext.events[0].totalDistributed > 0,
                 immediateEffect: AbilityHelper.immediateEffects.deckSearch({
                     activePromptTitle: 'Reveal and draw an event',
-                    target: ifYouDoContext.player.opponent,
+                    target: ifYouDoContext.opponent,
                     searchCount: 2 * ifYouDoContext.events[0].totalDistributed,
                     selectCount: 1,
                     cardCondition: (card) => card.isEvent(),

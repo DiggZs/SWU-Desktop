@@ -11,7 +11,7 @@ import React, {
 } from 'react';
 import io, { Socket } from 'socket.io-client';
 import { useUser } from './User.context';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { usePopup } from './Popup.context';
 import { PopupButton, PopupSource } from '@/app/_components/_sharedcomponents/Popup/Popup.types';
 import { ZoneName } from '../_constants/constants';
@@ -26,7 +26,9 @@ import { getInitiativePlayerChoice } from '@/app/_components/Gameboard/_subcompo
 import { useGameMessages, IMessageDelta, IMessageRetransmit } from '@/app/_hooks/useGameMessages';
 import { IChatEntry } from '@/app/_components/_sharedcomponents/Chat/ChatTypes';
 import { useErrorScreen } from '@/app/_contexts/ErrorScreen.context';
+import { getLocalPlayerName } from '@/app/_utils/ServerAndLocalStorageUtils';
 import { IOngoingEffectSummary } from '@/app/_components/_sharedcomponents/Cards/CardTypes';
+import { isDebugGameStateEnabled } from '@/app/_utils/debug';
 
 export interface IGameContextType {
     gameState: any;
@@ -38,7 +40,14 @@ export interface IGameContextType {
     sendMessage: (message: string, args?: any[]) => void;
     sendGameMessage: (args: any[]) => void;
     getOpponent: (player: string) => string;
+    getOpponents: (player: string) => string[];
     connectedPlayer: string;
+
+    /**
+     * The id this client is connected as. It differs from `connectedPlayer` only while the player also plays their
+     * teammate's seat (Doubles), when `connectedPlayer` is whichever of the two seats is being shown.
+     */
+    ownPlayerId: string;
     sendLobbyMessage: (args: any[]) => void;
     resetStates: () => void;
     getConnectedPlayerPrompt: () => any;
@@ -61,6 +70,15 @@ export interface IGameContextType {
 
 const GameContext = createContext<IGameContextType | undefined>(undefined);
 
+/**
+ * The seat a game state is drawn from. A player who also plays their teammate's seat (Doubles) is sent the state of
+ * whichever of the two has to act, named in `viewAsPlayerId`; everyone else is shown their own.
+ */
+const shownSeatOf = (gameState: any, connectedPlayerId: string): string => {
+    const shownSeat = gameState?.viewAsPlayerId;
+    return shownSeat && gameState.players?.[shownSeat] ? shownSeat : connectedPlayerId;
+};
+
 export const GameProvider = ({ children }: { children: ReactNode }) => {
     const [gameState, setGameState] = useState<any>(null);
     const lastGameIdRef = useRef<string | null>(null);
@@ -77,6 +95,7 @@ export const GameProvider = ({ children }: { children: ReactNode }) => {
     const { user, anonymousUserId } = useUser();
     const [isSpectator, setIsSpectator] = useState<boolean>(false);
     const searchParams = useSearchParams();
+    const pathname = usePathname();
     const router = useRouter();
     // owned here because each prompt state starts or clears it as it arrives; GameStateProvider reads and fills it in
     const distributionPrompt = useDistributionPrompt();
@@ -217,7 +236,7 @@ export const GameProvider = ({ children }: { children: ReactNode }) => {
                     buttons,
                     source: PopupSource.PromptState,
                     // in the mulligan, the player without the initiative is shown what the player with it has chosen
-                    initiativePlayerChoice: getInitiativePlayerChoice(promptState),
+                    initiativePlayerChoice: getInitiativePlayerChoice(promptState, Object.keys(gameState.players).length > 2),
                 });
             }
             else if (promptType === 'number' && selectNumber && menuTitle && promptUuid && !selectCardMode) {
@@ -317,7 +336,7 @@ export const GameProvider = ({ children }: { children: ReactNode }) => {
             ? null
             : user
                 ? { id: user.id, username: user.username }
-                : { username: 'anonymous '+anonymousUserId?.substring(0,6), id: anonymousUserId };
+                : { username: getLocalPlayerName(), id: anonymousUserId };
         const newSocket = io(`${process.env.NEXT_PUBLIC_ROOT_URL}`, {
             path: '/ws',
             query: {
@@ -384,11 +403,12 @@ export const GameProvider = ({ children }: { children: ReactNode }) => {
             }
             
             setGameState(gameState);
-            if (process.env.NODE_ENV === 'development') {
+            if (isDebugGameStateEnabled()) {
                 const byteSize = new TextEncoder().encode(JSON.stringify(gameState)).length;
                 console.log(`Game state received (${byteSize} bytes):`, gameState);
             }
-            handleGameStatePopups(gameState, connectedPlayerId, isSpectatorMode);
+            // a player who also plays their teammate's seat is sent the state of whichever seat has to act
+            handleGameStatePopups(gameState, shownSeatOf(gameState, connectedPlayerId), isSpectatorMode);
         });
 
         newSocket.on('retransmitResponse', (retransmit: IMessageRetransmit) => {
@@ -401,7 +421,7 @@ export const GameProvider = ({ children }: { children: ReactNode }) => {
         newSocket.on('lobbystate', (lobbyState: any) => {
             setQueueMatchmakingStatus(null);
             setLobbyState(lobbyState);
-            if (process.env.NODE_ENV === 'development') {
+            if (isDebugGameStateEnabled()) {
                 console.log('Lobby state received:', lobbyState);
             }
         })
@@ -485,7 +505,8 @@ export const GameProvider = ({ children }: { children: ReactNode }) => {
             gameState={gameState}
             lobbyState={lobbyState}
             gameMessages={gameMessages}
-            connectedPlayer={connectedPlayer}
+            connectedPlayer={pathname === '/GameBoard' ? shownSeatOf(gameState, connectedPlayer) : connectedPlayer}
+            ownPlayerId={connectedPlayer}
             isSpectator={isSpectator}
             emitGameMessage={emitGameMessage}
             distributionPrompt={distributionPrompt}
@@ -528,6 +549,9 @@ interface IGameStateProviderProps {
     lobbyState?: any;
     gameMessages?: IChatEntry[];
     connectedPlayer: string;
+
+    /** The id the client is connected as, when that is not the seat being shown. */
+    ownPlayerId?: string;
     isSpectator?: boolean;
 
     /** Sends a message on the `game` socket event, as is: the distribution is already filled in. */
@@ -551,6 +575,7 @@ export const GameStateProvider = ({
     lobbyState = null,
     gameMessages = [],
     connectedPlayer,
+    ownPlayerId = connectedPlayer,
     isSpectator = false,
     emitGameMessage,
     distributionPrompt,
@@ -583,6 +608,18 @@ export const GameStateProvider = ({
             return lobbyState.users.find((p: any) => p.id !== player)?.id || '';
         }
         return '';
+    };
+
+    /** Every other player, in turn order starting with the one who acts after `player`. */
+    const getOpponents = (player: string): string[] => {
+        const ids: string[] = gameState
+            ? Object.keys(gameState.players)
+            : (lobbyState?.users ?? []).map((p: any) => p.id);
+        const index = ids.indexOf(player);
+        if (index === -1) {
+            return ids.filter((id) => id !== player);
+        }
+        return [...ids.slice(index + 1), ...ids.slice(0, index)];
     };
 
     const isAnonymousPlayer = (player: string): boolean => {
@@ -621,7 +658,9 @@ export const GameStateProvider = ({
                 lobbyState,
                 sendGameMessage,
                 connectedPlayer,
+                ownPlayerId,
                 getOpponent,
+                getOpponents,
                 getConnectedPlayerPrompt,
                 updateDistributionPrompt,
                 distributionPromptData,

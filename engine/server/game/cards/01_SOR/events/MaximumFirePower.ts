@@ -26,7 +26,7 @@ export default class MaximumFirePower extends EventCard {
                     dependsOn: 'firstImperial',
                     zoneFilter: WildcardZoneName.AnyArena,
                     cardTypeFilter: WildcardCardType.Unit,
-                    cardCondition: (_, context) => (context.player.hasSomeArenaUnit({ trait: Trait.Imperial })),
+                    cardCondition: (_, context) => (context.player.hasSomeFriendlyArenaUnit({ trait: Trait.Imperial })),
                     immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
                         amount: context.targets.firstImperial.getPower(),
                         source: context.targets.firstImperial,

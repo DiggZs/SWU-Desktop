@@ -125,6 +125,27 @@ export const routeAuthManifest: readonly IRouteAuthRow[] = [
     { method: 'post', path: '/api/join-lobby', access: 'anonymous-ok', unauthenticated: served(404, { success: false, message: 'Lobby not found' }) },
     { method: 'post', path: '/api/enter-queue', access: 'anonymous-ok', unauthenticated: served(400, { success: false }) },
 
+    // the deck simulator: each caller sees and runs only their own simulations, so an unknown id is a 404
+    { method: 'post', path: '/api/simulations/settings', access: 'anonymous-ok', unauthenticated: served(200) },
+    { method: 'post', path: '/api/simulations/list', access: 'anonymous-ok', unauthenticated: served(200) },
+    { method: 'post', path: '/api/simulations/:id/view', access: 'anonymous-ok', unauthenticated: served(404, { success: false }) },
+    { method: 'post', path: '/api/simulations/:id/cancel', access: 'anonymous-ok', unauthenticated: served(404, { success: false }) },
+    { method: 'post', path: '/api/simulations/:id/delete', access: 'anonymous-ok', unauthenticated: served(404, { success: false }) },
+    { method: 'post', path: '/api/simulations/start', access: 'anonymous-ok', unauthenticated: served(400, { success: false }) },
+    { method: 'post', path: '/api/simulations/opponents', access: 'anonymous-ok', unauthenticated: served(400, { success: false }) },
+    { method: 'post', path: '/api/simulations/card-images', access: 'anonymous-ok', unauthenticated: served(200, { success: true }) },
+    { method: 'post', path: '/api/simulations/start-gauntlet', access: 'anonymous-ok', unauthenticated: served(400, { success: false }) },
+    { method: 'post', path: '/api/simulations/deck', access: 'anonymous-ok', unauthenticated: served(404, { success: false }) },
+    { method: 'post', path: '/api/simulations/card-search', access: 'anonymous-ok', unauthenticated: served(200, { success: true }) },
+    { method: 'post', path: '/api/simulations/start-variant', access: 'anonymous-ok', unauthenticated: served(404, { success: false }) },
+    { method: 'post', path: '/api/simulations/gauntlet/:id/cancel', access: 'anonymous-ok', unauthenticated: served(404, { success: false }) },
+    { method: 'post', path: '/api/simulations/gauntlet/:id/delete', access: 'anonymous-ok', unauthenticated: served(404, { success: false }) },
+
+    // the player's own game history: each caller sees and changes only their own games
+    { method: 'post', path: '/api/game-history/list', access: 'anonymous-ok', unauthenticated: served(200, { success: true }) },
+    { method: 'post', path: '/api/game-history/delete', access: 'anonymous-ok', unauthenticated: served(404, { success: false }) },
+    { method: 'post', path: '/api/game-history/clear', access: 'anonymous-ok', unauthenticated: served(200, { success: true }) },
+
     { method: 'get', path: '/api/health', access: 'public', unauthenticated: served(200) },
     { method: 'get', path: '/api/all-leaders', access: 'public', unauthenticated: served(200) },
 

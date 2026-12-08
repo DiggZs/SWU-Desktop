@@ -55,6 +55,7 @@ const undoScenarioSpecsWithOwnHarness = [
     'RegroupResourceUndo',
     'SnapshotTypes',
     'UndoConfirmation',
+    'UndoGameEnd',
 ];
 
 /**

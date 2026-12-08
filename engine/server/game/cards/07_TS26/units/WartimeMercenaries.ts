@@ -14,6 +14,7 @@ export default class WartimeMercenaries extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addWhenDefeatedAbility({
             title: 'Give an Experience token to a unit',
+            chooseOpponent: true,
             targetResolver: {
                 choosingPlayer: RelativePlayer.Opponent,
                 cardTypeFilter: WildcardCardType.Unit,

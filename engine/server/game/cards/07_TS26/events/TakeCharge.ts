@@ -15,7 +15,7 @@ export default class TakeCharge extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, abilityHelper: IAbilityHelper): void {
         registrar.addDecreaseCostAbility({
             title: `This event costs ${TextHelper.resource(1)} less to play for each friendly leader unit`,
-            amount: (_, player) => player.getArenaUnits({ condition: (c) => c.isLeaderUnit() }).length,
+            amount: (_, player) => player.getFriendlyArenaUnits({ condition: (c) => c.isLeaderUnit() }).length,
         });
 
         registrar.setEventAbility({

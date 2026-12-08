@@ -17,7 +17,7 @@ export default class _4LOMBountyHunterForHire extends NonLeaderUnitCard {
             title: `Each friendly unit named Zuckuss gets +1/+1 and gains ${TextHelper.Ambush}`,
             targetController: RelativePlayer.Self,
             targetCardTypeFilter: WildcardCardType.Unit,
-            matchTarget: (card, context) => card.controller === context.player && card.title === 'Zuckuss',
+            matchTarget: (card, context) => context.player.isFriendlyTo(card.controller) && card.title === 'Zuckuss',
             ongoingEffect: [
                 AbilityHelper.ongoingEffects.modifyStats({ power: 1, hp: 1 }),
                 AbilityHelper.ongoingEffects.gainKeyword(KeywordName.Ambush),

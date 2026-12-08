@@ -29,9 +29,9 @@ export default class LothalInsurgent extends NonLeaderUnitCard {
                         (cardPlay.card !== context.source || cardPlay.inPlayId !== context.source.inPlayId)
                 ),
                 onTrue: AbilityHelper.immediateEffects.sequential([
-                    AbilityHelper.immediateEffects.draw((context) => ({ target: context.player.opponent })),
+                    AbilityHelper.immediateEffects.draw((context) => ({ target: context.player.opponents })),
                     AbilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({
-                        target: context.player.opponent,
+                        target: context.player.opponents,
                         amount: 1,
                         random: true
                     }))

@@ -17,7 +17,7 @@ export default class CloneCommanderCodyLoyaltoTheRepublic extends NonLeaderUnitC
             when: {
                 onUnitEntersPlay: (event, context) =>
                     event.card !== context.source &&
-                    event.card.controller === context.player &&
+                    context.player.isFriendlyTo(event.card.controller) &&
                     event.card.hasSomeTrait(Trait.Republic)
             },
             immediateEffect: abilityHelper.immediateEffects.giveExperience((context) => ({

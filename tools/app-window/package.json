@@ -1,0 +1,11 @@
+{
+  "name": "swu-desktop-window",
+  "productName": "SWU Desktop",
+  "description": "The SWU Desktop app window (started by tools/launcher.js)",
+  "version": "1.0.0",
+  "private": true,
+  "main": "main.js",
+  "dependencies": {
+    "electron": "45.6.1"
+  }
+}

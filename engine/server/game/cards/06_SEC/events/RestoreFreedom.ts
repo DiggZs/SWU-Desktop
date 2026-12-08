@@ -22,7 +22,7 @@ export default class RestoreFreedom extends EventCard {
                 zoneFilter: ZoneName.Hand,
                 controller: RelativePlayer.Self,
                 immediateEffect: AbilityHelper.immediateEffects.playCardFromHand((context) => {
-                    const heroismAspectCount = context.player.getArenaUnits({})
+                    const heroismAspectCount = context.player.getFriendlyArenaUnits({})
                         .map((x) => x.aspects)
                         .flat()
                         .filter((x) => x === Aspect.Heroism).length;

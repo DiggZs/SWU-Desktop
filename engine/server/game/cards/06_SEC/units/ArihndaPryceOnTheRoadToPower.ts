@@ -25,7 +25,7 @@ export default class ArihndaPryceOnTheRoadToPower extends NonLeaderUnitCard {
                 title: 'Deal 4 damage to each enemy base',
                 immediateEffect: abilityHelper.immediateEffects.damage((context) => ({
                     amount: 4,
-                    target: context.player.opponent.base
+                    target: context.player.opponents.map((opponent) => opponent.base)
                 }))
             }
         });

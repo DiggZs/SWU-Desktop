@@ -80,7 +80,7 @@ export abstract class CardAbility extends CardAbilityStep {
             case RelativePlayer.Self:
                 return context.player === context.source.controller;
             case RelativePlayer.Opponent:
-                return context.player === context.source.controller.opponent;
+                return context.source.controller.isOpponentOf(context.player);
             default:
                 Contract.fail(`Unexpected value for relative player: ${this.canBeTriggeredBy}`);
         }

@@ -15,7 +15,7 @@ export default class CloneCombatSquadron extends NonLeaderUnitCard {
         registrar.addConstantAbility({
             title: 'This unit gets +1/+1 for each other friendly space unit.',
             ongoingEffect: AbilityHelper.ongoingEffects.modifyStats((target) => {
-                const spaceArenaUnitCount = target.controller.getArenaUnits({
+                const spaceArenaUnitCount = target.controller.getFriendlyArenaUnits({
                     condition: (card) => card.zone.name === ZoneName.SpaceArena,
                     otherThan: target
                 }).length;

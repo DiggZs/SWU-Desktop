@@ -5,6 +5,18 @@ import type { Game } from '../../Game';
 import { PreResolvedOptionalChoice } from '../AbilityResolver';
 import type { IResolutionChoice } from '../PromptInterfaces';
 import { TriggerWindowBase } from './TriggerWindowBase';
+import type { BountyAbility } from '../../../abilities/keyword/BountyAbility';
+import { TextHelper } from '../../utils/TextHelper';
+
+/** The Bounty `context` belongs to, when its controller has yet to choose who collects it (CR Bounty 13.f) */
+function bountyAwaitingCollectorChoice(context: TriggeredAbilityContext): BountyAbility | null {
+    if (!('needsCollectorChoice' in context.ability)) {
+        return null;
+    }
+    // (BountyAbility is not imported as a value: it extends TriggeredAbilityBase, which this window's module graph loads first)
+    const ability = context.ability as unknown as BountyAbility;
+    return ability.needsCollectorChoice(context) ? ability : null;
+}
 
 export class TriggeredAbilityWindow extends TriggerWindowBase {
     public constructor(
@@ -27,6 +39,24 @@ export class TriggeredAbilityWindow extends TriggerWindowBase {
     }
 
     protected resolveAbility(context: TriggeredAbilityContext, preResolvedOptional?: PreResolvedOptionalChoice) {
+        // a Bounty on a unit its controller defeated or captured: they first choose which opponent collects it (CR Bounty 13.f)
+        const ability = bountyAwaitingCollectorChoice(context);
+        if (ability) {
+            const opponents = context.player.opponents;
+            this.game.promptWithHandlerMenu(context.player, {
+                activePromptTitle: `Choose an opponent to collect the ${TextHelper.Bounty} on ${context.source.title}`,
+                waitingPromptTitle: `Waiting for opponent to choose who collects a ${TextHelper.Bounty}`,
+                context,
+                source: context.source,
+                choices: opponents.map((opponent) => opponent.name),
+                handlers: opponents.map((opponent) => () => {
+                    this.resolveAbility(ability.createCollectorContext(context, opponent));
+                    return true;
+                }),
+            });
+            return;
+        }
+
         // Triggered abilities can't be cancelled once they resolve (an optional one is declined via its
         // "Pass" button), so suppress the spurious "Cancel" button that a top-level resolver would show.
         const resolver = this.game.resolveAbility(context, ['player'], false, preResolvedOptional);
@@ -50,6 +80,11 @@ export class TriggeredAbilityWindow extends TriggerWindowBase {
             return choice;
         }
 
+        // the controller of a Bounty unit does not collect it themself; they choose who does, and that player decides
+        if (bountyAwaitingCollectorChoice(context)) {
+            return choice;
+        }
+
         return {
             ...choice,
             optional: {
@@ -59,6 +94,18 @@ export class TriggeredAbilityWindow extends TriggerWindowBase {
                   (context.ability.isAttackAction() ? 'Pass attack' : 'Pass'),
             },
         };
+    }
+
+    /**
+     * A player who has asked to confirm their triggers ({@link Player.confirmTriggers}) clicks every one of them, the last
+     * one left included, so that none goes by unseen. A trigger that would do nothing is not worth a click, and a group
+     * of like triggers already asks how to resolve it.
+     */
+    protected override asksBeforeResolvingOnly(choice: IResolutionChoice): boolean {
+        return this.currentlyResolvingPlayer?.confirmTriggers === true &&
+          !this.game.isSimulation &&
+          choice.count == null &&
+          choice.hasLegalEffects();
     }
 
     public override toString() {

@@ -78,6 +78,26 @@ export const retrieveDecksForUser = async <T extends 'stored' | 'display' = 'sto
  * @param {Object} user - Optional user object
  * @return {Object} The user object to use in payloads
  */
+const localPlayerNameKey = 'swuDesktop.playerName';
+const defaultLocalPlayerName = 'Player';
+
+/** SWU Desktop: the name the person playing on this computer is shown under (there are no accounts to take it from). */
+export const getLocalPlayerName = (): string => {
+    if (typeof localStorage === 'undefined') {
+        return defaultLocalPlayerName;
+    }
+    return localStorage.getItem(localPlayerNameKey)?.trim() || defaultLocalPlayerName;
+};
+
+export const setLocalPlayerName = (name: string): void => {
+    const cleaned = name.replace(/\s+/g, ' ').trim().slice(0, 20);
+    if (cleaned) {
+        localStorage.setItem(localPlayerNameKey, cleaned);
+    } else {
+        localStorage.removeItem(localPlayerNameKey);
+    }
+};
+
 export const getUserPayload = (user: IUser | null): object => {
     if (user) {
         return { id: user.id, username: user.username };
@@ -86,7 +106,7 @@ export const getUserPayload = (user: IUser | null): object => {
     const anonymousId = localStorage.getItem('anonymousUserId');
     return {
         id: anonymousId,
-        username: 'anonymous ' + anonymousId?.substring(0, 6),
+        username: getLocalPlayerName(),
     };
 }
 

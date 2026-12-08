@@ -13,7 +13,8 @@ export default class BabwaVenomorBurningKashyyyk extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'An opponent creates a Beast token',
-            immediateEffect: abilityHelper.immediateEffects.createBeast((context) => ({ target: context.player.opponent }))
+            chooseOpponent: true,
+            immediateEffect: abilityHelper.immediateEffects.createBeast((context) => ({ target: context.opponent }))
         });
     }
 }

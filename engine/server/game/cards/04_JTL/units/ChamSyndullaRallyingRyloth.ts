@@ -15,7 +15,7 @@ export default class ChamSyndullaRallyingRyloth extends NonLeaderUnitCard {
             title: 'Put the top card of your deck into play as a resource',
             optional: true,
             immediateEffect: AbilityHelper.immediateEffects.conditional({
-                condition: (context) => context.player.resources.length < context.player.opponent.resources.length,
+                condition: (context) => context.player.opponents.some((opponent) => context.player.resources.length < opponent.resources.length),
                 onTrue: AbilityHelper.immediateEffects.resourceCard((context) => ({
                     target: context.player.getTopCardOfDeck(),
                 })),

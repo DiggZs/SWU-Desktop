@@ -148,6 +148,8 @@ export abstract class PlayEventActionBase extends PlayCardAction {
         to.targets = from.targets;
         to.select = from.select;
         to.selects = from.selects;
+        // the opponent named during early targeting is "the opponent" when the event resolves (CR 11.4.2)
+        to.chosenOpponent = from.chosenOpponent;
     }
 
     public moveEventToDiscard(context: PlayCardContext) {

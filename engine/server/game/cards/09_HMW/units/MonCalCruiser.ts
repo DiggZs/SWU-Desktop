@@ -14,6 +14,7 @@ export default class MonCalCruiser extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'Attack with a unit. It gets +2/+0 for this attack or Look at an opponent\'s hand. You may discard a card from it. If you do, they draw a card.',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.chooseModalEffects(() => ({
                 amountOfChoices: 1,
                 choices: {
@@ -26,10 +27,10 @@ export default class MonCalCruiser extends NonLeaderUnitCard {
                     }),
                     ['Look at an opponent\'s hand']: AbilityHelper.immediateEffects.lookAtAndSelectCard((context) => ({
                         activePromptTitle: 'You may discard a card from your opponent\'s hand. If you do, they draw a card',
-                        target: context.player.opponent.hand,
+                        target: context.opponent.hand,
                         immediateEffect: AbilityHelper.immediateEffects.sequential([
                             AbilityHelper.immediateEffects.discardSpecificCard(),
-                            AbilityHelper.immediateEffects.draw((context) => ({ target: context.player.opponent }))
+                            AbilityHelper.immediateEffects.draw((context) => ({ target: context.opponent }))
                         ])
                     }))
                 }

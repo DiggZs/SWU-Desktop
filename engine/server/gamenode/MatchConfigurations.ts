@@ -47,7 +47,7 @@ export const queueFormatKeys = combinationsOf([
  * The custom lobbies a player may create: each format with the card pools and best-of modes it can be played in.
  * `create-lobby` refuses anything else. The client's `LobbyFormatConfigs` (`forceteki-client`, `_constants/constants.ts`)
  * decides what the create-lobby form offers, which must be a subset of this. A Faux Suns lobby also needs the
- * `fauxSunsAccess` feature flag.
+ * `fauxSunsAccess` feature flag and a Twin Suns lobby the `twinSunsAccess` one.
  */
 export const lobbyFormatKeys = combinationsOf([
     { format: SwuGameFormat.Premier, cardPools: [CardPool.Current, CardPool.NextSet], gamesToWinModes: bothBestOfModes },
@@ -55,6 +55,8 @@ export const lobbyFormatKeys = combinationsOf([
     { format: SwuGameFormat.Open, cardPools: [CardPool.Unlimited], gamesToWinModes: bothBestOfModes },
     { format: SwuGameFormat.Limited, cardPools: [CardPool.Current, CardPool.NextSet, CardPool.Unlimited], gamesToWinModes: bothBestOfModes },
     { format: SwuGameFormat.FauxSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: bothBestOfModes },
+    // 3-4 player Twin Suns: a single game only, since a best-of series has no clear meaning with several players
+    { format: SwuGameFormat.TwinSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne] },
 ]);
 
 /** Whether there is a matchmaking queue for this combination; the values may be anything a request sent. */

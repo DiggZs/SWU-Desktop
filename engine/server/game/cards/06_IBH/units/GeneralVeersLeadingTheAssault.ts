@@ -15,10 +15,11 @@ export default class GeneralVeersLeadingTheAssault extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: `If you control a ${TextHelper.Vigilance} unit, deal 2 damage to an enemy base and heal 2 damage from your base`,
+            chooseOpponent: true,
             immediateEffect: abilityHelper.immediateEffects.conditional({
                 condition: (context) => context.player.hasSomeArenaUnit({ aspect: Aspect.Vigilance }),
                 onTrue: abilityHelper.immediateEffects.simultaneous([
-                    abilityHelper.immediateEffects.damage((context) => ({ amount: 2, target: context.player.opponent.base })),
+                    abilityHelper.immediateEffects.damage((context) => ({ amount: 2, target: context.opponent.base })),
                     abilityHelper.immediateEffects.heal((context) => ({ amount: 2, target: context.player.base }))
                 ])
             }),

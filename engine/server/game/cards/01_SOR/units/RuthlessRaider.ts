@@ -14,6 +14,7 @@ export default class RuthlessRaider extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addTriggeredAbility({
             title: 'Deal 2 damage to an enemy base and 2 damage to an enemy unit',
+            chooseOpponent: true,
             when: {
                 whenPlayed: true,
                 whenDefeated: true
@@ -24,7 +25,7 @@ export default class RuthlessRaider extends NonLeaderUnitCard {
                     controller: RelativePlayer.Opponent,
                     immediateEffect: AbilityHelper.immediateEffects.damage({ amount: 2 })
                 }),
-                AbilityHelper.immediateEffects.damage((context) => ({ amount: 2, target: context.player.opponent.base }))
+                AbilityHelper.immediateEffects.damage((context) => ({ amount: 2, target: context.opponent.base }))
             ])
         });
     }

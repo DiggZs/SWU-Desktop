@@ -12,7 +12,7 @@ export default class ThePurgilKingLeadingTheJourney extends NonLeaderUnitCard {
     }
 
     private getDrawAmount(context: AbilityContext) {
-        return context.player.getArenaUnits().filter((card) => card.remainingHp >= 7).length;
+        return context.player.getFriendlyArenaUnits().filter((card) => card.remainingHp >= 7).length;
     }
 
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {

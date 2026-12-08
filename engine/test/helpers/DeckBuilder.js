@@ -7,8 +7,8 @@ const { setCodeToString } = require('../../server/Util.js');
 const { Deck } = require('../../server/utils/deck/Deck.js');
 
 // defaults to fill in with if not explicitly provided by the test case
-const defaultLeader = { 1: 'darth-vader#dark-lord-of-the-sith', 2: 'luke-skywalker#faithful-friend' };
-const defaultBase = { 1: 'kestro-city', 2: 'administrators-tower' };
+const defaultLeader = { 1: 'darth-vader#dark-lord-of-the-sith', 2: 'luke-skywalker#faithful-friend', 3: 'sabine-wren#galvanized-revolutionary', 4: 'iden-versio#inferno-squad-commander' };
+const defaultBase = { 1: 'kestro-city', 2: 'administrators-tower', 3: 'echo-base', 4: 'capital-city' };
 const playerCardProperties = ['groundArena', 'spaceArena', 'hand', 'resources', 'deck', 'discard', 'leader', 'secondLeader', 'base', 'opponentAttachedUpgrades', 'unitsCapturedByOpponent'];
 const deckFillerCard = 'underworld-thug';
 const defaultResourceCount = 20;
@@ -35,7 +35,11 @@ class DeckBuilder {
         }
     }
 
-    getOwnedCards(playerNumber, playerOptions, oppOptions, arena = 'anyArena') {
+    /**
+     * @param otherSeatOptions at a table of 3 or 4, the options of the seats other than this one and `oppOptions`: a
+     *   captured unit they hold belongs to this player when its `owner` names this seat
+     */
+    getOwnedCards(playerNumber, playerOptions, oppOptions, arena = 'anyArena', otherSeatOptions = []) {
         let { groundArena, spaceArena, ...playerCards } = playerOptions;
 
         let opponentAttachedUpgrades = [];
@@ -73,13 +77,11 @@ class DeckBuilder {
 
         // A player could potentially capture their own units (after a take control) - so we have to check all arenas for both
         // players and check ownership. By default, we assume that the opponent is the owner of a captured card if undefined
+        const ownedHere = (owner) => owner?.endsWith(playerNumber);
         let capturedCards = [
-            ...this.getCapturedUnitsFromCard(playerOptions.base, (owner) => owner?.endsWith(playerNumber)),
-            ...this.getCapturedUnitsFromArena(playerOptions.groundArena, (owner) => owner?.endsWith(playerNumber)),
-            ...this.getCapturedUnitsFromArena(playerOptions.spaceArena, (owner) => owner?.endsWith(playerNumber)),
-            ...this.getCapturedUnitsFromCard(oppOptions.base, (owner) => owner === undefined || owner.endsWith(playerNumber)),
-            ...this.getCapturedUnitsFromArena(oppOptions.groundArena, (owner) => owner === undefined || owner.endsWith(playerNumber)),
-            ...this.getCapturedUnitsFromArena(oppOptions.spaceArena, (owner) => owner === undefined || owner.endsWith(playerNumber)),
+            ...this.getCapturedUnitsFromCaptors(playerOptions, ownedHere),
+            ...this.getCapturedUnitsFromCaptors(oppOptions, (owner) => owner === undefined || owner.endsWith(playerNumber)),
+            ...otherSeatOptions.flatMap((options) => this.getCapturedUnitsFromCaptors(options, ownedHere)),
         ];
 
         playerCards.unitsCapturedByOpponent = capturedCards;
@@ -162,8 +164,11 @@ class DeckBuilder {
 
         inPlayCards = inPlayCards.concat(this.getInPlayCardsForArena(playerCards.groundArena));
         inPlayCards = inPlayCards.concat(this.getInPlayCardsForArena(playerCards.spaceArena));
-        inPlayCards = inPlayCards.concat(this.getUpgradesFromCard(playerCards.leader));
-        inPlayCards = inPlayCards.concat(this.getUpgradesFromCard(playerCards.base));
+        // tokens on a leader or a base are generated when it is set up, like those on units: they are not deck cards
+        const deckUpgradesOf = (card) => this.getUpgradesFromCard(card).filter((upgrade) => !Util.isTokenUpgrade(upgrade));
+        inPlayCards = inPlayCards.concat(deckUpgradesOf(playerCards.leader));
+        inPlayCards = inPlayCards.concat(deckUpgradesOf(playerCards.secondLeader));
+        inPlayCards = inPlayCards.concat(deckUpgradesOf(playerCards.base));
 
         // Collect all the cards together
         deckCards = deckCards.concat(inPlayCards);
@@ -372,6 +377,20 @@ class DeckBuilder {
         }
 
         return false;
+    }
+
+    /** The captured units held by a player's base, leaders (deployed as units) and units, whose owner passes `ownerFilter`. */
+    getCapturedUnitsFromCaptors(options, ownerFilter) {
+        if (!options) {
+            return [];
+        }
+        return [
+            ...this.getCapturedUnitsFromCard(options.base, ownerFilter),
+            ...this.getCapturedUnitsFromCard(options.leader, ownerFilter),
+            ...this.getCapturedUnitsFromCard(options.secondLeader, ownerFilter),
+            ...this.getCapturedUnitsFromArena(options.groundArena, ownerFilter),
+            ...this.getCapturedUnitsFromArena(options.spaceArena, ownerFilter),
+        ];
     }
 
     getCapturedUnitsFromArena(arenaList, ownerFilter = () => true) {

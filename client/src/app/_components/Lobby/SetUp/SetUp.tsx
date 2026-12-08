@@ -98,7 +98,7 @@ const SetUp: React.FC = ({
 
     return (
         <Box sx={styles.boxContainer}>
-            <Typography sx={styles.lobbyTextStyle}>KARABAST</Typography>
+            <Typography sx={styles.lobbyTextStyle}>SWU DESKTOP</Typography>
             {showBo3ScoreCard ? (
                 <Bo3ScoreCard 
                     owner={lobbyState ? lobbyState.lobbyOwnerId === connectedPlayer : false} 

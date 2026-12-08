@@ -18,11 +18,11 @@ export default class FocusDeterminesReality extends EventCard {
             immediateEffect: AbilityHelper.immediateEffects.simultaneous([
                 AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
                     effect: AbilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Raid, amount: 1 }),
-                    target: context.player.getArenaUnits({ trait: Trait.Force })
+                    target: context.player.getFriendlyArenaUnits({ trait: Trait.Force })
                 })),
                 AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
                     effect: AbilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Saboteur }),
-                    target: context.player.getArenaUnits({ trait: Trait.Force })
+                    target: context.player.getFriendlyArenaUnits({ trait: Trait.Force })
                 }))
             ])
         });

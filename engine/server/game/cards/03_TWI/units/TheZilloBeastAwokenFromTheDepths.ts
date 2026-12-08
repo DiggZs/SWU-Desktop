@@ -15,7 +15,7 @@ export default class TheZilloBeastAwokenFromTheDepths extends NonLeaderUnitCard 
         registrar.addWhenPlayedAbility({
             title: 'Give each enemy ground unit -5/-0 for this phase',
             immediateEffect: abilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
-                target: context.player.opponent.getArenaUnits({ arena: ZoneName.GroundArena }),
+                target: context.player.getEnemyArenaUnits({ arena: ZoneName.GroundArena }),
                 effect: abilityHelper.ongoingEffects.modifyStats({ power: -5, hp: 0 })
             })),
         });

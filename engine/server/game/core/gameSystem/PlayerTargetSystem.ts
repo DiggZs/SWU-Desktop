@@ -22,7 +22,7 @@ export abstract class PlayerTargetSystem<TContext extends AbilityContext = Abili
     }
 
     public override defaultTargets(context: TContext): Player[] {
-        return context.player ? [context.player.opponent] : [];
+        return context.player ? [context.opponent] : [];
     }
 
     public override checkEventCondition(event, additionalProperties: Partial<TProperties>): boolean {

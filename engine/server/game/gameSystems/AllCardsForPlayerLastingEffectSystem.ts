@@ -67,6 +67,8 @@ export class AllCardsForPlayerLastingEffectSystem<TContext extends AbilityContex
         const effectProperties: (target: Player) => IOngoingAllCardsForPlayerEffectProps = (target) => ({
             matchTarget,
             targetController: EnumHelpers.asRelativePlayer(target, context.source.controller),
+            // a lasting effect is aimed at this player alone, not at every opponent (CR 11.4.2)
+            targetPlayer: target,
             cardTargetMode,
             isLastingEffect: true,
             ability: context.ability,

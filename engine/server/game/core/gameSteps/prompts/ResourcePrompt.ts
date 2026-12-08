@@ -58,17 +58,27 @@ export class ResourcePrompt extends InitiativePlayerFirstPrompt {
         });
     }
 
-    protected override initiativePlayerChoiceProperties(): Partial<IPlayerPromptStateProperties> {
-        const initiativePlayer = this.game.initiativePlayer;
-
-        if (!this.initiativePlayerHasChosen()) {
+    protected override initiativePlayerChoiceProperties(player: Player): Partial<IPlayerPromptStateProperties> {
+        if (!this.earlierPlayersHaveChosen(player)) {
             return {
-                promptDescription: 'Your opponent has not chosen yet',
+                promptDescription: this.game.isMultiplayer ? 'The players before you have not all chosen yet' : 'Your opponent has not chosen yet',
                 opponentResourceChoice: OpponentResourceChoice.NotChosen,
             };
         }
 
-        const count = this.selectedCards[initiativePlayer.name].length;
+        if (this.game.isMultiplayer) {
+            const describe = (earlier: Player) => {
+                const resourced = this.selectedCards[earlier.name].length;
+                return resourced === 0 ? `${earlier.name} has passed resourcing` : `${earlier.name} has resourced ${resourced === 1 ? 'a card' : `${resourced} cards`}`;
+            };
+            return {
+                promptDescription: this.playersBefore(player).map(describe)
+                    .join('; '),
+                opponentResourceChoice: this.selectedCards[this.previousPlayer(player).name].length === 0 ? OpponentResourceChoice.Passed : OpponentResourceChoice.Resourced,
+            };
+        }
+
+        const count = this.selectedCards[this.previousPlayer(player).name].length;
         if (count === 0) {
             return {
                 promptDescription: 'Your opponent has passed resourcing',

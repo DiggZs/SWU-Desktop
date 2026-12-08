@@ -6,6 +6,9 @@ import { TargetMode, WildcardCardType } from '../../../core/Constants';
 import type { AbilityContext } from '../../../core/ability/AbilityContext';
 import { CostAdjustType } from '../../../core/cost/CostAdjuster';
 import type { IPlayableCard } from '../../../core/card/baseClasses/PlayableOrDeployableCard';
+import type { Player } from '../../../core/Player';
+import type { TriggeredAbilityContext } from '../../../core/ability/TriggeredAbilityContext';
+import type { IIfYouDoAbilityPropsWithSystems } from '../../../Interfaces';
 
 export default class VermillionQirasAuctionHouse extends NonLeaderUnitCard {
     protected override getImplementationId() {
@@ -16,7 +19,6 @@ export default class VermillionQirasAuctionHouse extends NonLeaderUnitCard {
     }
 
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper): void {
-        // TSTODO: This wacky ability will be even wackier in Twin Suns
         registrar.addWhenAttackEndsAbility({
             title: 'Reveal the top card of a deck',
             attackerMustSurvive: true,
@@ -29,10 +31,13 @@ export default class VermillionQirasAuctionHouse extends NonLeaderUnitCard {
                         useDisplayPrompt: true,
                         target: context.player.getTopCardOfDeck(),
                     }),
-                    ['Opponent\'s deck']: AbilityHelper.immediateEffects.reveal({
-                        useDisplayPrompt: true,
-                        target: context.player.opponent.getTopCardOfDeck(),
-                    })
+                    ...Object.fromEntries(context.player.opponents.map((opponent) => [
+                        context.game.isMultiplayer ? `${opponent.name}'s deck` : 'Opponent\'s deck',
+                        AbilityHelper.immediateEffects.reveal({
+                            useDisplayPrompt: true,
+                            target: opponent.getTopCardOfDeck(),
+                        })
+                    ]))
                 })
             },
             ifYouDo: (outerContext) => ({
@@ -51,17 +56,41 @@ export default class VermillionQirasAuctionHouse extends NonLeaderUnitCard {
                         playAsType: WildcardCardType.Any,
                         adjustCost: { costAdjustType: CostAdjustType.Free },
                     }),
-                    ifYouDo: {
-                        title: `Create ${this.getRevealedCard(outerContext).cost} Credit tokens`,
-                        canBeTriggeredBy: EnumHelpers.asRelativePlayer(innerContext.target.opponent, outerContext.player),
-                        immediateEffect: AbilityHelper.immediateEffects.createCreditToken({
-                            target: innerContext.target.opponent,
-                            amount: this.getRevealedCard(outerContext).cost,
-                        })
-                    }
+                    ifYouDo: this.buildDifferentPlayerCreatesCreditsStep(
+                        outerContext.game.getSurvivingPlayers().filter((player) => player !== innerContext.target),
+                        this.getRevealedCard(outerContext).cost, outerContext, AbilityHelper
+                    )
                 })
             })
         });
+    }
+
+    /** "a different player creates Credit tokens": the players other than the one who played the card are `otherPlayers` */
+    private buildDifferentPlayerCreatesCreditsStep(otherPlayers: Player[], amount: number, outerContext: AbilityContext, AbilityHelper: IAbilityHelper): IIfYouDoAbilityPropsWithSystems<TriggeredAbilityContext<this>> {
+        if (otherPlayers.length === 1) {
+            return {
+                title: `Create ${amount} Credit tokens`,
+                canBeTriggeredBy: EnumHelpers.asRelativePlayer(otherPlayers[0], outerContext.player),
+                immediateEffect: AbilityHelper.immediateEffects.createCreditToken({
+                    target: otherPlayers[0],
+                    amount,
+                })
+            };
+        }
+
+        // "a different player" is picked by this ability's controller (CR 11.4.2), whoever played the card
+        return {
+            title: `Choose a different player to create ${amount} Credit tokens`,
+            targetResolver: {
+                mode: TargetMode.Select,
+                choosingPlayer: () => outerContext.player,
+                activePromptTitle: `Choose a player to create ${amount} Credit tokens`,
+                choices: Object.fromEntries(otherPlayers.map((player) => [
+                    player.name,
+                    AbilityHelper.immediateEffects.createCreditToken({ target: player, amount })
+                ]))
+            }
+        };
     }
 
     private getRevealedCard(context: AbilityContext): IPlayableCard {

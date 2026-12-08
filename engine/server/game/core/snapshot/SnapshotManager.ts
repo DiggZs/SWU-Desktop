@@ -211,7 +211,14 @@ export class SnapshotManager {
         quickSnapshots.addSnapshotFromMap(this.phaseSnapshots, PhaseName.Action);
     }
 
+    /** Simulations only: whether snapshots taken from now on hold the game's state (see {@link SnapshotFactory.capturesState}). */
+    public set capturesState(value: boolean) {
+        this.snapshotFactory.capturesState = value;
+    }
+
     private takeManualSnapshot(settings: IManualSnapshotSettings): number {
+        Contract.assertTrue(this.currentSnapshotId == null || this.snapshotFactory.currentSnapshotIsCaptured, 'A manual snapshot was taken at a timepoint whose snapshot holds no game state (taken while a simulation had snapshot capture off)');
+
         let playerSnapshots = this.manualSnapshots.get(settings.playerId);
         if (!playerSnapshots) {
             playerSnapshots = this.snapshotFactory.createSnapshotMap<number>();

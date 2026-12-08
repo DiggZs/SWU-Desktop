@@ -25,7 +25,7 @@ export default class CassianAndorEverythingForTheRebellion extends NonLeaderUnit
             title: 'If the defending unit was defeated, deal 2 damage to a base',
             when: {
                 onAttackEnd: (event, context) =>
-                    event.attack.attacker.controller === context.player
+                    context.player.isFriendlyTo(event.attack.attacker.controller)
             },
             immediateEffect: AbilityHelper.immediateEffects.conditional(() => ({
                 condition: (context) => AttackHelpers.defenderWasDefeated(context.event.attack, this.cardsDefeatedThisPhaseWatcher),

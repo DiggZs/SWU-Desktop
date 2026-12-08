@@ -15,7 +15,7 @@ export default class PayrollHeist extends EventCard {
         registrar.setEventAbility({
             title: 'Each unit gains \'On Attack: Create a Credit token\' for this phase.',
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
-                target: context.player.getArenaUnits(),
+                target: context.player.getFriendlyArenaUnits(),
                 effect: AbilityHelper.ongoingEffects.gainAbility({
                     type: AbilityType.Triggered,
                     title: 'Create a Credit token',

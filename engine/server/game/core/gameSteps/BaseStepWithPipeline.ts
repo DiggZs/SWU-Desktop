@@ -25,6 +25,10 @@ export abstract class BaseStepWithPipeline extends BaseStep implements IStep {
         return this.pipeline.length === 0;
     }
 
+    public dropPendingTriggersForPlayer(player: Player) {
+        this.pipeline.dropPendingTriggersForPlayer(player);
+    }
+
     public override onCardClicked(player: Player, card: Card): boolean {
         return this.pipeline.handleCardClicked(player, card);
     }

@@ -3,10 +3,11 @@ import { TargetResolver } from './TargetResolver';
 import type { IPlayerTargetResolver } from '../../../TargetInterfaces';
 import type { AbilityContext } from '../AbilityContext';
 import type { Player } from '../../Player';
+import type { Game } from '../../Game';
 import type { PlayerOrCardAbility } from '../PlayerOrCardAbility';
 import { EventName } from '../../Constants';
 import { MetaEventName } from '../../Constants';
-import { RelativePlayer, TargetMode } from '../../Constants';
+import { RelativePlayer, TargetMode, WildcardRelativePlayer } from '../../Constants';
 import { Contract } from '../../utils/Contract';
 import { EnumHelpers } from '../../utils/EnumHelpers';
 import { Helpers } from '../../utils/Helpers';
@@ -32,8 +33,9 @@ export class PlayerTargetResolver extends TargetResolver<IPlayerTargetResolver<A
     }
 
     protected override hasTargetsChosenByPlayerInternal(context: AbilityContext, player: Player = context.player) {
-        return [context.player, context.player.opponent].some((player) => {
-            const contextCopy = this.getContextCopy(player, context);
+        const candidates = context.game.getPlayersInSeatOrderFrom(context.player).filter((candidate) => !candidate.eliminated);
+        return candidates.some((candidate) => {
+            const contextCopy = this.getContextCopy(candidate, context);
             if (this.properties.immediateEffect && this.properties.immediateEffect.hasTargetsChosenByPlayer(contextCopy, player)) {
                 return true;
             }
@@ -57,14 +59,55 @@ export class PlayerTargetResolver extends TargetResolver<IPlayerTargetResolver<A
         if (!context.targets[this.name]) {
             return false;
         }
+        const players = context.game.getSurvivingPlayers();
         if (isArray(context.targets[this.name])) {
-            return context.targets[this.name].every((target) => context.game.getPlayers().includes(target));
+            return context.targets[this.name].every((target) => players.includes(target));
         }
-        return context.game.getPlayers().includes(context.targets[this.name]);
+        return players.includes(context.targets[this.name]);
+    }
+
+    protected override setTargetResult(context: AbilityContext, target) {
+        super.setTargetResult(context, target);
+
+        // a single opponent picked here is "the opponent" for the rest of the ability (CR 11.4.2)
+        if (target && !isArray(target) && context.player.isOpponentOf(target)) {
+            context.chosenOpponent = target;
+        }
+    }
+
+    /** The players the choosing player may pick from, in seat order starting with themself, after {@link IPlayerTargetResolver.playerFilter} */
+    private getCandidatePlayers(choosingPlayer: Player, game: Game): Player[] {
+        switch (this.properties.playerFilter) {
+            case RelativePlayer.Self:
+                return [choosingPlayer];
+            case RelativePlayer.Opponent:
+                return choosingPlayer.opponents;
+            case WildcardRelativePlayer.Any:
+            case undefined:
+            case null:
+                // "a player" is anyone still in the game, a Doubles teammate included
+                return game.getPlayersInSeatOrderFrom(choosingPlayer).filter((candidate) => !candidate.eliminated);
+            default:
+                Contract.fail(`Unknown player filter: ${this.properties.playerFilter}`);
+        }
     }
 
     protected override resolveInternal(player: Player, context: AbilityContext, targetResults: ITargetResult, passPrompt?: IPassAbilityHandler) {
         const promptProperties = this.getDefaultProperties(context);
+
+        // the opponent choice may already have been made for this resolution, when that opponent decides whether it resolves at all
+        if (this === context.ability?.opponentChoiceResolver && context.targets[this.name] && context.chosenOpponent === context.targets[this.name]) {
+            return;
+        }
+
+        const players = this.getCandidatePlayers(player, context.game);
+        Contract.assertTrue(players.length > 0, `No player can be chosen for target '${this.name}' of ${context.ability}`);
+
+        // a single candidate (e.g. "an opponent" with one opponent) is chosen without a prompt
+        if (this.properties.mode === TargetMode.Player && players.length === 1) {
+            this.setTargetResult(context, players[0]);
+            return;
+        }
 
         let effectChoices: IPlayerTargetResolver<AbilityContext>['effectChoices'] = ((relativePlayer: RelativePlayer) => (relativePlayer === RelativePlayer.Self ? 'You' : 'Opponent'));
         if (this.properties.effectChoices) {
@@ -80,8 +123,15 @@ export class PlayerTargetResolver extends TargetResolver<IPlayerTargetResolver<A
             }
         }
 
-        const players = [player, player.opponent];
-        const choices: string[] = players.map((p) => effectChoices(EnumHelpers.asRelativePlayer(player, p), context));
+        // with several opponents each choice names its player, replacing "opponent" in the label where it appears
+        const labelFor = (candidate: Player) => {
+            const label = effectChoices(EnumHelpers.asRelativePlayer(player, candidate), context);
+            if (candidate === player || !context.game.isMultiplayer) {
+                return label;
+            }
+            return (/opponent/i).test(label) ? label.replace(/opponent/i, candidate.name) : `${label} (${candidate.name})`;
+        };
+        const choices: string[] = players.map(labelFor);
 
         if (this.properties.mode === TargetMode.MultiplePlayers) { // Uses a HandlerMenuMultipleSelectionPrompt: handler takes an array of chosen items
             const activePromptTitle = typeof this.properties.activePromptTitle === 'function'
@@ -128,15 +178,6 @@ export class PlayerTargetResolver extends TargetResolver<IPlayerTargetResolver<A
             }
 
             Object.assign(promptProperties, { activePromptTitle, choices, handlers });
-            // TODO: figure out if we need these buttons
-            /* if (player !== context.player.opponent && context.stage === Stage.PreTarget) {
-                if (!targetResults.noCostsFirstButton) {
-                    choices.push('Pay costs first');
-                    handlers.push(() => (targetResults.payCostsFirst = true));
-                }
-                choices.push('Cancel');
-                handlers.push(() => (targetResults.cancelled = true));
-            }*/
         }
         context.game.promptWithHandlerMenu(player, promptProperties);
     }

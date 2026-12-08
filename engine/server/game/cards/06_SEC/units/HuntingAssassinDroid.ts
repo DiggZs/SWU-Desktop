@@ -15,7 +15,7 @@ export default class HuntingAssassinDroid extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: `While an enemy unit is damaged, this unit gains ${TextHelper.Raid(2)}`,
-            condition: (context) => context.player.opponent.hasSomeArenaUnit({ condition: (card) => card.isUnit() && card.damage > 0 }),
+            condition: (context) => context.player.hasSomeEnemyArenaUnit({ condition: (card) => card.isUnit() && card.damage > 0 }),
             ongoingEffect: abilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Raid, amount: 2 })
         });
     }

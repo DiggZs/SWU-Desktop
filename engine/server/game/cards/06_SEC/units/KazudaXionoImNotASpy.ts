@@ -13,7 +13,7 @@ export default class KazudaXionoImNotASpy extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: 'While you control fewer resources than an opponent, this unit gets +2/+0',
-            condition: (context) => context.player.resources.length < context.player.opponent.resources.length,
+            condition: (context) => context.player.opponents.some((opponent) => context.player.resources.length < opponent.resources.length),
             ongoingEffect: abilityHelper.ongoingEffects.modifyStats({ power: 2, hp: 0 })
         });
     }

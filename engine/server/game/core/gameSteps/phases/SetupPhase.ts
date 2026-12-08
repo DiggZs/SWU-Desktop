@@ -71,20 +71,24 @@ export class SetupPhase extends Phase {
             activePromptTitle = 'You won the flip. Choose the player to start with initiative:';
         }
 
+        // with two players the choices are 'Yourself' / 'Opponent'; with more, each other player is named (CR 11.2.1)
+        const candidates = this.game.getPlayersInSeatOrderFrom(firstPlayer);
+        const choices = candidates.map((player) => {
+            if (player === firstPlayer) {
+                return 'Yourself';
+            }
+            return this.game.isMultiplayer ? player.name : 'Opponent';
+        });
+
         this.game.promptWithHandlerMenu(firstPlayer, {
             promptType: PromptType.Initiative,
             activePromptTitle,
             source: 'choose initiative player',
-            choices: ['Yourself', 'Opponent'],
+            choices,
             resetActionTimerOnComplete: true,
-            handlers: [
-                () => {
-                    this.game.initiativePlayer = firstPlayer;
-                },
-                () => {
-                    this.game.initiativePlayer = firstPlayer.opponent;
-                }
-            ]
+            handlers: candidates.map((player) => () => {
+                this.game.initiativePlayer = player;
+            })
         });
     }
 

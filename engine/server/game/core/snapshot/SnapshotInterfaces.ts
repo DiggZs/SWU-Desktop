@@ -125,8 +125,12 @@ export interface IGameSnapshot {
     timepointNumber: number;
     activePlayerId?: string;
 
-    gameState: Buffer;
-    states: Buffer;
+    /**
+     * The game's state at the timepoint. Null for a snapshot a simulation took without it (see
+     * `Game.setSnapshotCapture`), which marks the timepoint but cannot be rolled back to.
+     */
+    gameState: Buffer | null;
+    states: Buffer | null;
     rngState: IRandomness['rngState'];
 
     requiresConfirmationToRollback: boolean;
@@ -149,6 +153,17 @@ export interface IGameState {
     readonly winnerNames: string[];
     currentPhase: PhaseName | null;
     prevActionPhasePlayerPassed: boolean | null;
+    consecutivePassCount?: number;
+    endsAtEndOfPhase?: boolean;
+
+    /** Doubles: handoffs of the team's action between teammates since the turn last moved on */
+    teammateHandoffs?: number;
+
+    /** Doubles: the active player has left the team's action to their teammate; resolved when the action window closes */
+    teammateHandoffPending?: boolean;
+
+    /** Doubles: for each team (by its lower seat index), the id of the player who took the team's last action */
+    teamLastActorIds?: Record<number, string>;
     movedCards: GameObjectId<Card>[];
 }
 

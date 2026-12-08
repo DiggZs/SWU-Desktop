@@ -47,7 +47,7 @@ export default class CassianAndorDedicatedToTheRebellion extends LeaderUnitCard 
             when: {
                 onDamageDealt: (event, context) =>
                     event.card.isBase() &&
-                    event.card.controller !== context.player &&
+                    !context.player.isFriendlyTo(event.card.controller) &&
                     event.damageSource.player === context.player
             },
             immediateEffect: AbilityHelper.immediateEffects.draw((context) => ({ target: context.player })),

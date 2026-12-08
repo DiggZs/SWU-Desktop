@@ -14,10 +14,12 @@ export default class GreySquadronYWing extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addOnAttackAbility({
             title: 'An opponent chooses a unit or base they control. You may deal 2 damage to it',
+            chooseOpponent: true,
             targetResolver: {
                 controller: RelativePlayer.Opponent,
                 choosingPlayer: RelativePlayer.Opponent,
                 cardTypeFilter: [WildcardCardType.Unit, CardType.Base],
+                cardCondition: (card, context) => card.controller === context.opponent,
             },
             then: (context) => ({
                 title: `Deal 2 damage to ${context.target.title}`,

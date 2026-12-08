@@ -14,7 +14,7 @@ export default class TatooineRepulsorTrain extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: 'This unit can\'t be attacked while you control 2 or more exhausted units',
-            condition: (context) => this.getFriendlyExhaustedUnitCount(context) >= 2,
+            condition: (context) => context.player.getArenaUnits({ condition: (card) => card.isUnit() && card.exhausted }).length >= 2,
             ongoingEffect: abilityHelper.ongoingEffects.cardCannot(AbilityRestriction.BeAttacked)
         });
 
@@ -30,7 +30,7 @@ export default class TatooineRepulsorTrain extends NonLeaderUnitCard {
     }
 
     private getFriendlyExhaustedUnitCount(context): number {
-        return context.player.getArenaUnits({ condition: (card) => card.exhausted }).length;
+        return context.player.getFriendlyArenaUnits({ condition: (card) => card.exhausted }).length;
     }
 
     private getAttackDamage(context): number {

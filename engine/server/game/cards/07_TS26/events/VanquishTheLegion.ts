@@ -16,7 +16,7 @@ export default class VanquishTheLegion extends EventCard {
             title: 'Give each enemy ground unit -2/-2 for this phase',
             immediateEffect: abilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
                 effect: abilityHelper.ongoingEffects.modifyStats({ power: -2, hp: -2 }),
-                target: context.player.opponent.getArenaUnits({ arena: ZoneName.GroundArena }),
+                target: context.player.getEnemyArenaUnits({ arena: ZoneName.GroundArena }),
             }))
         });
     }

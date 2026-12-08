@@ -23,6 +23,13 @@ export class PlayerInteractionWrapper {
     @nonEnumerable
     public testContext: GameFlowWrapper;
 
+    /**
+     * Lets a setup put a unit in the arena it does not start in. A test names units by their own arena; a copy of a
+     * game in progress (see `GameStateBuilder.setUpSimulationGameAsync`) may hold a unit that an effect has moved.
+     */
+    @nonEnumerable
+    public allowUnitsInEitherArena = false;
+
     public constructor(game: Game, player: Player, testContext: GameFlowWrapper) {
         this.game = game;
         this.player = player;
@@ -380,7 +387,7 @@ export class PlayerInteractionWrapper {
 
             if (!card.isUnit()) {
                 throw new TestSetupError(`Attempting to add non-unit card ${card.internalName} to ${arenaName}`);
-            } else if (card.defaultArena !== arenaName) {
+            } else if (card.defaultArena !== arenaName && !this.allowUnitsInEitherArena) {
                 throw new TestSetupError(`Attempting to place ${card.internalName} in invalid arena '${arenaName}'`);
             }
 
@@ -388,7 +395,7 @@ export class PlayerInteractionWrapper {
             this.setupMoveCard(card, arenaName);
 
             if (opponentControlled) {
-                card.takeControl(card.owner.opponent);
+                card.takeControl(this.player);
             }
 
             // Set exhausted state (false by default)
@@ -448,15 +455,28 @@ export class PlayerInteractionWrapper {
     public setCapturedUnits(card: { captureZone: any }, capturedUnits: any, prevZones: string | string[] = 'any') {
         for (const capturedUnit of capturedUnits) {
             const capturedUnitName = (typeof capturedUnit === 'string') ? capturedUnit : capturedUnit.card;
-            const side = (capturedUnit.hasOwnProperty('owner') && capturedUnit.owner === this.player.name) ? 'self' : 'opponent';
-            let capturedUnitCard: { moveToCaptureZone: (arg0: any) => void };
             if (Util.isTokenUnit(capturedUnitName)) {
                 throw new TestSetupError(`Attempting to add token unit ${capturedUnitName} to ${card}`);
-            } else {
-                capturedUnitCard = this.findCardByName(capturedUnitName, prevZones, side);
             }
+            const owner = typeof capturedUnit === 'string' ? undefined : capturedUnit.owner;
+            const capturedUnitCard: { moveToCaptureZone: (arg0: any) => void } = this.findCardByName(capturedUnitName, prevZones, this.ownerSide(owner));
             capturedUnitCard.moveToCaptureZone(card.captureZone);
         }
+    }
+
+    /**
+     * Whose cards to look for a captured unit among: its owner is named by a player's name or by their seat ('player3'),
+     * and with none named it is one of the opponents'.
+     */
+    private ownerSide(owner: string | undefined): string | Player {
+        if (owner === undefined) {
+            return 'opponent';
+        }
+        if (owner === this.player.name) {
+            return 'self';
+        }
+        const seat = (/^player([1-4])$/).exec(owner);
+        return (seat && this.game.getPlayers()[Number(seat[1]) - 1]) || 'opponent';
     }
 
     public generateToken(player: any, tokenName: any) {
@@ -654,7 +674,7 @@ export class PlayerInteractionWrapper {
         return !this.hasPrompt('Waiting for opponent to take an action or pass');
     }
 
-    public findCardByName(name: string, zones: string | string[] = 'any', side?: string) {
+    public findCardByName(name: string, zones: string | string[] = 'any', side?: string | Player) {
         const cards = this.filterCardsByName(name, zones, side);
         // TODO: Update to throw exception when returning more or less than 1 card. This will require updates to the test suite.git
         if (cards.length === 0) {
@@ -698,17 +718,15 @@ export class PlayerInteractionWrapper {
     /**
      *   Filters cards by given condition
      *   @param {function(card: DrawCard)} condition - card matching function
-     *   @param {String} [side] - set to 'opponent' to search in opponent's cards
+     *   @param {String} [side] - set to 'opponent' to search in opponent's cards, or a player to search in theirs
      *   @returns {any[]}
      */
-    public filterCards(condition: (card: any) => boolean, side: string) {
-        let player = this.player;
-        if (side === 'opponent') {
-            player = this.opponent;
-        }
-        return player.decklist.allCards.map(
+    public filterCards(condition: (card: any) => boolean, side: string | Player) {
+        // 'opponent' searches the cards of every opponent (there may be several in a multiplayer game)
+        const players: Player[] = typeof side === 'object' && side !== null ? [side] : side === 'opponent' ? this.player.opponents : [this.player];
+        return players.flatMap((player) => player.decklist.allCards.map(
             (x: any) => this.game.getFromId(x)
-        ).filter(condition);
+        )).filter(condition);
     }
 
     public exhaustResources(number: any) {

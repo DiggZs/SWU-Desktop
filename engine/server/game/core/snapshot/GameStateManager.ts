@@ -142,6 +142,13 @@ export class GameStateManager implements IGameObjectRegistrar {
 
     public rollbackToSnapshot(snapshot: IGameSnapshot, beforeRollbackSnapshot?: IGameSnapshot): boolean {
         Contract.assertNotNullLike(snapshot, 'Empty snapshot provided for rollback');
+        if (snapshot.states == null || snapshot.gameState == null) {
+            // taken by a simulation without the game's state (see SnapshotFactory.capturesState): nothing to go back to
+            return false;
+        }
+        if (beforeRollbackSnapshot?.states == null || beforeRollbackSnapshot.gameState == null) {
+            beforeRollbackSnapshot = undefined;
+        }
         this._isRollingBack = true;
         try {
             const removals: { index: number; go: GameObjectBase; oldState: IGameObjectBaseState }[] = [];

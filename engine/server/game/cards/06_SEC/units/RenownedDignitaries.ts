@@ -17,7 +17,7 @@ export default class RenownedDignitaries extends NonLeaderUnitCard {
             title: `Heal 2 damage from your base for each friendly ${TextHelper.Trait.Official} unit`,
             immediateEffect: abilityHelper.immediateEffects.heal((context) => ({
                 target: context.player.base,
-                amount: 2 * context.player.getArenaUnits({ trait: Trait.Official }).length,
+                amount: 2 * context.player.getFriendlyArenaUnits({ trait: Trait.Official }).length,
             })),
         });
     }

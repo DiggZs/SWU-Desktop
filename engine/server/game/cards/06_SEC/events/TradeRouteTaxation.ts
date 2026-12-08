@@ -14,10 +14,11 @@ export default class TradeRouteTaxation extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Your opponent can\'t play events for this phase',
+            chooseOpponent: true,
             immediateEffect: abilityHelper.immediateEffects.conditional({
-                condition: (context) => context.player.getArenaUnits().length > context.player.opponent.getArenaUnits().length,
+                condition: (context) => context.player.getArenaUnits().length > context.opponent.getArenaUnits().length,
                 onTrue: abilityHelper.immediateEffects.forThisPhasePlayerEffect((context) => ({
-                    target: context.player.opponent,
+                    target: context.opponent,
                     effect: abilityHelper.ongoingEffects.playerCannot(AbilityRestriction.PlayEvent)
                 }))
             })

@@ -13,8 +13,9 @@ export default class ImperialDefector extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'Look at an opponent\'s hand',
+            chooseOpponent: true,
             immediateEffect: abilityHelper.immediateEffects.lookAt((context) => ({
-                target: context.player.opponent.hand,
+                target: context.opponent.hand,
                 useDisplayPrompt: true
             }))
         });

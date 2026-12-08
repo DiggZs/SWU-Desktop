@@ -15,8 +15,9 @@ export default class TimelyReinforcements extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'For every 2 resources your opponent control, create an X-Wing token.',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.createXWing((context) => ({
-                amount: Math.floor(context.player.opponent.resources.length / 2),
+                amount: Math.floor(context.opponent.resources.length / 2),
                 target: context.player,
             })),
             then: (thenContext) => ({

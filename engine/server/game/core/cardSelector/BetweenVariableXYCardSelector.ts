@@ -63,9 +63,9 @@ export class BetweenVariableXYCardSelector<TContext extends AbilityContext = Abi
     }
 
     public override hasEnoughTargets(context: TContext) {
-        const numMatchingCards = this.getMatchingCards(context).length;
-
-        return numMatchingCards >= this.minNumCardsFunc(context);
+        // counting stops once there are enough: an attack, for one, needs only its first legal target found
+        const minNumCards = this.minNumCardsFunc(context);
+        return minNumCards <= 0 || this.getMatchingCards(context, minNumCards).length >= minNumCards;
     }
 
     public override automaticFireOnSelect(context: TContext) {
@@ -76,16 +76,20 @@ export class BetweenVariableXYCardSelector<TContext extends AbilityContext = Abi
         return false;
     }
 
-    private getMatchingCards(context: TContext) {
-        const matchedCards = [];
-        context.game.allCards.reduce((total, card) => {
+    /**
+     * The cards that can be chosen, in the game's order, each checked with the ones found before it as already chosen.
+     * With `enough`, it stops once that many are found (the cards found are the same first ones).
+     */
+    private getMatchingCards(context: TContext, enough = Infinity) {
+        const matchedCards: Card[] = [];
+        for (const card of context.game.allCards) {
             if (this.canTarget(card, context, matchedCards)) {
                 matchedCards.push(card);
-                return total + 1;
+                if (matchedCards.length >= enough) {
+                    break;
+                }
             }
-            return total;
-        }, 0);
-
+        }
         return matchedCards;
     }
 }

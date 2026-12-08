@@ -8,8 +8,10 @@ class UndoConfirmationPrompt extends HandlerMenuPrompt {
      * @param {import('../../Player').Player} promptedPlayer
      * @param {string} promptTypeMessage
      * @param {function} rollbackHandler
+     * @param {import('../../Player').Player} [requestingPlayer] the player asking to undo; their single opponent by default
      */
-    constructor(game, promptedPlayer, promptTypeMessage, rollbackHandler) {
+    constructor(game, promptedPlayer, promptTypeMessage, rollbackHandler, requestingPlayer = null) {
+        const requester = requestingPlayer ?? promptedPlayer.opponent;
         const choices = ['Allow', 'Deny'];
 
         const handlers = [
@@ -25,13 +27,15 @@ class UndoConfirmationPrompt extends HandlerMenuPrompt {
         if (promptedPlayer.rejectedOpponentUndoRequests >= 2) {
             choices.push('Deny and Block Requests');
             handlers.push(() => {
-                promptedPlayer.opponent.setUndoRequestsBlocked(true);
-                game.addAlert(AlertType.Warning, '{0} has denied the undo request and blocked further undo requests from {1}', promptedPlayer, promptedPlayer.opponent);
+                requester.setUndoRequestsBlocked(true);
+                game.addAlert(AlertType.Warning, '{0} has denied the undo request and blocked further undo requests from {1}', promptedPlayer, requester);
             });
         }
 
         const props = {
-            activePromptTitle: `Your opponent would like to undo ${promptTypeMessage}`,
+            activePromptTitle: game.isMultiplayer
+                ? `${requester.name} would like to undo ${promptTypeMessage}`
+                : `Your opponent would like to undo ${promptTypeMessage}`,
             waitingPromptTitle: 'Waiting for opponent to decide whether to allow undo',
             choices,
             handlers

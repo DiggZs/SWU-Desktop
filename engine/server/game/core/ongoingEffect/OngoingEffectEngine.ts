@@ -282,12 +282,14 @@ export class OngoingEffectEngine extends GameObjectBase {
     public summarizeOngoingEffectsForState(activePlayer?: Player): IOngoingEffectSummary[] {
         const summaries: IOngoingEffectSummary[] = [];
 
-        const getRelativePlayer = (activePlayer: Player | null | undefined, otherPlayer: Player) => {
-            if (!activePlayer) {
+        // RelativePlayer.Self when the viewer is an opponent of `controller` (or there is no viewer), which is what
+        // isHiddenFromOpponent expects: it asks whether the zone is hidden from a player who is not the card's controller
+        const relativeToOpponentOf = (activePlayer: Player | null | undefined, controller: Player) => {
+            if (!activePlayer || activePlayer !== controller) {
                 return RelativePlayer.Self;
             }
 
-            return EnumHelpers.asRelativePlayer(activePlayer, otherPlayer);
+            return RelativePlayer.Opponent;
         };
 
         for (const effect of this.effects) {
@@ -311,7 +313,7 @@ export class OngoingEffectEngine extends GameObjectBase {
 
             // Don't surface effects sourced from a hidden zone (e.g. a card active from hand/deck
             // such as "enters play ready") since that would leak the presence of a hidden card.
-            if (EnumHelpers.isHiddenFromOpponent(source.zoneName, getRelativePlayer(activePlayer, source.controller.opponent))) {
+            if (EnumHelpers.isHiddenFromOpponent(source.zoneName, relativeToOpponentOf(activePlayer, source.controller))) {
                 continue;
             }
 
@@ -336,7 +338,7 @@ export class OngoingEffectEngine extends GameObjectBase {
                 targets: effect.targets
                     .filter((effectTarget) =>
                         effectTarget?.isCard?.() &&
-                        !EnumHelpers.isHiddenFromOpponent(effectTarget.zoneName, getRelativePlayer(activePlayer, effectTarget.controller.opponent)))
+                        !EnumHelpers.isHiddenFromOpponent(effectTarget.zoneName, relativeToOpponentOf(activePlayer, effectTarget.controller)))
                     .map((effectTarget) => effectTarget.uuid),
             });
         }

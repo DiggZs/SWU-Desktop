@@ -13,6 +13,7 @@ export default class UnmaskingTheConspiracy extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Discard a card from your hand. If you do, look at your opponent\'s hand and discard a card from it',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({
                 target: context.player,
                 amount: 1
@@ -20,7 +21,7 @@ export default class UnmaskingTheConspiracy extends EventCard {
             ifYouDo: {
                 title: 'Look at your opponent\'s hand and discard a card from it',
                 immediateEffect: AbilityHelper.immediateEffects.lookAtAndSelectCard((context) => ({
-                    target: context.player.opponent.hand,
+                    target: context.opponent.hand,
                     immediateEffect: AbilityHelper.immediateEffects.discardSpecificCard()
                 }))
             },

@@ -18,9 +18,9 @@ export default class KingGrakchawwaaKingOfKashyyyk extends NonLeaderUnitCard {
             immediateEffect: abilityHelper.immediateEffects.conditional({
                 condition: (context) =>
                     context.player.drawDeck.length > 0 &&
-                    context.player.getArenaUnits({ otherThan: context.source, trait: Trait.Wookiee }).length > 0,
+                    context.player.getFriendlyArenaUnits({ otherThan: context.source, trait: Trait.Wookiee }).length > 0,
                 onTrue: abilityHelper.immediateEffects.resourceCard((context) => ({
-                    target: context.player.getTopCardsOfDeck(Math.min(context.player.drawDeck.length, context.player.getArenaUnits({
+                    target: context.player.getTopCardsOfDeck(Math.min(context.player.drawDeck.length, context.player.getFriendlyArenaUnits({
                         otherThan: context.source,
                         trait: Trait.Wookiee
                     }).length)),

@@ -46,7 +46,7 @@ export default class DamageModificationAbility extends ReplacementAbilityBase {
         }
 
         if (properties.onlyFromPlayer &&
-          EnumHelpers.asConcretePlayer(properties.onlyFromPlayer, context.source.controller) !== initiatingCard.controller) {
+          !EnumHelpers.playerMatchesRelative(properties.onlyFromPlayer, context.source.controller, initiatingCard.controller)) {
             return false;
         }
 
@@ -139,7 +139,7 @@ export default class DamageModificationAbility extends ReplacementAbilityBase {
         }
 
         if (properties.onlyFromPlayer) {
-            return EnumHelpers.asConcretePlayer(properties.onlyFromPlayer, context.source.controller) === event.damageSource.player;
+            return EnumHelpers.playerMatchesRelative(properties.onlyFromPlayer, context.source.controller, event.damageSource.player);
         }
 
         return true;

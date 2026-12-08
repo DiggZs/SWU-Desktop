@@ -25,7 +25,7 @@ export default class InDefenseOfKamino extends EventCard {
                         immediateEffect: AbilityHelper.immediateEffects.createCloneTrooper()
                     })
                 ],
-                target: context.player.getArenaUnits({ trait: Trait.Republic })
+                target: context.player.getFriendlyArenaUnits({ trait: Trait.Republic })
             }))
         });
     }

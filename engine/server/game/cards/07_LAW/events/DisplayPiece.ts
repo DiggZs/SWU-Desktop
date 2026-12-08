@@ -21,6 +21,8 @@ export default class DisplayPiece extends EventCard {
             },
             ifYouDo: (ifYouDoContext) => ({
                 title: 'Defeat an enemy non-leader unit. Its controller resources it from its owner\'s discard pile',
+                // "its controller": the player who controlled the unit when it was defeated is the opponent of this step
+                chooseOpponent: () => ifYouDoContext.events.find((event) => event.card === ifYouDoContext.target)?.lastKnownInformation?.controller,
                 ifYouDoCondition: () => ifYouDoContext.target.zoneName === ZoneName.Discard,
                 immediateEffect: abilityHelper.immediateEffects.resourceCard({
                     target: ifYouDoContext.target,

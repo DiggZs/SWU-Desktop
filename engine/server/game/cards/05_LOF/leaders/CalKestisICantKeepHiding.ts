@@ -14,12 +14,13 @@ export default class CalKestisICantKeepHiding extends LeaderUnitCard {
     protected override setupLeaderSideAbilities(registrar: ILeaderUnitLeaderSideAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addActionAbility({
             title: 'An opponent chooses a ready unit they control. Exhaust that unit',
+            chooseOpponent: true,
             cost: [AbilityHelper.costs.exhaustSelf(), AbilityHelper.costs.useTheForce()],
             targetResolver: {
                 choosingPlayer: RelativePlayer.Opponent,
                 controller: RelativePlayer.Opponent,
                 cardTypeFilter: WildcardCardType.Unit,
-                cardCondition: (card) => card.canBeExhausted() && !card.exhausted,
+                cardCondition: (card, context) => card.controller === context.opponent && card.canBeExhausted() && !card.exhausted,
                 immediateEffect: AbilityHelper.immediateEffects.exhaust()
             },
         });
@@ -28,11 +29,12 @@ export default class CalKestisICantKeepHiding extends LeaderUnitCard {
     protected override setupLeaderUnitSideAbilities(registrar: ILeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addOnAttackAbility({
             title: 'An opponent chooses a ready unit they control. Exhaust that unit',
+            chooseOpponent: true,
             targetResolver: {
                 choosingPlayer: RelativePlayer.Opponent,
                 controller: RelativePlayer.Opponent,
                 cardTypeFilter: WildcardCardType.Unit,
-                cardCondition: (card) => card.canBeExhausted() && !card.exhausted,
+                cardCondition: (card, context) => card.controller === context.opponent && card.canBeExhausted() && !card.exhausted,
                 immediateEffect: AbilityHelper.immediateEffects.exhaust()
             },
         });

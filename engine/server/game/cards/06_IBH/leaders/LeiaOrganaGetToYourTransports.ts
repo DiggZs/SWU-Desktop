@@ -34,7 +34,7 @@ export default class LeiaOrganaGetToYourTransports extends LeaderUnitCard {
                 mode: TargetMode.ExactlyVariable,
                 cardTypeFilter: WildcardCardType.Unit,
                 controller: RelativePlayer.Self,
-                numCardsFunc: (context) => Math.min(2, context.player.getArenaUnits().length),
+                numCardsFunc: (context) => Math.min(2, context.player.getFriendlyArenaUnits().length),
                 immediateEffect: abilityHelper.immediateEffects.heal({ amount: 1 })
             }
         });

@@ -40,7 +40,7 @@ export default class HunterOutcastSergeant extends LeaderUnitCard {
                 }),
                 AbilityHelper.immediateEffects.conditional({
                     condition: (context) =>
-                        context.player.getArenaUnits({ condition: (card) => card.unique })
+                        context.player.getFriendlyArenaUnits({ condition: (card) => card.unique })
                             .map((unit) => unit.title)
                             .includes(context.target?.title),
                     onTrue: AbilityHelper.immediateEffects.simultaneous([

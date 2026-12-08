@@ -1,6 +1,8 @@
 import { CardPool, GamesToWinMode, SwuGameFormat } from '../../../../server/game/core/Constants';
 import type { IQueueFormatKey } from '../../../../server/gamenode/QueueHandler';
+import { UnitTestCardDataGetter } from '../../../../server/utils/cardData/UnitTestCardDataGetter';
 import { DeckValidator } from '../../../../server/utils/deck/DeckValidator';
+import { hasTestDecklistLeadersAndBase } from '../../../../server/utils/deck/TestDecklistBuilder';
 import { premierBestOfOne } from '../../../helpers/server/MatchConfigs';
 import { expectMatched, queueClientAsync } from '../../../helpers/server/QueueClients';
 import { serverIntegration } from '../../../helpers/server/ServerIntegrationHelper';
@@ -30,25 +32,34 @@ const expectedLobbies = combinations([
     { format: SwuGameFormat.Open, cardPools: [CardPool.Unlimited], gamesToWinModes: bothModes },
     { format: SwuGameFormat.Limited, cardPools: [CardPool.Current, CardPool.NextSet, CardPool.Unlimited], gamesToWinModes: bothModes },
     { format: SwuGameFormat.FauxSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: bothModes },
+    { format: SwuGameFormat.TwinSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne] },
 ]);
 
 /**
- * Whether a Limited set is in preview, so that Limited's next-set pool has a set to play. Read from the set catalog only
- * to choose which of the two states a spec checks: outside a preview, the pool has no set, and deck validation refuses
- * every deck for it (decided 2026-12-01: listed all year anyway).
+ * Whether Limited's next-set pool has a deck to play: a Limited set is in preview, and its cards revealed so far include a
+ * leader and a base. Read from the local card data only to choose which of the two states a spec checks: otherwise deck
+ * validation refuses every deck for the pool (decided 2026-12-01: listed all year anyway).
  */
-function isLimitedSetInPreview(): boolean {
-    try {
-        DeckValidator.getLegalSets(SwuGameFormat.Limited, CardPool.NextSet);
-        return true;
-    } catch {
-        return false;
-    }
+function canPlayLimitedNextSet(): boolean {
+    const cardDataGetter = new UnitTestCardDataGetter('test/json');
+    const allCardsData = cardDataGetter.cardIds.map((cardId) => cardDataGetter.getCardSync(cardId));
+    const deckValidator = DeckValidator.createForTesting(allCardsData, cardDataGetter.setCodeMap);
+    return hasTestDecklistLeadersAndBase(deckValidator, SwuGameFormat.Limited, CardPool.NextSet);
 }
 
-/** Whether no deck can be played in this combination right now, though the tables list it: Limited outside a preview. */
+const isLimitedNextSetPlayable = canPlayLimitedNextSet();
+
+/**
+ * Whether no deck can be played in this combination right now, though the tables list it: Limited outside a preview, or
+ * early in one, before the set's first leader and base are revealed.
+ */
 function hasNoSetToPlay({ format, cardPool }: IQueueFormatKey): boolean {
-    return format === SwuGameFormat.Limited && cardPool === CardPool.NextSet && !isLimitedSetInPreview();
+    return format === SwuGameFormat.Limited && cardPool === CardPool.NextSet && !isLimitedNextSetPlayable;
+}
+
+/** Formats whose lobbies a feature flag gates (checked in the feature flag specs), so no lobby opens for them here. */
+function isFeatureFlagged({ format }: IQueueFormatKey): boolean {
+    return format === SwuGameFormat.FauxSuns || format === SwuGameFormat.TwinSuns;
 }
 
 /** Every combination of format, card pool and best-of mode `expected` does not list. */
@@ -183,7 +194,7 @@ describe('Match configuration', function () {
                 });
             }
 
-            for (const lobby of expectedLobbies.filter((configuration) => configuration.format !== SwuGameFormat.FauxSuns && !hasNoSetToPlay(configuration))) {
+            for (const lobby of expectedLobbies.filter((configuration) => !isFeatureFlagged(configuration) && !hasNoSetToPlay(configuration))) {
                 it(`can be created: ${describeCombination(lobby)}`, async function () {
                     const { harness } = contextRef;
 

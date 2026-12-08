@@ -19,7 +19,7 @@ export default class LograyBrightTreeShaman extends NonLeaderUnitCard {
                 onDamageDealt: (event, context) =>
                     event.card.isUnit() &&
                     event.card !== context.source &&
-                    event.card.controller === context.player &&
+                    context.player.isFriendlyTo(event.card.controller) &&
                     event.card.cost <= 3
             },
             targetResolver: {

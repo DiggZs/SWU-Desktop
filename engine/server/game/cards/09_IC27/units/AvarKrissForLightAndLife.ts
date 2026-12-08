@@ -17,7 +17,7 @@ export default class AvarKrissForLightAndLife extends NonLeaderUnitCard {
             title: `This unit gains ${TextHelper.keyword({ keyword: KeywordName.Raid, amount: 1 })} for each other friendly unit`,
             ongoingEffect: abilityHelper.ongoingEffects.gainKeyword((t, c) => ({
                 keyword: KeywordName.Raid,
-                amount: c.player.getArenaUnits({ otherThan: c.source }).length
+                amount: c.player.getFriendlyArenaUnits({ otherThan: c.source }).length
             }))
         });
     }

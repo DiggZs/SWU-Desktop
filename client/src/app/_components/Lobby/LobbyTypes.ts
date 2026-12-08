@@ -29,4 +29,8 @@ export interface ILobbyUserProps {
     username: string;
     ready: boolean;
     deck: ILobbyDeckData;
+
+    /** True for a seat played by the game server's AI. */
+    isBot?: boolean;
+    botDifficulty?: string;
 }

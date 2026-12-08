@@ -32,7 +32,7 @@ export default class PitDroidTeam extends NonLeaderUnitCard {
                 match: (card, adjusterSource) => this.isFirstUpgradePlayedOnAnotherFriendlyUnitThisPhase(card, adjusterSource),
                 attachTargetCondition: (attachTarget, context, adjusterSource) =>
                     attachTarget.isUnit() &&
-                    attachTarget.controller === context.player &&
+                    context.player.isFriendlyTo(attachTarget.controller) &&
                     attachTarget !== adjusterSource,
             }),
         });
@@ -43,7 +43,7 @@ export default class PitDroidTeam extends NonLeaderUnitCard {
             playedCardEntry.playedBy === card.controller &&
             playedCardEntry.card.isUpgrade() &&
             playedCardEntry.parentCard?.isUnit() &&
-            playedCardEntry.parentCard.controller === card.controller &&
+            card.controller.isFriendlyTo(playedCardEntry.parentCard.controller) &&
             playedCardEntry.parentCard !== adjusterSource &&
             playedCardEntry.card !== card
         );

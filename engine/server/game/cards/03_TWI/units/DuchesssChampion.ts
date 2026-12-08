@@ -15,7 +15,7 @@ export default class DuchesssChampion extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: `Gain ${TextHelper.Sentinel} while an opponent controls 3 or more units`,
-            condition: (context) => context.player.opponent.getArenaUnits().length >= 3,
+            condition: (context) => context.player.opponents.some((opponent) => opponent.getArenaUnits().length >= 3),
             ongoingEffect: AbilityHelper.ongoingEffects.gainKeyword(KeywordName.Sentinel)
         });
     }

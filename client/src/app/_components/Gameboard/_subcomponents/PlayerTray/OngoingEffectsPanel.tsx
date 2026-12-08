@@ -17,9 +17,15 @@ import RichText from '@/app/_components/_sharedcomponents/RichText/RichText';
 
 interface IOngoingEffectsPanelProps {
     trayPlayer: string;
+
+    /** Draw the panel as a small row in the normal flow (a player's header on the multiplayer board) rather than pinned to the board's left edge. */
+    inline?: boolean;
+
+    /** The player's colour on a board with more than one opponent. */
+    color?: string;
 }
 
-const OngoingEffectsPanel: React.FC<IOngoingEffectsPanelProps> = ({ trayPlayer }) => {
+const OngoingEffectsPanel: React.FC<IOngoingEffectsPanelProps> = ({ trayPlayer, inline = false, color }) => {
     const { connectedPlayer, ongoingEffects } = useGame();
     const { setHighlightedEffects } = useOngoingEffectHighlight();
 
@@ -45,9 +51,9 @@ const OngoingEffectsPanel: React.FC<IOngoingEffectsPanelProps> = ({ trayPlayer }
 
     const { ref: panelRef, edges } = useOverflow<HTMLDivElement>(effectGroups.length);
     const isConnectedPlayerPanel = trayPlayer === connectedPlayer;
-    const borderColor = isConnectedPlayerPanel
+    const borderColor = color ?? (isConnectedPlayerPanel
         ? 'var(--initiative-blue)'
-        : 'var(--initiative-red)';
+        : 'var(--initiative-red)');
 
     const [anchorElement, setAnchorElement] = React.useState<HTMLElement | null>(null);
     const [hoveredGroup, setHoveredGroup] = React.useState<IOngoingEffectSummary[] | null>(null);
@@ -147,6 +153,22 @@ const OngoingEffectsPanel: React.FC<IOngoingEffectsPanelProps> = ({ trayPlayer }
             zIndex: 5,
             '&::-webkit-scrollbar': { width: '2px' },
             '&::-webkit-scrollbar-thumb': { backgroundColor: `${borderColor}88` },
+            ...(inline && {
+                position: 'static',
+                flexDirection: 'row',
+                flex: '0 1 auto',
+                minWidth: 0,
+                maxHeight: 'none',
+                width: 'auto',
+                padding: '2px 4px',
+                gap: '5px',
+                maskImage: 'none',
+                WebkitMaskImage: 'none',
+                background: 'transparent',
+                boxShadow: 'none',
+                overflowX: 'auto',
+                overflowY: 'hidden',
+            }),
         },
         emptyLabel: {
             fontSize: '0.55rem',
@@ -169,6 +191,7 @@ const OngoingEffectsPanel: React.FC<IOngoingEffectsPanelProps> = ({ trayPlayer }
             WebkitTouchCallout: 'none',
             WebkitUserSelect: 'none',
             transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+            ...(inline && { width: '2rem', height: '1.35rem', aspectRatio: 'auto', flex: '0 0 auto', borderWidth: '1px' }),
         },
         targetCountBadge: {
             position: 'absolute',
@@ -261,6 +284,9 @@ const OngoingEffectsPanel: React.FC<IOngoingEffectsPanelProps> = ({ trayPlayer }
     };
 
     if (effectGroups.length === 0) {
+        if (inline) {
+            return null;
+        }
         return (
             <Box ref={panelRef} sx={styles.panel}>
                 <Typography sx={styles.emptyLabel}>No active effects</Typography>

@@ -17,8 +17,7 @@ export default class TheedSecurity extends NonLeaderUnitCard {
             targetResolver: {
                 cardTypeFilter: WildcardCardType.Unit,
                 immediateEffect: abilityHelper.immediateEffects.conditional({
-                    // TODO: Check all opponents for Twin Suns
-                    condition: (context) => context.player.opponent.hasSomeInPlayUpgrade(),
+                    condition: (context) => context.player.opponents.some((opponent) => opponent.hasSomeInPlayUpgrade()),
                     onTrue: abilityHelper.immediateEffects.giveExperience()
                 })
             }

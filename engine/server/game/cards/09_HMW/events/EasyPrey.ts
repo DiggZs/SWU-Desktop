@@ -13,6 +13,7 @@ export default class EasyPrey extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Create a Beast token. An opponent creates a Beast token. Give a Weakness token to it.',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.sequential((context) => [
                 AbilityHelper.immediateEffects.createBeast({
                     amount: 1,
@@ -20,7 +21,7 @@ export default class EasyPrey extends EventCard {
                 }),
                 AbilityHelper.immediateEffects.createBeast({
                     amount: 1,
-                    target: context.player.opponent,
+                    target: context.opponent,
                     enterPlayEffect: AbilityHelper.immediateEffects.giveWeakness()
                 }),
             ])

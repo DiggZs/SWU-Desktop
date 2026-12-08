@@ -22,6 +22,6 @@ export default class SpecialForcesTIEFighter extends NonLeaderUnitCard {
     }
 
     private controlsLessUnitsInSpaceArena(context) {
-        return context.player.getArenaUnits({ arena: ZoneName.SpaceArena }).length < context.player.opponent.getArenaUnits({ arena: ZoneName.SpaceArena }).length;
+        return context.player.opponents.some((opponent) => context.player.getArenaUnits({ arena: ZoneName.SpaceArena }).length < opponent.getArenaUnits({ arena: ZoneName.SpaceArena }).length);
     }
 }

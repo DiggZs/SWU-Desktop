@@ -19,7 +19,7 @@ export default class TarffulKashyyykChieftain extends NonLeaderUnitCard {
                     event.type === DamageType.Combat &&
                     !event.willDefeat &&
                     event.card.hasSomeTrait(Trait.Wookiee) &&
-                    event.card.controller === context.player
+                    context.player.isFriendlyTo(event.card.controller)
             },
             targetResolver: {
                 controller: RelativePlayer.Opponent,

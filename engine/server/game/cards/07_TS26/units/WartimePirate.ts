@@ -14,6 +14,7 @@ export default class WartimePirate extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addOnAttackAbility({
             title: 'An opponent deals 1 damage to a unit.',
+            chooseOpponent: true,
             targetResolver: {
                 activePromptTitle: 'Deal 1 damage to a unit',
                 choosingPlayer: RelativePlayer.Opponent,

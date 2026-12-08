@@ -15,7 +15,7 @@ export default class TakeCover extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, abilityHelper: IAbilityHelper): void {
         registrar.addDecreaseCostAbility({
             title: `This event costs ${TextHelper.resource(1)} less to play for each friendly leader unit`,
-            amount: (_, player) => player.getArenaUnits({ condition: (c) => c.isLeaderUnit() }).length,
+            amount: (_, player) => player.getFriendlyArenaUnits({ condition: (c) => c.isLeaderUnit() }).length,
         });
 
         registrar.setEventAbility({
@@ -30,7 +30,7 @@ export default class TakeCover extends EventCard {
             then: (thenContext) => ({
                 title: 'Give a Shield token',
                 immediateEffect: abilityHelper.immediateEffects.giveShield({
-                    target: thenContext.events.find((x) => x.name === EventName.OnDamageHealed).card
+                    target: thenContext.events.find((x) => x.name === EventName.OnDamageHealed)?.card ?? []
                 })
             })
         });

@@ -129,7 +129,7 @@ export class AttackFlow extends BaseStepWithPipeline {
             }
         }
 
-        // TSTODO: This will need to be updated to account for attacking units owned by different opponents
+        // the units of one attack all belong to the defending player (see InitiateAttackAction), whose base takes the Overwhelm damage
         const targetControllerBase = this.attack.getDefendingPlayer().base;
 
         const directOverwhelmDamageEvent = directOverwhelmDamage > 0

@@ -57,7 +57,7 @@ export default class BaylanSkollFallenJedi extends NonLeaderUnitCard {
                 entry.amount > 0 &&
                 entry.targets.some((target) =>
                     target.isBase() &&
-                    target.controller !== context.player
+                    !context.player.isFriendlyTo(target.controller)
                 )
         );
     }

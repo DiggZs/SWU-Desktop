@@ -25,7 +25,7 @@ export default class CorporateWarmongering extends EventCard {
                 title: 'Give each other friendly unit +1/+1 for this phase',
                 immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect({
                     effect: AbilityHelper.ongoingEffects.modifyStats({ power: 1, hp: 1 }),
-                    target: thenContext.player.getArenaUnits({ otherThan: thenContext.target })
+                    target: thenContext.player.getFriendlyArenaUnits({ otherThan: thenContext.target })
                 })
             })
         });

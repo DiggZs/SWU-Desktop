@@ -15,9 +15,10 @@ export default class AhsokaTanoChasingWhispers extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'An opponent discards a card from their hand. If it\'s a unit, exhaust a unit',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({
                 amount: 1,
-                target: context.player.opponent
+                target: context.opponent
             })),
             ifYouDo: {
                 title: 'Exhaust a unit',

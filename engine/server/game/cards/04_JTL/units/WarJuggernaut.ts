@@ -16,7 +16,7 @@ export default class WarJuggernaut extends NonLeaderUnitCard {
             title: 'This unit gets +1/+0 for each damaged unit.',
             ongoingEffect: AbilityHelper.ongoingEffects.modifyStats((_target, context) => {
                 const playerDamagedUnits = context.player.getArenaUnits({ condition: (card) => card.isUnit() && card.damage > 0 }).length;
-                const opponentDamagedUnits = context.player.opponent.getArenaUnits({ condition: (card) => card.isUnit() && card.damage > 0 }).length;
+                const opponentDamagedUnits = context.player.getEnemyArenaUnits({ condition: (card) => card.isUnit() && card.damage > 0 }).length;
 
                 return { power: playerDamagedUnits + opponentDamagedUnits, hp: 0 };
             })

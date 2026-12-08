@@ -15,7 +15,7 @@ export default class FambaaShieldTeam extends NonLeaderUnitCard {
         registrar.addWhenPlayedAbility({
             title: 'Give a Shield token to each friendly ground unit without a Shield token on it',
             immediateEffect: abilityHelper.immediateEffects.giveShield((context) => ({
-                target: context.player.getArenaUnits({ arena: ZoneName.GroundArena, condition: (c) => c.isUnit() && !c.upgrades.some((u) => u.isShield()) })
+                target: context.player.getFriendlyArenaUnits({ arena: ZoneName.GroundArena, condition: (c) => c.isUnit() && !c.upgrades.some((u) => u.isShield()) })
             }))
         });
     }

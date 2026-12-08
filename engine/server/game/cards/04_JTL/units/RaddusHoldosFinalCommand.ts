@@ -23,7 +23,7 @@ export default class RaddusHoldosFinalCommand extends NonLeaderUnitCard {
             title: 'Deal damage equal to this unit\'s power to an enemy unit.',
             contextTitle: (context) => `Deal ${context.event.lastKnownInformation.power} damage to an enemy unit`,
             targetResolver: {
-                cardCondition: (card, context) => card.controller !== context.player,
+                cardCondition: (card, context) => !context.player.isFriendlyTo(card.controller),
                 cardTypeFilter: WildcardCardType.Unit,
                 immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
                     amount: context.event.lastKnownInformation.power

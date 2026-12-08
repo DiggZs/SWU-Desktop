@@ -20,7 +20,7 @@ export default class WolffeSuspiciousVeteran extends NonLeaderUnitCard {
             },
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
                 effect: AbilityHelper.ongoingEffects.cardCannot(AbilityRestriction.BeHealed),
-                target: [context.player.base, context.player.opponent.base],
+                target: [context.player.base, ...context.player.opponents.map((opponent) => opponent.base)],
             }))
         });
     }

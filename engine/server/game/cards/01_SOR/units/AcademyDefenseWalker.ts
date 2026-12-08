@@ -15,7 +15,7 @@ export default class AcademyDefenseWalker extends NonLeaderUnitCard {
         registrar.addWhenPlayedAbility({
             title: 'Give an Experience token to each friendly damaged unit',
             immediateEffect: AbilityHelper.immediateEffects.giveExperience((context) => ({
-                target: context.player.getArenaUnits({ condition: (unit: IUnitCard) => unit.damage > 0 })
+                target: context.player.getFriendlyArenaUnits({ condition: (unit: IUnitCard) => unit.damage > 0 })
             }))
         });
     }

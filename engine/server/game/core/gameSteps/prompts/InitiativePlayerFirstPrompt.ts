@@ -43,10 +43,12 @@ export abstract class InitiativePlayerFirstPrompt extends AllPlayerPrompt {
     }
 
     /**
-     * What the player with the initiative has chosen so far, added to the prompt of the player without it while they
-     * choose: a description of it and the prompt state field the client reads it from.
+     * What the players before `player` have chosen so far, added to `player`'s prompt while they choose: a description
+     * of it and the prompt state field the client reads it from. With two players that is the player with the
+     * initiative; at a larger table (CR 11.2.1, 5.5.1c: each player in turn, clockwise from the active player) the field
+     * shows the choice of {@link previousPlayer} once every player before `player` has chosen.
      */
-    protected abstract initiativePlayerChoiceProperties(): Partial<IPlayerPromptStateProperties>;
+    protected abstract initiativePlayerChoiceProperties(player: Player): Partial<IPlayerPromptStateProperties>;
 
     /** The prompt of the player without the initiative once they have chosen, apart from its buttons. */
     protected abstract waitingForInitiativePlayerProperties(): Omit<IPlayerPromptStateProperties, 'buttons' | 'promptUuid'>;
@@ -73,7 +75,7 @@ export abstract class InitiativePlayerFirstPrompt extends AllPlayerPrompt {
             return prompt;
         }
 
-        return { ...prompt, ...this.initiativePlayerChoiceProperties() };
+        return { ...prompt, ...this.initiativePlayerChoiceProperties(player) };
     }
 
     public override waitingPrompt(player: Player) {
@@ -105,22 +107,39 @@ export abstract class InitiativePlayerFirstPrompt extends AllPlayerPrompt {
 
     public override hasShownChoiceToOpponent(player: Player): boolean {
         return this.initiativePlayerChoosesFirst &&
-          player === this.game.initiativePlayer &&
           this.completionCondition(player) &&
-          !this.completionCondition(player.opponent);
+          this.playersAfter(player).some((later) => !this.completionCondition(later));
     }
 
     protected override actionTimerRuns(player: Player): boolean {
-        return !this.isWaitingOnInitiativePlayerFor(player) || this.initiativePlayerHasChosen();
+        return !this.isWaitingOnInitiativePlayerFor(player) || this.earlierPlayersHaveChosen(player);
+    }
+
+    /** The players who choose before `player`: the player with the initiative, then clockwise (CR 11.2.1) */
+    protected playersBefore(player: Player): Player[] {
+        const order = this.game.getPlayersInInitiativeOrder();
+        return order.slice(0, Math.max(order.indexOf(player), 0));
+    }
+
+    private playersAfter(player: Player): Player[] {
+        const order = this.game.getPlayersInInitiativeOrder();
+        return order.slice(order.indexOf(player) + 1);
+    }
+
+    /** The player who chooses just before `player`; with two players, the player with the initiative */
+    protected previousPlayer(player: Player): Player {
+        const before = this.playersBefore(player);
+        return before.length > 0 ? before[before.length - 1] : this.game.initiativePlayer;
+    }
+
+    /** Whether every player who chooses before `player` has chosen */
+    protected earlierPlayersHaveChosen(player: Player): boolean {
+        return this.playersBefore(player).every((earlier) => this.completionCondition(earlier));
     }
 
     /** Whether `player` chooses after the player with the initiative, so is shown what that player has chosen. */
     protected isWaitingOnInitiativePlayerFor(player: Player): boolean {
         return this.initiativePlayerChoosesFirst && player !== this.game.initiativePlayer;
-    }
-
-    protected initiativePlayerHasChosen(): boolean {
-        return this.completionCondition(this.game.initiativePlayer);
     }
 
     /**
@@ -130,7 +149,7 @@ export abstract class InitiativePlayerFirstPrompt extends AllPlayerPrompt {
     protected canCancelChoice(player: Player): boolean {
         return this.isWaitingOnInitiativePlayerFor(player) &&
           this.completionCondition(player) &&
-          !this.initiativePlayerHasChosen();
+          !this.earlierPlayersHaveChosen(player);
     }
 
     /**

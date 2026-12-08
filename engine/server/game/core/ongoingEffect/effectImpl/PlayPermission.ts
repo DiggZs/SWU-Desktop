@@ -146,9 +146,9 @@ export namespace PlayPermissionHelpers {
             case RelativePlayer.Self:
                 return [createdByPlayer];
             case RelativePlayer.Opponent:
-                return [createdByPlayer.opponent];
+                return createdByPlayer.opponents;
             case WildcardRelativePlayer.Any:
-                return [createdByPlayer, createdByPlayer.opponent];
+                return [createdByPlayer, ...createdByPlayer.opponents];
             default:
                 Contract.fail(`Unknown relative player: ${player}`);
         }

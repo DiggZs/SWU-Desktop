@@ -22,7 +22,7 @@ export default class KyloRensLightsaber extends UpgradeCard {
                 onCardExhausted: (event, context) =>
                     event.card === context.source &&
                     event.exhaustSource.type === ExhaustSourceType.Ability &&
-                    event.exhaustSource.player !== context.player,
+                    !context.player.isFriendlyTo(event.exhaustSource.player),
             }
         });
     }

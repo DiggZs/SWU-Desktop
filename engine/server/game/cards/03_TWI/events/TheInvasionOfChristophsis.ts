@@ -13,7 +13,8 @@ export default class TheInvasionOfChristophsis extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Defeat each unit that your opponent controls.',
-            immediateEffect: AbilityHelper.immediateEffects.defeat((context) => ({ target: context.player.opponent.getArenaUnits() }))
+            chooseOpponent: true,
+            immediateEffect: AbilityHelper.immediateEffects.defeat((context) => ({ target: context.opponent.getArenaUnits() }))
         });
     }
 }

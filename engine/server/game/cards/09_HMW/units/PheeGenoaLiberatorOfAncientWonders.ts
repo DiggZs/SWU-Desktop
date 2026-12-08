@@ -17,8 +17,10 @@ export default class PheeGenoaLiberatorOfAncientWonders extends NonLeaderUnitCar
             title: `Exhaust the deployed leader unless its controller pays ${TextHelper.resource(2)}`,
             contextTitle: (context) => `Exhaust ${context.event.card.title} unless its controller pays ${TextHelper.resource(2)}`,
             when: {
-                onLeaderDeployed: (event, context) => event.card.controller === context.player.opponent
+                onLeaderDeployed: (event, context) => context.player.isOpponentOf(event.card.controller)
             },
+            // the deployed leader's controller is the opponent of this ability
+            chooseOpponent: (context) => context.event.card.controller,
             targetResolver: {
                 mode: TargetMode.SelectUnless,
                 choosingPlayer: RelativePlayer.Opponent,

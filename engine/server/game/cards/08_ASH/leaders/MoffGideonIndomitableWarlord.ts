@@ -55,7 +55,7 @@ export default class MoffGideonIndomitableWarlord extends LeaderUnitCard {
 
     private friendlyImperialUnitWasDefeatedThisPhase(context): boolean {
         return this.cardsDefeatedThisPhaseWatcher.someUnitDefeatedThisPhase((entry) =>
-            entry.controlledBy === context.player &&
+            context.player.isFriendlyTo(entry.controlledBy) &&
             entry.lastKnownInformation.traits.has(Trait.Imperial)
         );
     }

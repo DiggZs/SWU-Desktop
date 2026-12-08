@@ -2,7 +2,7 @@ import type { IAbilityHelper } from '../../../AbilityHelper';
 import type { AbilityContext } from '../../../core/ability/AbilityContext';
 import type { ILeaderUnitAbilityRegistrar, ILeaderUnitLeaderSideAbilityRegistrar } from '../../../core/card/AbilityRegistrationInterfaces';
 import { LeaderUnitCard } from '../../../core/card/LeaderUnitCard';
-import { GameStateChangeRequired, RelativePlayer, ZoneName } from '../../../core/Constants';
+import { GameStateChangeRequired, WildcardRelativePlayer, ZoneName } from '../../../core/Constants';
 import type { StateWatcherRegistrar } from '../../../core/stateWatcher/StateWatcherRegistrar';
 import type { CardsDefeatedThisPhaseWatcher } from '../../../stateWatchers/CardsDefeatedThisPhaseWatcher';
 
@@ -36,9 +36,11 @@ export default class BailOrganaDoingEverythingHeCan extends LeaderUnitCard {
             title: 'If a friendly unit was defeated this phase, return a friendly resource to its owner\'s hand. If you do, put the top card of your deck into play as a resource.',
             cost: [abilityHelper.costs.abilityActivationResourceCost(1), abilityHelper.costs.exhaustSelf()],
             immediateEffect: abilityHelper.immediateEffects.conditional({
-                condition: (context) => this.cardsDefeatedThisPhaseWatcher.someDefeatedUnitControlledByPlayer(context.player),
+                condition: (context) => this.cardsDefeatedThisPhaseWatcher.someUnitDefeatedThisPhase((entry) => context.player.isFriendlyTo(entry.controlledBy)),
                 onTrue: abilityHelper.immediateEffects.selectCard({
-                    controller: RelativePlayer.Self,
+                    // "a friendly resource": in Doubles, the teammate's too (it goes back to its owner's hand)
+                    controller: WildcardRelativePlayer.Any,
+                    cardCondition: (card, context) => context.player.isFriendlyTo(card.controller),
                     zoneFilter: ZoneName.Resource,
                     mustChangeGameState: GameStateChangeRequired.MustFullyResolve,
                     immediateEffect: abilityHelper.immediateEffects.returnToHand()

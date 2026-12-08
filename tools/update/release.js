@@ -1,0 +1,272 @@
+/* eslint-disable no-console */
+// Makes a release of SWU Desktop from this development copy and puts it where installed copies look for updates.
+// An installed copy takes it the next time it starts: it fetches only the parts that changed, checks the release's
+// signatures and each part's hash, swaps the parts in, and goes back to the copy it had if the new one does not start.
+//
+//     tools\node26\node.exe tools\update\release.js             (release to dist\updates; the installed copy takes it at its next start)
+//     tools\node26\node.exe tools\update\release.js --restart   (and restart the installed copy now, so it updates at once)
+//     tools\node26\node.exe tools\update\release.js --to <folder>        (release somewhere else than dist\updates)
+//     tools\node26\node.exe tools\update\release.js --install <folder>   (point that installed copy at the release, not the registered one)
+//     tools\node26\node.exe tools\update\release.js --no-install         (leave every installed copy alone)
+//     tools\node26\node.exe tools\update\release.js --publish [--notes "<text>"]   (also publish it on GitHub, for everyone)
+//
+// Without --publish a release stays on this computer: only the installed copies pointed at dist\updates take it.
+// --publish also makes SWU-Desktop-Setup.exe and puts the release on GitHub (githubRepo below), where every copy
+// installed from a published setup looks (tools\update\source.txt). It needs the GitHub command line (gh) signed in
+// to an account that may make releases there. Each release on GitHub carries only the parts that changed: a part that
+// did not change stays in the release that first had it, and the signed manifest says where each part is (so those
+// older releases must not be deleted while a later one still refers to them). It is put up as a draft and made the
+// latest only once every file is there, so no copy ever sees half a release.
+//
+// What is released is what tools\package\build-package.js would package, without personal data: so build the engine
+// (npm run build in engine) and the interface (tools\build-client.cmd) first, as for a package.
+//
+// The first release makes the release keys (in %USERPROFILE%\.swu-desktop\release-keys) and writes their public halves
+// to tools\update\trusted-keys.json, which every package from then on carries. A copy installed before that has no
+// keys and takes no updates: install it once more with SWU-Desktop-Setup.exe.
+//
+// The installed copy registered with Windows (Settings > Apps) is told where to look the first time: its
+// .app-data\update-source.txt is set to the release folder. Its data (decks, history, settings) is never touched.
+
+const { execFileSync, spawn, spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const components = require('./components');
+const signing = require('./signing');
+
+const root = path.resolve(__dirname, '..', '..');
+const nodeExe = process.execPath;
+const tar = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+
+function argumentAfter(flag) {
+    const at = process.argv.indexOf(flag);
+    return at >= 0 ? process.argv[at + 1] : undefined;
+}
+
+function fail(message) {
+    console.error(`\nNot released: ${message}`);
+    process.exit(1);
+}
+
+function megabytes(bytes) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+const releaseDir = path.resolve(argumentAfter('--to') ?? path.join(root, 'dist', 'updates'));
+const archivesDir = path.join(releaseDir, 'archives');
+const stageDir = path.join(root, 'dist', 'release-stage', 'SWU Desktop');
+const latestFile = path.join(releaseDir, 'latest.json');
+
+// publishing on GitHub (--publish)
+const githubRepo = 'DiggZs/SWU-Desktop';
+const publish = process.argv.includes('--publish');
+const publishedFile = path.join(releaseDir, 'published.json');
+const setupName = 'SWU-Desktop-Setup.exe';
+const stagedSetup = path.join(path.dirname(stageDir), setupName);
+
+/** Runs the GitHub command line; its output, or the reason it failed. */
+function gh(args, { quiet = false } = {}) {
+    const result = spawnSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    if (result.status !== 0 && !quiet) {
+        fail(`gh ${args[0]} ${args[1] ?? ''}: ${(result.stderr || result.stdout || result.error?.message || '').trim()}`);
+    }
+    return result;
+}
+
+/** Whether a file of an earlier published release can still be downloaded. */
+async function stillPublished(url) {
+    try {
+        // its first byte (GitHub's download links are signed for GET only)
+        const response = await fetch(url, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(20000) });
+        await response.body?.cancel();
+        return response.ok;
+    } catch {
+        return false;
+    }
+}
+
+/** The installed copy registered with Windows, if there is one. */
+function registeredInstall() {
+    try {
+        const output = execFileSync('reg', ['query', `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${components.appName}`, '/v', 'InstallLocation'],
+            { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+        const match = /InstallLocation\s+REG_SZ\s+(.+)/.exec(output);
+        const folder = match?.[1].trim();
+        return folder && fs.existsSync(path.join(folder, `${components.appName}.exe`)) ? folder : null;
+    } catch {
+        return null;
+    }
+}
+
+/** The ids of the programs running from `folder` (the app's servers, window and starter). */
+function processesRunningFrom(folder) {
+    const script = `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${folder.replace(/'/g, '\'\'').replace(/\\$/, '')}\\', 'OrdinalIgnoreCase') } | ForEach-Object { $_.ProcessId }`;
+    const output = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true });
+    return output.split(/\s+/).filter(Boolean).map(Number).filter((id) => id !== process.pid);
+}
+
+async function main() {
+    // ------------------------------------------------------------ keys, and GitHub before any work if publishing
+    const keys = signing.loadOrCreatePrivateKeys(console.log);
+    if (publish) {
+        const access = gh(['api', `repos/${githubRepo}`, '--jq', '.permissions.push'], { quiet: true });
+        if (access.status !== 0 || access.stdout.trim() !== 'true') {
+            fail(`the GitHub command line (gh) cannot make releases in ${githubRepo}: sign in with "gh auth login" to an account that can`);
+        }
+    }
+
+    // ------------------------------------------------------------ the app as it would be packaged
+    const now = new Date();
+    const two = (number) => String(number).padStart(2, '0');
+    const version = `${now.getFullYear()}.${now.getMonth() + 1}.${now.getDate()}.${now.getHours()}${two(now.getMinutes())}`;
+    const sequence = now.getTime();
+    const tag = `v${version}`;
+    console.log(`Releasing SWU Desktop ${version} to ${releaseDir}${publish ? ` and to GitHub (${githubRepo})` : ''}\n`);
+
+    const packaged = spawnSync(nodeExe, [path.join(root, 'tools', 'package', 'build-package.js'), '--no-personal-data', '--stage-dir', stageDir,
+        '--version', version, '--sequence', String(sequence), ...(publish ? ['--setup', stagedSetup] : [])], { stdio: 'inherit', windowsHide: true });
+    if (packaged.status !== 0) {
+        fail('the app could not be packaged (see above)');
+    }
+    const staged = components.readVersionFile(stageDir) ?? fail('the packaged folder has no version.json');
+
+    // ------------------------------------------------------------ the parts that changed since the last release
+    let previous = null;
+    try {
+        previous = signing.verify(JSON.parse(fs.readFileSync(latestFile, 'utf8')));
+    } catch {
+        // no release yet, or one made with other keys: every part is archived
+    }
+    const published = publish && fs.existsSync(publishedFile) ? JSON.parse(fs.readFileSync(publishedFile, 'utf8')) : {};
+    const uploads = [];
+    fs.mkdirSync(archivesDir, { recursive: true });
+    const manifest = { app: components.appName, format: 1, version, sequence, components: {} };
+    console.log('\nParts:');
+    for (const [name, part] of Object.entries(staged.components)) {
+        const archive = `${name}-${part.hash.slice(0, 16)}.zip`;
+        const archivePath = path.join(archivesDir, archive);
+        const unchanged = previous?.components?.[name]?.hash === part.hash && fs.existsSync(archivePath);
+        if (!unchanged) {
+            fs.rmSync(`${archivePath}.partial`, { force: true });
+            if (part.units.length > 0) {
+                const result = spawnSync(tar, ['-a', '-c', '-f', `${archivePath}.partial`, '--format', 'zip', '-C', stageDir, ...part.units],
+                    { stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8', windowsHide: true });
+                if (result.status !== 0) {
+                    fail(`could not archive ${name}: ${result.stderr}`);
+                }
+            } else {
+                // an empty part: an archive with nothing in it
+                fs.writeFileSync(`${archivePath}.partial`, Buffer.from('504b0506000000000000000000000000000000000000', 'hex'));
+            }
+            fs.renameSync(`${archivePath}.partial`, archivePath);
+        }
+        const size = fs.statSync(archivePath).size;
+        const entry = { hash: part.hash, units: part.units, archive, size, sha256: components.hashFile(archivePath) };
+        let where = '';
+        if (publish) {
+            // a part already on GitHub is fetched from the release that has it; any other goes up with this release
+            if (published[archive] && await stillPublished(published[archive])) {
+                entry.url = published[archive];
+                where = '  (on GitHub already)';
+            } else {
+                entry.url = `https://github.com/${githubRepo}/releases/download/${tag}/${archive}`;
+                uploads.push(archivePath);
+                where = '  (uploading)';
+            }
+        }
+        manifest.components[name] = entry;
+        console.log(`  ${name.padEnd(7)} ${unchanged ? 'unchanged' : 'new      '} ${megabytes(size).padStart(9)}  ${archive}${where}`);
+    }
+
+    // the signed manifest, written in one step so an installed copy never reads half a release
+    const signed = signing.sign(JSON.stringify(manifest, null, 2), keys);
+    const signedText = JSON.stringify(signed, null, 2);
+    fs.writeFileSync(`${latestFile}.partial`, signedText);
+    fs.renameSync(`${latestFile}.partial`, latestFile);
+
+    // archives no release refers to any more (the one before stays, for a copy that is fetching it right now)
+    const kept = new Set([...Object.values(manifest.components), ...Object.values(previous?.components ?? {})].map((part) => part.archive));
+    for (const file of fs.readdirSync(archivesDir)) {
+        if (!kept.has(file)) {
+            fs.rmSync(path.join(archivesDir, file), { force: true });
+        }
+    }
+    console.log(`\nReleased ${version}: ${latestFile}`);
+
+    // ------------------------------------------------------------ on GitHub: a draft with every file, then the latest
+    if (publish) {
+        const notes = argumentAfter('--notes') ?? `SWU Desktop ${version}.`;
+        const files = [...uploads, latestFile, stagedSetup];
+        const total = files.reduce((sum, file) => sum + fs.statSync(file).size, 0);
+        console.log(`\nPublishing ${tag} on GitHub: ${files.length} files, ${megabytes(total)} (this takes a while)`);
+        const created = gh(['release', 'create', tag, '--repo', githubRepo, '--target', 'main', '--draft',
+            '--title', `SWU Desktop ${version}`, '--notes', notes, ...files], { quiet: true });
+        if (created.status !== 0) {
+            gh(['release', 'delete', tag, '--repo', githubRepo, '--yes'], { quiet: true });
+            fail(`the release could not be put on GitHub (${(created.stderr || created.stdout).trim()}). It is released on this computer only; run with --publish again later`);
+        }
+        gh(['release', 'edit', tag, '--repo', githubRepo, '--draft=false', '--latest']);
+        for (const file of uploads) {
+            published[path.basename(file)] = `https://github.com/${githubRepo}/releases/download/${tag}/${path.basename(file)}`;
+        }
+        fs.writeFileSync(`${publishedFile}.partial`, JSON.stringify(published, null, 2));
+        fs.renameSync(`${publishedFile}.partial`, publishedFile);
+
+        // what a copy installed from GitHub now reads
+        const latestUrl = `https://github.com/${githubRepo}/releases/latest/download/latest.json`;
+        let live = false;
+        for (let tries = 0; tries < 10 && !live; tries++) {
+            try {
+                const response = await fetch(latestUrl, { signal: AbortSignal.timeout(20000) });
+                live = response.ok && (await response.text()) === signedText;
+            } catch {
+                // not there yet
+            }
+            if (!live) {
+                await new Promise((resolve) => setTimeout(resolve, 3000));
+            }
+        }
+        console.log(live
+            ? `Published: https://github.com/${githubRepo}/releases/tag/${tag}\nNew players install with https://github.com/${githubRepo}/releases/latest/download/${setupName}`
+            : `Published ${tag}, but ${latestUrl} does not show it yet: check https://github.com/${githubRepo}/releases`);
+    }
+    fs.rmSync(path.dirname(stageDir), { recursive: true, force: true });
+
+    // ------------------------------------------------------------ the installed copy
+    if (process.argv.includes('--no-install')) {
+        return;
+    }
+    const install = argumentAfter('--install') ? path.resolve(argumentAfter('--install')) : registeredInstall();
+    if (!install) {
+        console.log('No installed copy is registered with Windows: install one with dist\\SWU-Desktop-Setup.exe, then release again.');
+        return;
+    }
+    const sourceFile = path.join(install, '.app-data', 'update-source.txt');
+    const currentSource = fs.existsSync(sourceFile) ? fs.readFileSync(sourceFile, 'utf8').trim() : '';
+    if (currentSource !== releaseDir) {
+        fs.mkdirSync(path.dirname(sourceFile), { recursive: true });
+        fs.writeFileSync(sourceFile, releaseDir);
+        console.log(`The installed copy in ${install} now takes its updates from ${releaseDir}`);
+    }
+    if (!fs.existsSync(path.join(install, 'tools', 'update', 'trusted-keys.json'))) {
+        console.log(`The installed copy in ${install} cannot take updates yet (it has no updater or no release keys): install it once more with a\n`
+            + 'package made after this release (tools\\package\\build-package.js, then SWU-Desktop-Setup.exe).');
+        return;
+    }
+
+    if (!process.argv.includes('--restart')) {
+        console.log(`The installed copy in ${install} updates the next time it starts (or release with --restart).`);
+        return;
+    }
+    const running = processesRunningFrom(install);
+    if (running.length > 0) {
+        console.log(`Closing the installed copy (${running.length} programs)`);
+        for (const id of running) {
+            spawnSync('taskkill', ['/PID', String(id), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+        }
+    }
+    console.log('Starting the installed copy: it updates before it opens');
+    spawn(path.join(install, `${components.appName}.exe`), [], { cwd: install, detached: true, stdio: 'ignore' }).unref();
+}
+
+main().catch((error) => fail(error.stack ?? String(error)));

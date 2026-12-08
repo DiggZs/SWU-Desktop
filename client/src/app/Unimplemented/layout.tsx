@@ -12,7 +12,8 @@ export default function DeckLayout({
     // ----------------------Styles-----------------------------//
     const styles = {
         mainContainer: {
-            height: '100vh',
+            // the app header (64px) sits above every page
+            height: 'calc(100vh - 64px)',
             overflow: 'hidden',
             backgroundImage: `url(${s3ImageURL('ui/board-background-1.webp')})`,
             backgroundSize: 'cover',
@@ -32,7 +33,7 @@ export default function DeckLayout({
             borderRadius:'15px',
             width: '95vw',
             justifySelf:'center',
-            height: '81vh',
+            height: 'calc(100vh - 64px - 7rem)',
         },
         disclaimer: {
             position: 'absolute',
@@ -50,7 +51,7 @@ export default function DeckLayout({
                 {children}
             </Box>
             <Typography variant="body1" sx={styles.disclaimer}>
-                Karabast is in no way affiliated with Disney or Fantasy Flight Games.
+                SWU Desktop is in no way affiliated with Disney or Fantasy Flight Games.
                 Star Wars characters, cards, logos, and art are property of Disney
                 and/or Fantasy Flight Games.
             </Typography>

@@ -1,29 +1,29 @@
 import * as React from 'react';
 import Box from '@mui/material/Box';
+import { autoStartKey } from '@/app/_components/LocalHome/localHomeTheme';
 import Typography from '@mui/material/Typography';
 import { Divider } from '@mui/material';
-import MuiLink from '@mui/material/Link';
 import PreferenceButton from '@/app/_components/_sharedcomponents/Preferences/_subComponents/PreferenceButton';
 import Bo3ScoreDisplay from '@/app/_components/_sharedcomponents/Preferences/_subComponents/Bo3ScoreDisplay';
 import { useRouter } from 'next/navigation';
 import { useGame } from '@/app/_contexts/Game.context';
-import { useUser } from '@/app/_contexts/User.context';
 import { useEffect, useState } from 'react';
 import { StatsSource } from '@/app/_components/_sharedcomponents/Preferences/Preferences.types';
-import { Bo3SetEndedReason, GamesToWinMode, IBo3SetEndResult, MatchmakingType, RematchMode } from '@/app/_constants/constants';
+import { GamesToWinMode, IBo3SetEndResult, MatchmakingType, RematchMode } from '@/app/_constants/constants';
 import { useServerSettings } from '@/app/_contexts/ServerSettings.context';
 
 interface IProps {
-    handleOpenBugReport: () => void;
-    handleOpenPersonReport: () => void;
     gameType: MatchmakingType;
 }
 
-function EndGameOptions({ handleOpenBugReport, handleOpenPersonReport, gameType }: IProps) {
+/**
+ * What the player can do once a game is over. SWU Desktop plays only private games against AI players here, so
+ * Karabast's matchmaking requeue, reports to its developer team and Discord links are gone.
+ */
+function EndGameOptions({ gameType }: IProps) {
     const router = useRouter();
-    const { sendLobbyMessage, sendMessage, resetStates, lobbyState, connectedPlayer, isSpectator, statsSubmitNotification, gameState, getOpponent, isAnonymousPlayer } = useGame();
+    const { sendLobbyMessage, sendMessage, lobbyState, connectedPlayer, ownPlayerId, isSpectator, statsSubmitNotification, gameState, getOpponent } = useGame();
     const { gamesEnabled, maintenanceMessage, hasLoaded } = useServerSettings();
-    const { user } = useUser();
     const [karabastStatsMessage, setKarabastStatsMessage] = useState<{ type: string; message: string } | null>(null);
     const [swuStatsMessage, setSwuStatsMessage] = useState<{ type: string; message: string } | null>(null);
     const [swuBaseStatsMessage, setSwuBaseStatsMessage] = useState<{ type: string; message: string } | null>(null);
@@ -31,16 +31,9 @@ function EndGameOptions({ handleOpenBugReport, handleOpenPersonReport, gameType 
 
     const isQuickMatch = gameType === MatchmakingType.Quick;
 
-    const opponentId = getOpponent(connectedPlayer);
-    const isAnonymousOpponent = isAnonymousPlayer(opponentId);
-    const canReportOpponent = !isAnonymousPlayer(connectedPlayer) && (!!opponentId && !isAnonymousOpponent);
-    const canReportBug = !isAnonymousPlayer(connectedPlayer);
-    const isReportingDisabled = !!user?.reportingDisabled;
-    const reportingDisabledText = 'Reporting has been disabled for your account';
-
     // Use the rematchRequest property from lobbyState
     const rematchRequest = lobbyState?.rematchRequest || null;
-    const isRequestInitiator = rematchRequest && rematchRequest.initiator === connectedPlayer;
+    const isRequestInitiator = rematchRequest && rematchRequest.initiator === ownPlayerId;
 
     // Bo3 state from lobbyState
     const winHistory = lobbyState?.winHistory || null;
@@ -103,18 +96,18 @@ function EndGameOptions({ handleOpenBugReport, handleOpenPersonReport, gameType 
         }
     };
 
-    const handleRequeue = async () => {
-        sendMessage('requeue');
-        resetStates();
-        router.push('/quickGame');
-    };
-
     // For Reset Game/Quick Rematch (Bo1 Custom mode only):
     // - If no rematch request is active, send a request with mode "reset".
     // - If a reset request is active and the current user is not the initiator,
     //   then confirm by sending the actual reset command.
     const handleResetRequestOrConfirm = () => {
         if (!rematchRequest) {
+            // SWU Desktop: against AI players only, a quick rematch goes straight into the next game; the lobby readies
+            // up and starts it by itself, as it does for a game set up on the home screen
+            const others = (lobbyState?.users ?? []).filter((lobbyUser: { id: string }) => lobbyUser.id !== ownPlayerId);
+            if (others.length > 0 && others.every((lobbyUser: { isBot?: boolean }) => lobbyUser.isBot === true)) {
+                sessionStorage.setItem(autoStartKey, '1');
+            }
             sendLobbyMessage(['requestRematch', RematchMode.Reset]);
         } else if (rematchRequest.mode === RematchMode.Reset && !isRequestInitiator) {
             sendLobbyMessage(['startGameAsync']);
@@ -354,51 +347,6 @@ function EndGameOptions({ handleOpenBugReport, handleOpenPersonReport, gameType 
                     </Box>
                 )}
 
-                {/* Requeue - Bo3 QuickMatch set complete only */}
-                {isBo3Mode && isBo3SetComplete && isQuickMatch && !isSpectator && !isMaintenanceMode && (
-                    <Box sx={styles.contentContainer}>
-                        <PreferenceButton variant={'standard'} text={'Requeue'} buttonFnc={handleRequeue} />
-                        <Typography sx={styles.typeographyStyle}>
-                            Reenter the queue for a new opponent.
-                        </Typography>
-                    </Box>
-                )}
-
-                {/* Report Bug - Bo3 mode only (in Actions section) */}
-                {isBo3Mode && !isSpectator && (
-                    <>
-                        <Box sx={styles.contentContainer}>
-                            <PreferenceButton
-                                variant={'standard'}
-                                text={'Report Bug'}
-                                buttonFnc={handleOpenBugReport}
-                                sx={{ minWidth: '140px' }}
-                                disabled={!canReportBug || isReportingDisabled}
-                            />
-                            <Typography sx={styles.typeographyStyle}>
-                                {isReportingDisabled ? reportingDisabledText : canReportBug ? 'Report a bug to the developer team' : 'Please log in to submit reports'}
-                            </Typography>
-                        </Box>
-                        <Box sx={styles.contentContainer}>
-                            <PreferenceButton
-                                variant={'standard'}
-                                text={'Report opponent'}
-                                buttonFnc={handleOpenPersonReport}
-                                sx={{ minWidth: '140px' }}
-                                disabled={!canReportOpponent || isReportingDisabled}
-                            />
-                            <Typography sx={styles.typeographyStyle}>
-                                {isReportingDisabled ? reportingDisabledText
-                                    : isAnonymousPlayer(connectedPlayer)
-                                        ? 'Please log in to submit reports'
-                                        : isAnonymousOpponent
-                                            ? 'Cannot submit reports for anonymous opponents'
-                                            : 'Report opponent to the developer team'
-                                }
-                            </Typography>
-                        </Box>
-                    </>
-                )}
             </Box>
 
             {/* Bo3 Score Section */}
@@ -427,20 +375,8 @@ function EndGameOptions({ handleOpenBugReport, handleOpenPersonReport, gameType 
             ) : (
                 !isSpectator && !isBo3Mode && (
                     <Box sx={styles.functionContainer}>
-                        <Typography sx={styles.typographyContainer} variant={'h3'}>
-                            {isQuickMatch ? 'Actions' : 'Rematch'}
-                        </Typography>
+                        <Typography sx={styles.typographyContainer} variant={'h3'}>Rematch</Typography>
                         <Divider sx={{ mb: '20px' }} />
-
-                        {/* Requeue - QuickMatch only */}
-                        {isQuickMatch && (
-                            <Box sx={styles.contentContainer}>
-                                <PreferenceButton variant={'standard'} text={'Requeue'} buttonFnc={handleRequeue} />
-                                <Typography sx={styles.typeographyStyle}>
-                                    Reenter the queue for a new opponent.
-                                </Typography>
-                            </Box>
-                        )}
 
                         {/* Reset Game/Quick Rematch - Custom only */}
                         {!isQuickMatch && (
@@ -470,7 +406,7 @@ function EndGameOptions({ handleOpenBugReport, handleOpenPersonReport, gameType 
                                     ? isRequestInitiator
                                         ? 'Waiting for your opponent to confirm rematch.'
                                         : 'Confirm you wish to rematch with your opponent.'
-                                    : 'Return to lobby to start a new game with the same opponent.'}
+                                    : 'Back to the lobby to change your deck, then play the same opponents again.'}
                             </Typography>
                         </Box>
 
@@ -490,57 +426,9 @@ function EndGameOptions({ handleOpenBugReport, handleOpenPersonReport, gameType 
                                     : 'Convert this match to a best of 3, counting this game as game 1.'}
                             </Typography>
                         </Box>
-
-                        {/* Report Bug */}
-                        <Box sx={styles.contentContainer}>
-                            <PreferenceButton
-                                variant={'standard'}
-                                text={'Report Bug'}
-                                buttonFnc={handleOpenBugReport}
-                                sx={{ minWidth: '140px' }}
-                                disabled={!canReportBug || isReportingDisabled}
-                            />
-                            <Typography sx={styles.typeographyStyle}>
-                                {isReportingDisabled ? reportingDisabledText : canReportBug ? 'Report a bug to the developer team' : 'Please log in to submit reports'}
-                            </Typography>
-                        </Box>
-                        <Box sx={styles.contentContainer}>
-                            <PreferenceButton
-                                variant={'standard'}
-                                text={'Report opponent'}
-                                buttonFnc={handleOpenPersonReport}
-                                sx={{ minWidth: '140px' }}
-                                disabled={!canReportOpponent || isReportingDisabled}
-                            />
-                            <Typography sx={styles.typeographyStyle}>
-                                {isReportingDisabled ? reportingDisabledText
-                                    : isAnonymousPlayer(connectedPlayer)
-                                        ? 'Please log in to submit reports'
-                                        : isAnonymousOpponent
-                                            ? 'Cannot submit reports for anonymous opponents'
-                                            : 'Report opponent to the developer team'
-                                }
-                            </Typography>
-                        </Box>
                     </Box>
                 )
             )}
-
-            <Box sx={{ ...styles.functionContainer, mb: '0px' }}>
-                <Typography sx={styles.typographyContainer} variant={'h3'}>Thanks for playing</Typography>
-                <Divider sx={{ mb: '20px' }} />
-                <Typography sx={styles.typeographyStyle}>
-                    If you run into any issues, please let us know in
-                    <MuiLink
-                        href="https://discord.gg/hKRaqHND4v"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        sx={{ ml: '4px' }}
-                    >
-                        Discord
-                    </MuiLink>. Thanks!
-                </Typography>
-            </Box>
 
             {hasStatsMessages && (
                 <Box sx={{ ...styles.functionContainer, mt: '35px', mb: '0px', height: '7rem' }}>

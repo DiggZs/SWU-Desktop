@@ -13,7 +13,7 @@ export default class PhoenixSquadronFighters extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar) {
         registrar.addDecreaseCostAbility({
             title: `This unit costs ${TextHelper.resource(1)} less to play for each friendly damaged unit`,
-            amount: (_card, player) => player.getArenaUnits({ condition: (c) => c.isUnit() && c.damage > 0 }).length,
+            amount: (_card, player) => player.getFriendlyArenaUnits({ condition: (c) => c.isUnit() && c.damage > 0 }).length,
         });
     }
 }

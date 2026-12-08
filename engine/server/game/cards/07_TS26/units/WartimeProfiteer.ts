@@ -12,15 +12,18 @@ export default class WartimeProfiteer extends NonLeaderUnitCard {
     }
 
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
-        // THIS IMPLEMENTATION IS NOT ACCURATE FOR TWIN SUNS
         registrar.addWhenDefeatedAbility({
-            title: 'Ready a resource',
-            optional: true,
-            playerChoosingOptional: RelativePlayer.Opponent,
-            immediateEffect: abilityHelper.immediateEffects.readyResources((context) => ({
-                target: context.player.opponent,
-                amount: 1
-            }))
+            title: 'Each opponent may ready a resource',
+            immediateEffect: abilityHelper.immediateEffects.forEachOpponent({
+                innerSystem: abilityHelper.immediateEffects.optional({
+                    title: 'Ready a resource',
+                    choosingPlayer: RelativePlayer.Opponent,
+                    innerSystem: abilityHelper.immediateEffects.readyResources((context) => ({
+                        target: context.opponent,
+                        amount: 1
+                    }))
+                })
+            })
         });
     }
 }

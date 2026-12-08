@@ -68,7 +68,7 @@ export abstract class TargetResolver<TProps extends ITargetResolverBase<AbilityC
         }
 
         const player = this.getChoosingPlayer(context);
-        if (player === context.player.opponent && context.stage === Stage.PreTarget) {
+        if (player !== context.player && context.stage === Stage.PreTarget) {
             targetResults.delayTargeting = this;
             return;
         }
@@ -124,11 +124,13 @@ export abstract class TargetResolver<TProps extends ITargetResolverBase<AbilityC
             return context.choosingPlayerOverride;
         }
 
-        let playerProp = this.properties.choosingPlayer;
-        if (typeof playerProp === 'function') {
-            playerProp = playerProp(context);
+        const choosingPlayer = this.properties.choosingPlayer;
+        const playerProp = typeof choosingPlayer === 'function' ? choosingPlayer(context) : choosingPlayer;
+        if (playerProp != null && typeof playerProp === 'object') {
+            // a concrete player, for a chooser that is neither the ability's controller nor "the opponent"
+            return playerProp;
         }
-        return playerProp === RelativePlayer.Opponent ? context.player.opponent : context.player;
+        return playerProp === RelativePlayer.Opponent ? context.opponent : context.player;
     }
 
     public getGameSystems(context: AbilityContext): GameSystem | GameSystem[] {

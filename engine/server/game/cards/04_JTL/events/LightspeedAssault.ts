@@ -35,7 +35,8 @@ export default class LightspeedAssault extends EventCard {
                 title: 'Deal indirect damage equal to its power',
                 ifYouDoCondition: (context) => context.events.length >= 2,
                 immediateEffect: AbilityHelper.immediateEffects.indirectDamageToPlayer({
-                    target: ifYouDoContext.player.opponent,
+                    // "its controller": the player who controlled the damaged enemy unit
+                    target: ifYouDoContext.events[1].lastKnownInformation?.controller ?? ifYouDoContext.events[1].card.controller,
                     amount: ifYouDoContext.events[1].lastKnownInformation?.power || ifYouDoContext.events[1].card.getPower(),
                 })
             })

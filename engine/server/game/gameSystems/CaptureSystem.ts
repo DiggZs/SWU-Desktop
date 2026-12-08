@@ -40,7 +40,8 @@ export class CaptureSystem<TContext extends AbilityContext = AbilityContext, TPr
             return false;
         }
 
-        if (properties.captor.isUnit() && !properties.captor.isInPlay()) {
+        // no captor (e.g. the unit that was to capture is gone), or a captor that has left play
+        if (!properties.captor || (properties.captor.isUnit() && !properties.captor.isInPlay())) {
             return false;
         }
 

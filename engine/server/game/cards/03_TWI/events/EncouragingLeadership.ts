@@ -14,7 +14,7 @@ export default class EncouragingLeadership extends EventCard {
         registrar.setEventAbility({
             title: 'Give each friendly unit +1/+1 for this phase.',
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
-                target: context.player.getArenaUnits(),
+                target: context.player.getFriendlyArenaUnits(),
                 effect: AbilityHelper.ongoingEffects.modifyStats({ power: 1, hp: 1 }),
             })),
         });

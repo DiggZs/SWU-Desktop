@@ -18,7 +18,7 @@ export default class PunishingOne extends NonLeaderUnitCard {
                     event.card.isUnit() &&
                     event.card.isInPlay() &&
                     event.card.isUpgraded() &&
-                    event.card.controller !== context.player,
+                    !context.player.isFriendlyTo(event.card.controller),
             },
             optional: true,
             immediateEffect: AbilityHelper.immediateEffects.ready(),

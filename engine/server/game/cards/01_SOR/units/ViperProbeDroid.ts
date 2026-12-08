@@ -13,8 +13,9 @@ export default class ViperProbeDroid extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'Look at an opponent\'s hand.',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.lookAt((context) => ({
-                target: context.player.opponent.hand,
+                target: context.opponent.hand,
                 useDisplayPrompt: true
             }))
         });

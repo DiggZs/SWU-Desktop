@@ -16,7 +16,7 @@ export default class TheArmorerSecrecyIsOurSurvival extends NonLeaderUnitCard {
         registrar.addWhenPlayedAbility({
             title: `Give a Shield token to each friendly unit with ${TextHelper.Shielded}`,
             immediateEffect: abilityHelper.immediateEffects.giveShield((context) => ({
-                target: context.player.getArenaUnits({ condition: (c) => c.hasSomeKeyword(KeywordName.Shielded) })
+                target: context.player.getFriendlyArenaUnits({ condition: (c) => c.hasSomeKeyword(KeywordName.Shielded) })
             }))
         });
     }

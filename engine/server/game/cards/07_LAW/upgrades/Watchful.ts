@@ -24,7 +24,7 @@ export default class Watchful extends UpgradeCard {
                         : 'Opponent\'s deck'
                 ),
                 immediateEffect: AbilityHelper.immediateEffects.conditional({
-                    condition: (context) => context.player.drawDeck.length > 0 || context.player.opponent.drawDeck.length > 0,
+                    condition: (context) => context.player.drawDeck.length > 0 || context.player.opponents.some((opponent) => opponent.drawDeck.length > 0),
                     onTrue: AbilityHelper.immediateEffects.lookMoveDeckCardsTopOrBottom({ amount: 1 })
                 })
             }

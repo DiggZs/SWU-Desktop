@@ -36,7 +36,7 @@ export default class MaceWinduVaapadFormMaster extends LeaderUnitCard {
                 onLeaderDeployed: (event, context) => event.card === context.source
             },
             immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
-                target: context.player.opponent.getArenaUnits({ condition: (card) => card.isUnit() && card.damage > 0 }),
+                target: context.player.getEnemyArenaUnits({ condition: (card) => card.isUnit() && card.damage > 0 }),
                 amount: 2
             })),
         });

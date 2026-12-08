@@ -13,9 +13,10 @@ export default class TwoFacedTroig extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'Give control of this unit to the opponent and create 2 Credit tokens',
+            chooseOpponent: true,
             optional: true,
             immediateEffect: AbilityHelper.immediateEffects.takeControlOfUnit((context) => ({
-                newController: context.player.opponent,
+                newController: context.opponent,
                 target: context.source
             })),
             ifYouDo: {

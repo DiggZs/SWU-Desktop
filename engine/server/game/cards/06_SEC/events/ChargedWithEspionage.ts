@@ -16,11 +16,12 @@ export default class ChargedWithEspionage extends EventCard {
         const aspects = [Aspect.Cunning, Aspect.Cunning];
         registrar.setEventAbility({
             title: `Disclose ${TextHelper.aspectList(aspects)}. If you do, look at an opponent's hand and discard a unit from it`,
+            chooseOpponent: true,
             immediateEffect: abilityHelper.immediateEffects.disclose({ aspects }),
             ifYouDo: {
                 title: 'Look at an opponent\'s hand and discard a unit from it',
                 immediateEffect: abilityHelper.immediateEffects.lookAtAndSelectCard((context) => ({
-                    target: context.player.opponent.hand,
+                    target: context.opponent.hand,
                     canChooseFewer: false,
                     immediateEffect: abilityHelper.immediateEffects.discardSpecificCard(),
                     cardCondition: (card) => card.isUnit()

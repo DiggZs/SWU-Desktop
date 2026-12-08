@@ -14,7 +14,7 @@ export default class ValiantAssaultShip extends NonLeaderUnitCard {
         registrar.addOnAttackAbility({
             title: 'If the defending player controls more resources than you, this unit gets +2/+0 for this attack',
             immediateEffect: AbilityHelper.immediateEffects.conditional({
-                condition: (context) => context.player.resources.length < context.player.opponent.resources.length,
+                condition: (context) => context.player.resources.length < context.event.attack.getDefendingPlayer().resources.length,
                 onTrue: AbilityHelper.immediateEffects.forThisAttackCardEffect((context) => ({
                     target: context.source,
                     effect: AbilityHelper.ongoingEffects.modifyStats({ power: 2, hp: 0 })

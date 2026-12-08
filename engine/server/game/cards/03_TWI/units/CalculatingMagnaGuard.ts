@@ -20,7 +20,7 @@ export default class CalculatingMagnaGuard extends NonLeaderUnitCard {
                 whenPlayed: true,
                 onCardDefeated: (event, context) =>
                     EnumHelpers.isUnit(event.lastKnownInformation.type) &&
-                    event.lastKnownInformation.controller === context.player &&
+                    context.player.isFriendlyTo(event.lastKnownInformation.controller) &&
                     event.card !== context.source,
             },
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect({

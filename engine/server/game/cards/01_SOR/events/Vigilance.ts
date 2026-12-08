@@ -15,11 +15,12 @@ export default class Vigilance extends EventCard {
         registrar.setEventAbility({
             // eslint-disable-next-line forceteki/no-raw-token-text -- card name, not an aspect reference
             title: 'Vigilance modal ability:',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.chooseModalEffects({
                 amountOfChoices: 2,
                 choices: (context) => ({
                     ['Discard 6 cards from an opponent\'s deck.']: AbilityHelper.immediateEffects.discardFromDeck({
-                        target: context.player.opponent,
+                        target: context.opponent,
                         amount: 6
                     }),
                     ['Heal 5 damage from a base.']: AbilityHelper.immediateEffects.selectCard({

@@ -10,14 +10,12 @@ import {
     ListItemText,
     ListItemIcon,
 } from '@mui/material';
-import { GitHub, Menu as MenuIcon, Close, Logout, Login, AdminPanelSettings } from '@mui/icons-material';
-import NextLinkMui from './NextLinkMui/NextLinkMui';
-import { FaDiscord } from 'react-icons/fa6';
+import { Home, Menu as MenuIcon, Close, Logout, Login, AdminPanelSettings } from '@mui/icons-material';
 import DecksIcon from '@/assets/custom-icons/decks-icon.svg';
 import UnimplementedIcon from '@/assets/custom-icons/unimplemented-icon.svg';
 import PreferencesIcon from '@/assets/custom-icons/preferences-icon.svg';
 import TermsIcon from '@/assets/custom-icons/terms-icon.svg';
-import { AVAILABLE_MENU_ACTIONS, HIDE_LOGIN, MenuAction } from '../ControlHub';
+import { AVAILABLE_MENU_ACTIONS, MenuAction } from '../ControlHub';
 import { useUser } from '@/app/_contexts/User.context';
 import NextLink from 'next/link';
 import { SxProps } from '@mui/system';
@@ -134,6 +132,9 @@ export default function Drawer({ actions }: { actions: MenuAction[] }) {
         setMobileOpen((prevState) => !prevState);
     };
     const additionalMobileMenuProps: Record<MenuAction, AdditionalMobileMenuProps> = {
+        HOME: {
+            icon: <Home />
+        },
         UNIMPLEMENTED: {
             icon: <UnimplementedIcon />
         },
@@ -190,7 +191,7 @@ export default function Drawer({ actions }: { actions: MenuAction[] }) {
             <Box sx={styles.drawerInnerContainer}>
                 <Box sx={styles.logoContainer}>
                     <Typography variant="h5" sx={styles.karabastText}>
-                        KARABAST
+                        SWU DESKTOP
                     </Typography>
                     <IconButton sx={styles.closeIcon} onClick={handleDrawerToggle}><Close /></IconButton>
                 </Box>
@@ -198,7 +199,8 @@ export default function Drawer({ actions }: { actions: MenuAction[] }) {
                     {
                         actions.map(( menuAction) => {
                             const { label, href } = AVAILABLE_MENU_ACTIONS[menuAction];
-                            const { icon, sx, onClick, ...colorStyles } = additionalMobileMenuProps[menuAction];
+                            // an action without an entry above still gets its link, just without an icon
+                            const { icon, sx, onClick, ...colorStyles }: Partial<AdditionalMobileMenuProps> = additionalMobileMenuProps[menuAction] ?? {};
 
                             return (
                                 <ListItem disablePadding key={`mobile-item-${menuAction}`} sx={sx}>
@@ -218,14 +220,6 @@ export default function Drawer({ actions }: { actions: MenuAction[] }) {
                             );} )
                     }
                 </List>
-                <Box sx={styles.socialContainer}>
-                    <NextLinkMui href="https://discord.gg/hKRaqHND4v" target="_blank" rel="noopener noreferrer">
-                        <IconButton sx={styles.socialIconButton}><FaDiscord /></IconButton>
-                    </NextLinkMui>
-                    <NextLinkMui href="https://github.com/SWU-Karabast" target="_blank" rel="noopener noreferrer">
-                        <IconButton sx={styles.socialIconButton}><GitHub /></IconButton>
-                    </NextLinkMui>
-                </Box>
             </Box>
         </MuiDrawer>
     </>

@@ -19,7 +19,9 @@ export default class Bothan5NewRepublicPrisonShip extends NonLeaderUnitCard {
             when: {
                 onCardDefeated: (event, context) =>
                     EnumHelpers.isUnit(event.lastKnownInformation.type) &&
-                    event.lastKnownInformation.controller === context.player &&
+                    // Doubles: a teammate's unit is friendly too, but it goes to its owner's discard pile, so it can be captured
+                    // only if it is in yours (a unit you own that your teammate controlled)
+                    context.player.isFriendlyTo(event.lastKnownInformation.controller) &&
                     event.card !== context.source &&
                     !event.lastKnownInformation.traits?.has(Trait.Vehicle),
             },

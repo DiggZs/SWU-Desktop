@@ -14,7 +14,7 @@ export default class NoBargain extends EventCard {
         registrar.setEventAbility({
             title: 'Each opponent discards a card from their hand. Draw a card.',
             immediateEffect: AbilityHelper.immediateEffects.simultaneous([
-                AbilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({ target: context.player.opponent, amount: 1 })),
+                AbilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({ target: context.player.opponents, amount: 1 })),
                 AbilityHelper.immediateEffects.draw((context) => ({ target: context.player }))
             ]),
         });

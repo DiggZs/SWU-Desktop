@@ -27,20 +27,20 @@ export default class TheGhostWhaleWatching extends NonLeaderUnitCard {
 
     private isEnemyBaseDamagedByFriendlyUnit(event, context): boolean {
         // If an enemy base received the damage and If the damage was dealt by a friendly unit
-        if (event.card.isBase() && event.card.controller !== context.player) {
+        if (event.card.isBase() && !context.player.isFriendlyTo(event.card.controller)) {
             switch (event.damageSource.type) {
                 case DamageSourceType.Ability:
                     // TODO: event.damageSource.controller will eventually be non-optional
                     const controller = event.damageSource.controller ?? event.damageSource.card.controller;
                     // If the damage was dealt by a friendly unit via an ability
-                    return event.damageSource.card.isUnit() && controller === context.player;
+                    return event.damageSource.card?.isUnit?.() && context.player.isFriendlyTo(controller);
 
                 case DamageSourceType.Attack:
                     // If the damage was dealt by a friendly unit via combat
                     return event.damageSource.damageDealtBy.some((card) => card.isUnit()) &&
-                      event.damageSource.damageDealtBy.some((unit) => unit.controller === context.player);
+                      event.damageSource.damageDealtBy.some((unit) => context.player.isFriendlyTo(unit.controller));
             }
-            return event.damageSource.damageDealtBy.some((card) => card.isUnit() && card.controller === context.player);
+            return event.damageSource.damageDealtBy.some((card) => card.isUnit() && context.player.isFriendlyTo(card.controller));
         }
 
         return false;

@@ -16,7 +16,7 @@ export default class DookuItIsTooLate extends NonLeaderUnitCard {
         registrar.addWhenPlayedAbility({
             title: `Each friendly unit with ${TextHelper.Hidden} can't be attacked this phase`,
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
-                target: context.player.getArenaUnits({ condition: (card) => card.hasSomeKeyword(KeywordName.Hidden) }),
+                target: context.player.getFriendlyArenaUnits({ condition: (card) => card.hasSomeKeyword(KeywordName.Hidden) }),
                 effect: AbilityHelper.ongoingEffects.cardCannot(AbilityRestriction.BeAttacked)
             }))
         });

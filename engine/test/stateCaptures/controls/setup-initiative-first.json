@@ -74,6 +74,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 0,
             "hasInitiative": true,
             "availableResources": 0,
             "leaders": [
@@ -331,6 +333,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 1,
             "hasInitiative": false,
             "availableResources": 0,
             "leaders": [
@@ -443,6 +447,7 @@
         "spectators": [],
         "started": true,
         "format": "premier",
+        "gameMode": "standard",
         "winners": [],
         "undoEnabled": false,
         "ongoingEffects": [],
@@ -534,6 +539,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 0,
             "hasInitiative": true,
             "availableResources": 0,
             "leaders": [
@@ -791,6 +798,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 1,
             "hasInitiative": false,
             "availableResources": 0,
             "leaders": [
@@ -900,6 +909,7 @@
         "spectators": [],
         "started": true,
         "format": "premier",
+        "gameMode": "standard",
         "winners": [],
         "undoEnabled": false,
         "ongoingEffects": [],
@@ -991,6 +1001,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 0,
             "hasInitiative": true,
             "availableResources": 0,
             "leaders": [
@@ -1248,6 +1260,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 1,
             "hasInitiative": false,
             "availableResources": 0,
             "leaders": [
@@ -1360,6 +1374,7 @@
         "spectators": [],
         "started": true,
         "format": "premier",
+        "gameMode": "standard",
         "winners": [],
         "undoEnabled": false,
         "ongoingEffects": [],
@@ -1553,6 +1568,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 0,
             "hasInitiative": true,
             "availableResources": 0,
             "leaders": [
@@ -1722,6 +1739,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 1,
             "hasInitiative": false,
             "availableResources": 0,
             "leaders": [
@@ -1809,6 +1828,7 @@
         "spectators": [],
         "started": true,
         "format": "premier",
+        "gameMode": "standard",
         "winners": [],
         "undoEnabled": false,
         "ongoingEffects": [],
@@ -1900,6 +1920,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 0,
             "hasInitiative": true,
             "availableResources": 0,
             "leaders": [
@@ -2157,6 +2179,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 1,
             "hasInitiative": false,
             "availableResources": 0,
             "leaders": [
@@ -2269,6 +2293,7 @@
         "spectators": [],
         "started": true,
         "format": "premier",
+        "gameMode": "standard",
         "winners": [],
         "undoEnabled": false,
         "ongoingEffects": [],
@@ -2360,6 +2385,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 0,
             "hasInitiative": true,
             "availableResources": 0,
             "leaders": [
@@ -2629,6 +2656,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 1,
             "hasInitiative": false,
             "availableResources": 0,
             "leaders": [
@@ -2736,6 +2765,7 @@
         "spectators": [],
         "started": true,
         "format": "premier",
+        "gameMode": "standard",
         "winners": [],
         "undoEnabled": false,
         "ongoingEffects": [],

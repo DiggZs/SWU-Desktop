@@ -15,7 +15,7 @@ export default class ImaGunDiHoldingOutForResupply extends NonLeaderUnitCard {
         registrar.addWhenDefeatedAbility({
             title: 'Resource a card from your hand. If you do, resource the top card of your deck.',
             immediateEffect: AbilityHelper.immediateEffects.conditional({
-                condition: (context) => context.player.resources.length < context.player.opponent.resources.length,
+                condition: (context) => context.player.opponents.some((opponent) => context.player.resources.length < opponent.resources.length),
                 onTrue: AbilityHelper.immediateEffects.selectCard({
                     optional: true,
                     activePromptTitle: 'Resource a card from your hand',

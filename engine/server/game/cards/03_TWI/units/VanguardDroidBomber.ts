@@ -14,9 +14,10 @@ export default class VanguardDroidBomber extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'Deal 2 damage to an enemy base.',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.conditional((context) => ({
                 condition: context.player.hasSomeArenaUnit({ otherThan: context.source, trait: Trait.Separatist }),
-                onTrue: AbilityHelper.immediateEffects.damage({ amount: 2, target: context.player.opponent.base }),
+                onTrue: AbilityHelper.immediateEffects.damage({ amount: 2, target: context.opponent.base }),
             }))
         });
     }

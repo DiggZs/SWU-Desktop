@@ -19,7 +19,7 @@ export default class KrakenConfederateTactician extends NonLeaderUnitCard {
         registrar.addOnAttackAbility({
             title: 'Give each friendly token unit +1/+1 for this phase.',
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
-                target: context.player.getArenaUnits({ condition: (card) => card.isTokenUnit() }),
+                target: context.player.getFriendlyArenaUnits({ condition: (card) => card.isTokenUnit() }),
                 effect: AbilityHelper.ongoingEffects.modifyStats({ power: 1, hp: 1 }),
             })),
         });

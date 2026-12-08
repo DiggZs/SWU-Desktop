@@ -16,7 +16,7 @@ export default class OutcastMercenaryStarship extends NonLeaderUnitCard {
             contextTitle: (context) => `Give ${context.event.card.title} +1/+0 for this phase`,
             when: {
                 onUnitEntersPlay: (event, context) =>
-                    event.card.controller === context.player,
+                    context.player.isFriendlyTo(event.card.controller),
             },
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
                 target: context.event.card,

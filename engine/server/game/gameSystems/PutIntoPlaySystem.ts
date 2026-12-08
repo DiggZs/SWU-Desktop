@@ -155,7 +155,7 @@ export class PutIntoPlaySystem<TContext extends AbilityContext = AbilityContext>
             additionalProperties
         ) as IPutIntoPlayProperties;
         super.addPropertiesToEvent(event, card, context, additionalProperties);
-        const newController = EnumHelpers.asConcretePlayer(controller, context.player);
+        const newController = EnumHelpers.asConcretePlayerForContext(controller, context);
         event.controller = controller;
         event.originalZone = overrideZone || card.zoneName;
         event.entryType = entryType;

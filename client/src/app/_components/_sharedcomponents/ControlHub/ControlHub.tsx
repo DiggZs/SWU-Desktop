@@ -1,7 +1,5 @@
 import React from 'react';
-import { Box, Divider, IconButton, Tooltip } from '@mui/material';
-import { GitHub, PublicOutlined } from '@mui/icons-material';
-import { FaDiscord } from 'react-icons/fa6';
+import { Box, Divider } from '@mui/material';
 import NextLinkMui, { CombinedLinkProps } from './_subcomponents/NextLinkMui/NextLinkMui';
 import Drawer from './_subcomponents/Drawer';
 import { useUser } from '@/app/_contexts/User.context';
@@ -70,8 +68,12 @@ const styles = {
  * Available links in the app
  */
 export const AVAILABLE_MENU_ACTIONS: Record<string, { label: string; href: string }> = {
+    HOME: {
+        label: 'New game',
+        href: '/'
+    },
     UNIMPLEMENTED: {
-        label: 'Unimplemented',
+        label: 'Card support',
         href: '/Unimplemented'
     },
     DECKS: {
@@ -120,14 +122,14 @@ const ControlHub: React.FC = () => {
     const { user, logout, isMod } = useUser();
 
     // Links to be rendered on the desktop control hub
+    // SWU Desktop is a local single-player app: no accounts, moderation or terms pages in the menu
     const menuActions: Array<MenuAction> = filterNulls([
-        'UNIMPLEMENTED',
+        'HOME',
         'DECKS',
+        'UNIMPLEMENTED',
         'PREFERENCES',
-        'TERMS',
         user && isMod ? 'MODS' : null,
         user ? 'LOGOUT' : null,
-        !user && !HIDE_LOGIN ? 'LOGIN' : null,
     ]);
 
     const additionalDesktopMenuProps: Record<MenuAction, AdditionalDesktopMenuItemProps> = {
@@ -166,26 +168,6 @@ const ControlHub: React.FC = () => {
                             );
                         })
                     }
-                </Box>
-                <Box sx={styles.socialIconsBox}>
-                    <NextLinkMui
-                        href="https://discord.gg/hKRaqHND4v"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                    >
-                        <IconButton sx={styles.iconButton}>
-                            <FaDiscord />
-                        </IconButton>
-                    </NextLinkMui>
-                    <NextLinkMui
-                        href="https://github.com/SWU-Karabast"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                    >
-                        <IconButton sx={styles.iconButton}>
-                            <GitHub />
-                        </IconButton>
-                    </NextLinkMui>
                 </Box>
                 <Drawer actions={menuActions} />
             </Box>

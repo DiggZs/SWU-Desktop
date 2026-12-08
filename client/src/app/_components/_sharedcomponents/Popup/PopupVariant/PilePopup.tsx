@@ -39,6 +39,18 @@ export const gridContainerStyle = {
     padding: '10px',
 };
 
+// big enough to read a card's text without hovering it
+const largeGridContainerStyle = {
+    ...gridContainerStyle,
+    maxHeight: '70vh',
+    gridTemplateColumns: {
+        xs: 'repeat(auto-fit, minmax(8rem, 10rem))',
+        lg: 'repeat(auto-fit, minmax(10rem, 12rem))',
+        xl: 'repeat(auto-fit, minmax(11rem, 14rem))',
+    },
+    gap: '14px',
+};
+
 export const PilePopupModal = ({ data }: ButtonProps) => {
     const { closePopup } = usePopup();
     const { sendGameMessage } = useGame();
@@ -50,7 +62,7 @@ export const PilePopupModal = ({ data }: ButtonProps) => {
         return (
             <>
                 <Box
-                    sx={gridContainerStyle}
+                    sx={data.largeCards ? largeGridContainerStyle : gridContainerStyle}
                 >
                     {data.cards.map((card, index) => (
                         <Box key={index}>

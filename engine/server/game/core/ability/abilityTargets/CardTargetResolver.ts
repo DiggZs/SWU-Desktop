@@ -230,7 +230,7 @@ export class CardTargetResolver extends TargetResolver<ICardTargetsResolver<Abil
             selector: this.selector,
             buttons: buttons,
             mustSelect: mustSelect,
-            isOpponentEffect: player === context.player.opponent,
+            isOpponentEffect: player !== context.player,
             selectCardMode: this.getSelectCardMode(context),
             hideIfNoLegalTargets: this.properties.hideIfNoLegalTargets,
             immediateEffect: this.immediateEffect,
@@ -356,7 +356,10 @@ export class CardTargetResolver extends TargetResolver<ICardTargetsResolver<Abil
     }
 
     private isChoosingFromHidden(legalTargets: Card[], context: AbilityContext): boolean {
-        const choosingPlayer = typeof this.properties.choosingPlayer === 'function' ? this.properties.choosingPlayer(context) : this.properties.choosingPlayer;
+        const chooser = typeof this.properties.choosingPlayer === 'function' ? this.properties.choosingPlayer(context) : this.properties.choosingPlayer;
+        const choosingPlayer: RelativePlayer | undefined = typeof chooser === 'string'
+            ? chooser
+            : (chooser ? EnumHelpers.asRelativePlayer(chooser, context.player) : undefined);
         const zones = new Set<ZoneName>(legalTargets.map((card) => card.zoneName));
         return (!!this.properties.cardTypeFilter || !!this.properties.cardCondition) &&
           (

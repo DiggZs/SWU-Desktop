@@ -22,7 +22,7 @@ export default class QueenAmidalaChampioningHerPeople extends NonLeaderUnitCard 
             modificationType: DamageModificationType.PreventAll,
             optional: true,
             onlyIfYouDoEffect: AbilityHelper.immediateEffects.selectCard(({
-                cardCondition: (card, context) => card.isUnit() && card.controller === context.player &&
+                cardCondition: (card, context) => card.isUnit() && context.player.isFriendlyTo(card.controller) &&
                   card !== context.source && Array.from(context.source.traits).some((trait) => card.hasSomeTrait(trait)),
                 immediateEffect: AbilityHelper.immediateEffects.defeat()
             }))

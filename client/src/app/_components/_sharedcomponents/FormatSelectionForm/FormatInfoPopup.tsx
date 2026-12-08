@@ -48,6 +48,11 @@ const formatDescriptions: Record<SwuGameFormat, { summary: string; deckRules: st
         deckRules: '50-card minimum main deck, no sideboard restrictions.',
         notes: 'Always uses the "Unlimited" card pool.',
     },
+    [SwuGameFormat.TwinSuns]: {
+        summary: 'The multiplayer format for 3 or 4 players. Each player has two leaders and plays against everyone else.',
+        deckRules: '80-card minimum main deck, 1 copy of each card, 2 leaders, no sideboard restrictions.',
+        notes: 'A Heroism leader can\'t be paired with a Villainy leader. Uses the Initiative, Plan and Blast counters. When a player is eliminated the game ends at the end of that phase, and the player with the most remaining base HP wins.',
+    },
     [SwuGameFormat.FauxSuns]: {
         summary: 'A singleton format where each player has two leaders. All cards are legal.',
         deckRules: '80-card minimum main deck, 1 copy of each card, 2 leaders, no sideboard restrictions.',

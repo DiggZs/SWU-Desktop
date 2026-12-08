@@ -1,6 +1,8 @@
 import type { CardTypeFilter, ZoneFilter, MoveZoneDestination, TokenName } from '../Constants';
 import { CardType, ZoneName, DeckZoneDestination, RelativePlayer, WildcardCardType, WildcardZoneName, TokenCardName, TokenUpgradeName, TokenUnitName } from '../Constants';
 import type { Player } from '../Player';
+import type { Card } from '../card/Card';
+import type { AbilityContext } from '../ability/AbilityContext';
 import { Helpers } from './Helpers';
 
 // Cache for enum lookup maps (lowercase string -> enum value)
@@ -361,8 +363,43 @@ export namespace EnumHelpers {
         return player;
     };
 
+    /**
+     * Doubles ("Friendly Cards"): whether a card in this zone is friendly to its controller's teammate. That is the
+     * case for cards in play (the arenas and the base); a hand, deck, resource row or discard pile stays its owner's.
+     */
+    export const isZoneSharedWithTeammate = (zone: ZoneName): boolean => {
+        return zone === ZoneName.GroundArena || zone === ZoneName.SpaceArena || zone === ZoneName.Base;
+    };
+
+    /**
+     * Whether `card` is "friendly" to `player`: a card they control or, in a Doubles game, a card their teammate
+     * controls in play.
+     */
+    export const isFriendlyCard = (card: Card, player: Player): boolean => {
+        return card.controller === player ||
+          (player.isTeammateOf(card.controller) && isZoneSharedWithTeammate(card.zoneName));
+    };
+
     export const asRelativePlayer = (player: Player, otherPlayer: Player): RelativePlayer => {
         return player === otherPlayer ? RelativePlayer.Self : RelativePlayer.Opponent;
+    };
+
+    /** As {@link asConcretePlayer}, but `Opponent` resolves to the ability's chosen opponent (see `AbilityContext.opponent`) */
+    export const asConcretePlayerForContext = (player: Player | RelativePlayer, context: AbilityContext): Player => {
+        if (player === RelativePlayer.Opponent) {
+            return context.opponent;
+        }
+        return asConcretePlayer(player, context.player);
+    };
+
+    /** Whether `candidate` is `player` as seen from `referencePlayer`: `Self` is the reference player, `Opponent` any of their opponents */
+    export const playerMatchesRelative = (player: Player | RelativePlayer, referencePlayer: Player, candidate: Player): boolean => {
+        if (player === RelativePlayer.Self) {
+            return candidate === referencePlayer;
+        } else if (player === RelativePlayer.Opponent) {
+            return referencePlayer.isOpponentOf(candidate);
+        }
+        return candidate === player;
     };
 
     export const tokenTitle: Record<TokenName, string> = {

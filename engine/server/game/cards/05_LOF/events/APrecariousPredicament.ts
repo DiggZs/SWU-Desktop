@@ -15,6 +15,8 @@ export default class APrecariousPredicament extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Return an enemy non-leader unit to its owner\'s hand unless its controller says, “It could be worse”. If they do, you may play a card named It\'s Worse from your hand or resources for free',
+            // the chosen unit's controller is the opponent of this ability
+            chooseOpponent: (context) => context.targets.targetUnit?.controller,
             targetResolvers: {
                 targetUnit: {
                     controller: RelativePlayer.Opponent,
@@ -25,7 +27,7 @@ export default class APrecariousPredicament extends EventCard {
                     dependsOn: 'targetUnit',
                     choosingPlayer: RelativePlayer.Opponent,
                     showUnresolvable: true,
-                    activePromptTitle: (context) => `[Return] ${context.targets.targetUnit.title} to ${context.targets.targetUnit.owner === context.player ? 'opponent\'s' : 'your'} hand or Opponent can [Play] It\'s Worse from their hand or resources for free`,
+                    activePromptTitle: (context) => `[Return] ${context.targets.targetUnit.title} to ${context.targets.targetUnit.owner === context.targets.targetUnit.controller ? 'your' : 'opponent\'s'} hand or Opponent can [Play] It\'s Worse from their hand or resources for free`,
                     choices: (context) => ({
                         [NamedAction.Return]: AbilityHelper.immediateEffects.returnToHand({
                             target: context.targets.targetUnit,

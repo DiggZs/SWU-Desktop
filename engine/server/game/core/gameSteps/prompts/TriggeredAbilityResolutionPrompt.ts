@@ -40,7 +40,9 @@ export class TriggeredAbilityResolutionPrompt extends UiPrompt {
         const buttons = this.choices.map((choice, index) => this.makeChoiceButton(choice, index));
 
         return {
-            menuTitle: 'You have multiple triggers to resolve. Choose which to resolve first:',
+            menuTitle: this.choices.length === 1
+                ? 'Your ability has triggered. Choose it to resolve it:'
+                : 'You have multiple triggers to resolve. Choose which to resolve first:',
             buttons,
             promptTitle: this.source.name,
             promptUuid: this.uuid,

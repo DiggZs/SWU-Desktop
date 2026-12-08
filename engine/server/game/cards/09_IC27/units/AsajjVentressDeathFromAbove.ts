@@ -59,7 +59,8 @@ export default class AsajjVentressDeathFromAbove extends NonLeaderUnitCard {
 
         const attacker = this.getAttacker(event);
 
-        return attacker.controller === context.player &&
+        // "friendly": in Doubles, a teammate's attacker too
+        return context.player.isFriendlyTo(attacker.controller) &&
           attacker.isNonLeaderUnit() &&
           attacker.zoneName === ZoneName.GroundArena;
     }

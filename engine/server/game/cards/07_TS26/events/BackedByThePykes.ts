@@ -22,18 +22,18 @@ export default class BackedByThePykes extends EventCard {
             then: {
                 title: 'Deal damage to a unit equal to the number of Experience tokens on friendly units',
                 optional: true,
-                contextTitle: (context) => `Deal ${context.player.getArenaUnits()
+                contextTitle: (context) => `Deal ${context.player.getFriendlyArenaUnits()
                     .flatMap((x) => x.upgrades)
                     .filter((x) => x.isExperience())
                     .length} damage to a unit`,
                 targetResolver: {
-                    activePromptTitle: (context) => `Deal ${context.player.getArenaUnits()
+                    activePromptTitle: (context) => `Deal ${context.player.getFriendlyArenaUnits()
                         .flatMap((x) => x.upgrades)
                         .filter((x) => x.isExperience())
                         .length} damage to a unit`,
                     cardTypeFilter: WildcardCardType.Unit,
                     immediateEffect: abilityHelper.immediateEffects.damage((context) => ({
-                        amount: context.player.getArenaUnits()
+                        amount: context.player.getFriendlyArenaUnits()
                             .flatMap((x) => x.upgrades)
                             .filter((x) => x.isExperience())
                             .length

@@ -14,12 +14,14 @@ export default class JabbasRancorSnackTime extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addOnAttackAbility({
             title: 'An opponent chooses a ground unit they control. You may deal 7 damage to that unit',
+            chooseOpponent: true,
             targetResolver: {
                 activePromptTitle: 'Choose a ground unit. Your opponent may deal 7 damage to it',
                 controller: RelativePlayer.Opponent,
                 choosingPlayer: RelativePlayer.Opponent,
                 cardTypeFilter: WildcardCardType.Unit,
                 zoneFilter: ZoneName.GroundArena,
+                cardCondition: (card, context) => card.controller === context.opponent,
             },
             then: (context) => ({
                 title: `Deal 7 damage to ${context.target?.title}`,

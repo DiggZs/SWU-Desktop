@@ -4,6 +4,7 @@ import type { GameSystem } from './core/gameSystem/GameSystem';
 import type { Card } from './core/card/Card';
 import type { CardTypeFilter, GameStateChangeRequired, NamedAction, RelativePlayer, RelativePlayerFilter, TargetMode, ZoneFilter } from './core/Constants';
 import type { PlayerTargetSystem } from './core/gameSystem/PlayerTargetSystem';
+import type { Player } from './core/Player';
 import type { AggregateSystem } from './core/gameSystem/AggregateSystem';
 
 // allow block comments without spaces so we can have compact jsdoc descriptions in this file
@@ -90,7 +91,7 @@ export interface ITargetResolverBase<TContext extends AbilityContext> {
 
     // TODO: allow this be a concrete player object as well as a RelativePlayer enum
     /** Selects which player is choosing the target (defaults to the player controlling the source card) */
-    choosingPlayer?: ((context: TContext) => RelativePlayer) | RelativePlayer;
+    choosingPlayer?: ((context: TContext) => RelativePlayer | Player) | RelativePlayer;
     hideIfNoLegalTargets?: boolean;
     immediateEffect?: GameSystem<TContext>;
     dependsOn?: string;
@@ -101,6 +102,13 @@ export interface ITargetResolverBase<TContext extends AbilityContext> {
 export interface IPlayerTargetResolver<TContext extends AbilityContext> extends ITargetResolverBase<TContext> {
     mode: TargetMode.Player | TargetMode.MultiplePlayers;
     effectChoices?: (relativePlayer: RelativePlayer, context: TContext) => string;
+
+    /**
+     * Restricts which players can be chosen, relative to the choosing player: `RelativePlayer.Opponent` lists only
+     * their opponents (CR 11.4.2: "an opponent"), `RelativePlayer.Self` only themself. Defaults to every player still
+     * in the game. In `TargetMode.Player` a single candidate is chosen automatically, without a prompt.
+     */
+    playerFilter?: RelativePlayerFilter;
     immediateEffect?: PlayerTargetSystem<TContext> | AggregateSystem<TContext>;
 }
 

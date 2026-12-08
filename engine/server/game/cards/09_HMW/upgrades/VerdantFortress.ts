@@ -16,7 +16,7 @@ export default class VerdantFortress extends UpgradeCard {
         registrar.addGainConstantAbilityTargetingAttached({
             title: `Friendly units gain ${TextHelper.Raid(1)}`,
             gainCondition: (context) => context.source.parentCard?.isBase(),
-            matchTarget: (card, context) => card.controller === context.player,
+            matchTarget: (card, context) => context.player.isFriendlyTo(card.controller),
             ongoingEffect: abilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Raid, amount: 1 })
         });
     }

@@ -21,10 +21,12 @@ export default class CadBaneHeWhoNeedsNoIntroduction extends LeaderUnitCard {
             immediateEffect: AbilityHelper.immediateEffects.exhaust(),
             ifYouDo: {
                 title: 'The opponent chooses a unit they control. Deal 1 damage to it.',
+                chooseOpponent: true,
                 targetResolver: {
                     choosingPlayer: RelativePlayer.Opponent,
                     controller: RelativePlayer.Opponent,
                     cardTypeFilter: WildcardCardType.Unit,
+                    cardCondition: (card, context) => card.controller === context.opponent,
                     immediateEffect: AbilityHelper.immediateEffects.damage({ amount: 1 })
                 },
             }
@@ -34,6 +36,7 @@ export default class CadBaneHeWhoNeedsNoIntroduction extends LeaderUnitCard {
     protected override setupLeaderUnitSideAbilities(registrar: ILeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addTriggeredAbility({
             title: 'The opponent chooses a unit they control. Deal 2 damage to it.',
+            chooseOpponent: true,
             optional: true,
             when: {
                 onCardPlayed: (event, context) => event.player === context.player && event.card.hasSomeTrait(Trait.Underworld)
@@ -43,6 +46,7 @@ export default class CadBaneHeWhoNeedsNoIntroduction extends LeaderUnitCard {
                 choosingPlayer: RelativePlayer.Opponent,
                 controller: RelativePlayer.Opponent,
                 cardTypeFilter: WildcardCardType.Unit,
+                cardCondition: (card, context) => card.controller === context.opponent,
                 immediateEffect: AbilityHelper.immediateEffects.damage({ amount: 2 })
             },
         });

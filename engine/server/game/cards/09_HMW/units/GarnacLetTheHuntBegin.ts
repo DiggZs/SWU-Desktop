@@ -15,7 +15,7 @@ export default class GarnacLetTheHuntBegin extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: `While an opponent controls a unique unit, this unit gains ${TextHelper.Hidden}.`,
-            condition: (context) => context.player.opponent.hasSomeArenaUnit({ condition: (c) => c.unique }),
+            condition: (context) => context.player.hasSomeEnemyArenaUnit({ condition: (c) => c.unique }),
             ongoingEffect: abilityHelper.ongoingEffects.gainKeyword(KeywordName.Hidden)
         });
 

@@ -16,7 +16,7 @@ export default class AlexsandrKallusWithNewPurpose extends NonLeaderUnitCard {
         registrar.addConstantAbility({
             title: `While you have the initiative, each other friendly unique unit gains ${TextHelper.Raid(2)}`,
             condition: (context) => context.player.hasInitiative(),
-            matchTarget: (card, context) => card !== context.source && card.isUnit() && card.unique && card.controller === context.player,
+            matchTarget: (card, context) => card !== context.source && card.isUnit() && card.unique && context.player.isFriendlyTo(card.controller),
             ongoingEffect: abilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Raid, amount: 2 })
         });
 

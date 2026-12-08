@@ -18,7 +18,7 @@ export default class TheDarksaber extends UpgradeCard {
         registrar.addGainOnAttackAbilityTargetingAttached({
             title: `Give an Experience token to each other friendly ${TextHelper.Trait.Mandalorian} unit`,
             immediateEffect: AbilityHelper.immediateEffects.giveExperience((context) => {
-                const mandalorians = context.player.getArenaUnits().filter((unit) => unit.hasSomeTrait(Trait.Mandalorian) && unit !== context.source);
+                const mandalorians = context.player.getFriendlyArenaUnits().filter((unit) => unit.hasSomeTrait(Trait.Mandalorian) && unit !== context.source);
                 return { target: mandalorians };
             })
         });

@@ -176,8 +176,8 @@ export class AttackStepsSystem<TContext extends AbilityContext = AbilityContext>
         if (!super.canAffectInternal(targetCard, context)) {
             return false;
         }
-        if (targetCard === properties.attacker || targetCard.controller === properties.attacker.controller) {
-            return false; // cannot attack yourself or your controller's cards
+        if (targetCard === properties.attacker || properties.attacker.controller.isFriendlyTo(targetCard.controller)) {
+            return false; // cannot attack yourself, your controller's cards or (Doubles) their teammate's cards
         }
         if ( // sentinel keyword overrides "can't be attacked" abilities (SWU Comp Rules 2.0 7.5.11.D)
             ((targetCard.hasRestriction(AbilityRestriction.BeAttacked, context) && !targetCard.hasSomeKeyword(KeywordName.Sentinel)) ||
@@ -204,7 +204,8 @@ export class AttackStepsSystem<TContext extends AbilityContext = AbilityContext>
         // If not Saboteur, do a Sentinel check
         const attackerHasSaboteur = properties.attacker.hasSomeKeyword(KeywordName.Saboteur);
         if (!attackerHasSaboteur) {
-            if (targetCard.controller.hasSomeArenaUnit({ arena: attackerZone, keyword: KeywordName.Sentinel })) {
+            // Doubles ("Shared Sentinels"): a Sentinel unit also protects its controller's teammate's units and base
+            if (targetCard.controller.team.some((defender) => defender.hasSomeArenaUnit({ arena: attackerZone, keyword: KeywordName.Sentinel }))) {
                 return targetCard.hasSomeKeyword(KeywordName.Sentinel);
             }
         }

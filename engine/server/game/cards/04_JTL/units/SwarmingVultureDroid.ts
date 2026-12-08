@@ -15,7 +15,7 @@ export default class SwarmingVultureDroid extends NonLeaderUnitCard {
         registrar.addConstantAbility({
             title: 'This unit gets +1/+0 for each other friendly Swarming Vulture Droid',
             ongoingEffect: AbilityHelper.ongoingEffects.modifyStats((target) => {
-                const spaceArenaUnitCount = target.controller.getArenaUnits({
+                const spaceArenaUnitCount = target.controller.getFriendlyArenaUnits({
                     condition: (card) => card.name === target.name,
                     otherThan: target
                 }).length;

@@ -57,11 +57,15 @@ export abstract class CardAbilityStep extends PlayerOrCardAbility {
     }
 
     public override hasAnyLegalEffects(context: AbilityContext, includeSubSteps = SubStepCheck.None) {
+        return this.checkForSomeOpponentChoice(context, (opponentContext) => this.hasAnyLegalEffectsForContext(opponentContext, includeSubSteps));
+    }
+
+    private hasAnyLegalEffectsForContext(context: AbilityContext, includeSubSteps: SubStepCheck) {
         if (this.immediateEffect && this.checkGameActionsForPotential(context)) {
             return true;
         }
 
-        if (this.targetResolvers.length > 0 && this.canResolveSomeTarget(context)) {
+        if (this.explicitTargetResolvers.length > 0 && this.canResolveSomeTarget(context)) {
             return true;
         }
 
@@ -181,13 +185,10 @@ export abstract class CardAbilityStep extends PlayerOrCardAbility {
     }
 
     protected getGameSystems(context: AbilityContext): GameSystem[] {
-        // if we are using target resolvers, get the legal system(s) and return them
-        if (this.targetResolvers.length > 0) {
-            return this.targetResolvers.reduce((array, target) => array.concat(target.getGameSystems(context)), []);
-        }
-
-        // otherwise, we're using a single game system with no target resolver - just return it as an array
-        return Helpers.asArray(this.immediateEffect);
+        // the systems of the target resolvers, plus the ability's own immediate effect: an ability has one or the other,
+        // except that the implicit `chooseOpponent` resolver carries no system and may sit beside an immediate effect
+        const resolverSystems: GameSystem[] = this.targetResolvers.reduce((array, target) => array.concat(target.getGameSystems(context)), []);
+        return this.immediateEffect ? resolverSystems.concat(Helpers.asArray(this.immediateEffect)) : resolverSystems;
     }
 
     private executeGameActions(context: AbilityContext) {
@@ -311,8 +312,11 @@ export abstract class CardAbilityStep extends PlayerOrCardAbility {
         return { ...properties, subStepIdentifier: `${this.stepIdentifier}_${kind}` };
     }
 
-    protected buildSubAbilityStepContext(subAbilityStepProps, canBeTriggeredBy: Player, parentContex: AbilityContext) {
-        return this.buildSubAbilityStep(subAbilityStepProps).createContext(canBeTriggeredBy);
+    protected buildSubAbilityStepContext(subAbilityStepProps, canBeTriggeredBy: Player, parentContext: AbilityContext) {
+        const context = this.buildSubAbilityStep(subAbilityStepProps).createContext(canBeTriggeredBy);
+        // the opponent chosen for this step stays "the opponent" for its then / ifYouDo steps
+        context.chosenOpponent = parentContext.namedOpponent;
+        return context;
     }
 
     private buildSubAbilityStep(subAbilityStepProps) {
@@ -322,7 +326,7 @@ export abstract class CardAbilityStep extends PlayerOrCardAbility {
     private getCanBeTriggeredBy(subAbilityStep, context: AbilityContext) {
         Contract.assertFalse(subAbilityStep.canBeTriggeredBy === WildcardRelativePlayer.Any, 'Cannot use WildcardRelativePlayer.Any in a then/ifYouDo');
         if (subAbilityStep.canBeTriggeredBy) {
-            return subAbilityStep.canBeTriggeredBy === RelativePlayer.Self ? context.player : context.player.opponent;
+            return subAbilityStep.canBeTriggeredBy === RelativePlayer.Self ? context.player : context.opponent;
         }
 
         return context.player;

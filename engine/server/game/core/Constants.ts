@@ -382,6 +382,7 @@ export enum MetaEventName {
     DistributeHealing = 'distributeHealing',
     DistributeTokenUpgrade = 'distributeTokenUpgrade',
     ExecuteHandler = 'executeHandler',
+    ForEachOpponent = 'forEachOpponent',
     InitiateAttack = 'initiateAttack',
     IncreaseAbilityDamage = 'increaseAbilityDamage',
     GameLost = 'gameLost',
@@ -422,6 +423,7 @@ export enum Aspect {
 
 export enum KeywordName {
     Ambush = 'ambush',
+    Bolster = 'bolster',
     Bounty = 'bounty',
     Coordinate = 'coordinate',
     Exploit = 'exploit',
@@ -752,6 +754,17 @@ export enum SwuGameFormat {
     Eternal = 'eternal',
     Limited = 'limited',
     FauxSuns = 'fauxSuns',
+    TwinSuns = 'twinSuns',
+}
+
+/**
+ * How the players are arranged, on top of the deck format.
+ * Doubles is FFG's 2v2 game mode ("Game Mode Overview: Doubles"): two teams of two, each player with their own
+ * leader, base and deck built for the format being played.
+ */
+export enum SwuGameMode {
+    Standard = 'standard',
+    Doubles = 'doubles',
 }
 
 /** The claim counters available during the action phase. TwinSuns/FauxSuns formats use all three; other formats use only Initiative. */

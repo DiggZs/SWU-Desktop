@@ -15,7 +15,7 @@ export default class Resonate extends EventCard {
         registrar.setEventAbility({
             title: 'Heal 4 damage from a unit or base',
             immediateEffect: AbilityHelper.immediateEffects.conditional({
-                condition: (context) => context.player.hasSomeArenaCard({ type: WildcardCardType.NonLeaderUnit, trait: context.player.getLeaderCards()
+                condition: (context) => context.player.hasSomeFriendlyArenaCard({ type: WildcardCardType.NonLeaderUnit, trait: context.player.team.flatMap((member) => member.getLeaderCards())
                     .flatMap((leader) => Array.from(leader.traits)) }),
                 onTrue: AbilityHelper.immediateEffects.selectCard({
                     cardTypeFilter: WildcardCardType.Any,

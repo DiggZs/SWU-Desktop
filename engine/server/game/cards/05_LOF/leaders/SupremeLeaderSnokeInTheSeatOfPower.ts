@@ -31,7 +31,7 @@ export default class SupremeLeaderSnokeInTheSeatOfPower extends LeaderUnitCard {
 
     private buildSnokeAbility(AbilityHelper: IAbilityHelper): GameSystem<TriggeredAbilityContext<this>> {
         return AbilityHelper.immediateEffects.conditional((context) => {
-            const villainyUnits = context.player.getArenaUnits({ aspect: Aspect.Villainy });
+            const villainyUnits = context.player.getFriendlyArenaUnits({ aspect: Aspect.Villainy });
             const maxPower = villainyUnits.map((x) => x.getPower()).reduce((p, c) => (p > c ? p : c), 0);
 
             return {

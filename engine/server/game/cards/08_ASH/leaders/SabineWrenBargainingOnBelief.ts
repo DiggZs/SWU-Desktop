@@ -19,6 +19,7 @@ export default class SabineWrenBargainingOnBelief extends LeaderUnitCard {
     protected override setupLeaderSideAbilities(registrar: ILeaderUnitLeaderSideAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addActionAbility({
             title: `An opponent gives 2 Advantage tokens to a unit they control. If they do, the next unit you play this phase gains ${TextHelper.Shielded} for this phase`,
+            chooseOpponent: true,
             cost: abilityHelper.costs.exhaustSelf(),
             targetResolver: {
                 activePromptTitle: `Give 2 Advantage tokens to a unit. The next unit your opponent plays this phase gains ${TextHelper.Shielded} for this phase`,
@@ -26,13 +27,14 @@ export default class SabineWrenBargainingOnBelief extends LeaderUnitCard {
                 cardTypeFilter: WildcardCardType.Unit,
                 choosingPlayer: RelativePlayer.Opponent,
                 controller: RelativePlayer.Opponent,
+                cardCondition: (card, context) => card.controller === context.opponent,
                 immediateEffect: abilityHelper.immediateEffects.giveAdvantage({
                     createdBy: RelativePlayer.Opponent,
                     amount: 2
                 })
             },
             effect: 'have {1} give 2 Advantage tokens to {0} to create a delayed effect',
-            effectArgs: (context) => [context.player.opponent.name],
+            effectArgs: (context) => [context.opponent.name],
             ifYouDo: {
                 title: `The next unit you play this phase gains ${TextHelper.Shielded} for this phase`,
                 immediateEffect: abilityHelper.immediateEffects.delayedPlayerEffect({

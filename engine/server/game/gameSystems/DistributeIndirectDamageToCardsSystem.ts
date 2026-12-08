@@ -1,6 +1,7 @@
 import type { AbilityContext } from '../core/ability/AbilityContext';
 import type { Card } from '../core/card/Card';
-import { DamageType, EffectName, MetaEventName, RelativePlayer } from '../core/Constants';
+import { DamageType, EffectName, MetaEventName, RelativePlayer, WildcardRelativePlayer } from '../core/Constants';
+import type { Player } from '../core/Player';
 import type { DistributePromptType } from '../core/gameSteps/PromptInterfaces';
 import { StatefulPromptType } from '../core/gameSteps/PromptInterfaces';
 import { DamageSystem } from './DamageSystem';
@@ -8,7 +9,11 @@ import type { IDistributeAmongTargetsSystemProperties } from './DistributeAmongT
 import { DistributeAmongTargetsSystem } from './DistributeAmongTargetsSystem';
 
 export type IDistributeIndirectDamageToCardsSystemProperties<TContext extends AbilityContext = AbilityContext> =
-    Omit<IDistributeAmongTargetsSystemProperties<TContext>, 'canChooseNoTargets' | 'controller' | 'maxTargets'>;
+  Omit<IDistributeAmongTargetsSystemProperties<TContext>, 'canChooseNoTargets' | 'controller' | 'maxTargets'> & {
+
+      /** The player the indirect damage is dealt to: only their units and base can take it */
+      targetPlayer?: Player;
+  };
 
 /**
  * System for distributing indirect damage among target cards.
@@ -20,12 +25,18 @@ export class DistributeIndirectDamageToCardsSystem<TContext extends AbilityConte
 
     public override promptType: DistributePromptType = StatefulPromptType.DistributeIndirectDamage;
 
+    private readonly targetPlayer: Player | null;
+
     public constructor(properties: IDistributeIndirectDamageToCardsSystemProperties<TContext>) {
+        const { targetPlayer, ...distributeProperties } = properties;
         super({
-            ...properties,
+            ...distributeProperties,
+            // with several opponents (or a Doubles teammate) "an opponent's cards" is too wide: exactly this player's
+            ...(targetPlayer ? { cardCondition: (card: Card) => card.controller === targetPlayer } : {}),
             canChooseNoTargets: false,
             maxTargets: null,
         });
+        this.targetPlayer = targetPlayer ?? null;
     }
 
     protected override generateEffectSystem(target: Card = null, amount = 1): DamageSystem {
@@ -45,7 +56,7 @@ export class DistributeIndirectDamageToCardsSystem<TContext extends AbilityConte
         const properties = super.generatePropertiesFromContext(context, {
             ...additionalProperties,
             player: RelativePlayer.Opponent,
-            controller: this.properties.player ?? RelativePlayer.Opponent,
+            controller: this.targetPlayer ? WildcardRelativePlayer.Any : (this.properties.player ?? RelativePlayer.Opponent),
         });
 
         if (context.player.assignIndirectDamageDealtToOpponents()) {

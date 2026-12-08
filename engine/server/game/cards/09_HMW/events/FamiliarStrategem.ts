@@ -17,7 +17,7 @@ export default class FamiliarStrategem extends EventCard {
             initiateAttack: {
                 attackerLastingEffects: {
                     effect: abilityHelper.ongoingEffects.modifyStats({ power: 2, hp: 0 }),
-                    condition: (attack: Attack) => attack.attackingPlayer.hasSomeArenaUnit({
+                    condition: (attack: Attack) => attack.attackingPlayer.hasSomeFriendlyArenaUnit({
                         otherThan: attack.attacker,
                         trait: [...new Set(attack.attacker.traits)]
                     }),

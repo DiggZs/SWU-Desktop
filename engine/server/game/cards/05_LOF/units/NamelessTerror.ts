@@ -26,7 +26,7 @@ export default class NamelessTerror extends NonLeaderUnitCard {
         registrar.addOnAttackAbility({
             title: `Each enemy unit loses the ${TextHelper.Trait.Force} trait for this phase`,
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
-                target: context.source.controller.opponent.getArenaUnits(),
+                target: context.source.controller.getEnemyArenaUnits(),
                 effect: AbilityHelper.ongoingEffects.loseTrait(Trait.Force),
             })),
         });

@@ -31,7 +31,7 @@ export default class AlwaysTwo extends EventCard {
             then: (selectedUnitsContext) => ({
                 title: 'Defeat all other friendly units',
                 immediateEffect: AbilityHelper.immediateEffects.defeat((context) => ({
-                    target: context.player.getArenaUnits({
+                    target: context.player.getFriendlyArenaUnits({
                         condition: (card) => !selectedUnitsContext.target?.includes(card)
                     })
                 }))
@@ -40,7 +40,7 @@ export default class AlwaysTwo extends EventCard {
     }
 
     private checkWarnHasSufficientTargets(context: AbilityContext): string | null {
-        const playerUnits = context.player.getArenaUnits();
+        const playerUnits = context.player.getFriendlyArenaUnits();
         if (playerUnits.length === 0) {
             return null;
         }

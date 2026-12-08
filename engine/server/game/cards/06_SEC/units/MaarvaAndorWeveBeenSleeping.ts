@@ -17,7 +17,7 @@ export default class MaarvaAndorWeveBeenSleeping extends NonLeaderUnitCard {
             title: `Give an Experience token to each friendly ${TextHelper.Trait.Rebel} unit`,
             immediateEffect: abilityHelper.immediateEffects.giveExperience((context) => ({
                 amount: 1,
-                target: context.player.getArenaUnits({ trait: Trait.Rebel }),
+                target: context.player.getFriendlyArenaUnits({ trait: Trait.Rebel }),
             }))
         });
     }

@@ -33,7 +33,7 @@ export default class ChimaeraAFrighteningReality extends NonLeaderUnitCard {
         registrar.addTriggeredAbility({
             title: 'Heal 2 damage from your base',
             when: {
-                onCardDefeated: (event, context) => EnumHelpers.isUnit(event.lastKnownInformation.type) && event.lastKnownInformation.controller !== context.player
+                onCardDefeated: (event, context) => EnumHelpers.isUnit(event.lastKnownInformation.type) && !context.player.isFriendlyTo(event.lastKnownInformation.controller)
             },
             immediateEffect: abilityHelper.immediateEffects.heal((context) => ({ amount: 2, target: context.player.base }))
         });

@@ -17,7 +17,7 @@ export default class SinisterWarMemorial extends UpgradeCard {
             when: {
                 onCardDefeated: (event, context) =>
                     EnumHelpers.isUnit(event.lastKnownInformation.type) &&
-                    event.lastKnownInformation.controller === context.player,
+                    context.player.isFriendlyTo(event.lastKnownInformation.controller),
             },
             gainCondition: (context) => context.source.parentCard?.isBase(),
             immediateEffect: abilityHelper.immediateEffects.heal((context) => ({ target: context.source, amount: 1 })),

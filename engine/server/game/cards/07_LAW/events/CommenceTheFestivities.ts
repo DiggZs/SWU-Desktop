@@ -19,7 +19,7 @@ export default class CommenceTheFestivities extends EventCard {
                 attackerLastingEffects: [
                     { effect: abilityHelper.ongoingEffects.gainKeyword(KeywordName.Saboteur) },
                     {
-                        condition: (_, context) => context.player.resources.length < context.player.opponent.resources.length,
+                        condition: (_, context) => context.player.opponents.some((opponent) => context.player.resources.length < opponent.resources.length),
                         effect: abilityHelper.ongoingEffects.modifyStats({ power: 2, hp: 0 }),
                     },
                 ],

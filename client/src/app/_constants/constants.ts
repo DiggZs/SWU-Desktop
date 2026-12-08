@@ -12,6 +12,7 @@ export enum SwuGameFormat {
     Limited = 'limited',
     Open = 'open',
     FauxSuns = 'fauxSuns',
+    TwinSuns = 'twinSuns',
 }
 
 export enum CardPool {
@@ -103,10 +104,40 @@ export const LobbyFormatConfigs: IFormatModeConfig[] = [
     { format: SwuGameFormat.Eternal, cardPools: [CardPool.Current], gamesToWinModes: [GamesToWinMode.BestOfOne, GamesToWinMode.BestOfThree] },
     { format: SwuGameFormat.Open, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne, GamesToWinMode.BestOfThree] },
     { format: SwuGameFormat.Limited, cardPools: [CardPool.Current, CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne, GamesToWinMode.BestOfThree] },
-    ...(process.env.NODE_ENV === 'development'
-        ? [{ format: SwuGameFormat.FauxSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne, GamesToWinMode.BestOfThree] }]
-        : []),
+    { format: SwuGameFormat.TwinSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne] },
+    { format: SwuGameFormat.FauxSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne, GamesToWinMode.BestOfThree] },
 ];
+
+/**
+ * How hard an AI opponent plays; the values are the ones the game server accepts. Normal plans two actions ahead from
+ * what is on the table; Hard plans up to five ahead and also goes by the cards you have shown so far.
+ */
+export enum AiDifficulty {
+    Normal = 'normal',
+    Hard = 'hard',
+}
+
+export const AiDifficultyLabels: Record<AiDifficulty, string> = {
+    [AiDifficulty.Normal]: 'Normal',
+    [AiDifficulty.Hard]: 'Hard',
+};
+
+/** What each level does, for a tooltip. Neither is told your deck list or sees your hand. */
+export const AiDifficultyDescriptions: Record<AiDifficulty, string> = {
+    [AiDifficulty.Normal]: 'Plans 2 actions ahead, going only by what is on the table.',
+    [AiDifficulty.Hard]: 'Plans up to 5 actions ahead, and remembers every card you have revealed, played or discarded.',
+};
+
+/** How the seats of a game play: every player for themself, or Doubles, two teams of two (FFG "Game Mode Overview: Doubles"). */
+export enum SwuGameMode {
+    Standard = 'standard',
+    Doubles = 'doubles',
+}
+
+/** The seats a game of each format has; a format not listed is played by two. */
+export const FormatPlayerCounts: Partial<Record<SwuGameFormat, number[]>> = {
+    [SwuGameFormat.TwinSuns]: [3, 4],
+};
 
 export const QueueFormatConfigs: IFormatModeConfig[] = [
     { format: SwuGameFormat.Premier, cardPools: [CardPool.Current], gamesToWinModes: [GamesToWinMode.BestOfOne, GamesToWinMode.BestOfThree] },
@@ -139,6 +170,7 @@ export const FormatLabels: Record<SwuGameFormat, string> = {
     [SwuGameFormat.Eternal]: 'Eternal',
     [SwuGameFormat.Limited]: 'Limited',
     [SwuGameFormat.FauxSuns]: 'Faux Suns',
+    [SwuGameFormat.TwinSuns]: 'Twin Suns',
 };
 
 export const FormatTagLabels: Record<SwuGameFormat, string> = {
@@ -147,6 +179,7 @@ export const FormatTagLabels: Record<SwuGameFormat, string> = {
     [SwuGameFormat.Eternal]: 'Eternal',
     [SwuGameFormat.Limited]: 'Limited',
     [SwuGameFormat.FauxSuns]: 'Faux Suns',
+    [SwuGameFormat.TwinSuns]: 'Twin Suns',
 };
 
 export const SupportedDeckSources: readonly string[] = supportedDeckHosts;

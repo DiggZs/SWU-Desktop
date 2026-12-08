@@ -21,18 +21,18 @@ class GameFlowWrapper {
      * @param {{ useActionTimer?: boolean, scheduler?: import('../../server/utils/IScheduler').IScheduler, pushUpdate?: () => void }} [liveGameOptions]
      *   for a game played over the server (a scripted game): action timers, the scheduler they run on, and how the game
      *   pushes a change to the players. Omitted, the game is untimed, on a scheduler that never fires, and pushes nothing.
+     * @param {PlayerInfo[]} [additionalPlayerInfos] the third and fourth players of a multiplayer (Twin Suns) game, in seat order
      */
-    constructor(cardDataGetter, router, player1Info, player2Info, undoMode = UndoMode.Free, legalCardTitles = undefined, liveGameOptions = undefined) {
+    constructor(cardDataGetter, router, player1Info, player2Info, undoMode = UndoMode.Free, legalCardTitles = undefined, liveGameOptions = undefined, additionalPlayerInfos = []) {
+        const playerInfos = [player1Info, player2Info, ...additionalPlayerInfos];
+
         /** @type {import('../../server/game/core/GameInterfaces.js').GameConfiguration} */
         var details = {
             name: `${player1Info.username}'s game`,
             id: 12345,
             owner: player1Info.username,
             saveGameId: 12345,
-            players: [
-                Settings.getUserWithDefaultsSet(player1Info),
-                Settings.getUserWithDefaultsSet(player2Info),
-            ],
+            players: playerInfos.map((playerInfo) => Settings.getUserWithDefaultsSet(playerInfo)),
             cardDataGetter,
             legalCardTitles,
             pushUpdate: liveGameOptions?.pushUpdate ?? (() => true),
@@ -46,9 +46,9 @@ class GameFlowWrapper {
         this.player1Id = player1Info.id;
         this.player2Id = player2Info.id;
 
-        this.player1 = new PlayerInteractionWrapper(this.game, this.game.getPlayerById(this.player1Id), this);
-        this.player2 = new PlayerInteractionWrapper(this.game, this.game.getPlayerById(this.player2Id), this);
-        this.allPlayers = [this.player1, this.player2];
+        // seat order: player1, player2, player3, player4 (clockwise)
+        this.allPlayers = playerInfos.map((playerInfo) => new PlayerInteractionWrapper(this.game, this.game.getPlayerById(playerInfo.id), this));
+        [this.player1, this.player2, this.player3 = null, this.player4 = null] = this.allPlayers;
 
         this.snapshotManager = this.game.snapshotManager;
     }
@@ -65,8 +65,13 @@ class GameFlowWrapper {
         return this.game.traitNames;
     }
 
+    /** The players in turn order: the player with the initiative first, then clockwise around the table */
     allPlayersInInitiativeOrder() {
-        return [...this.allPlayers].sort((playerWrapper) => (this.game.initiativePlayer.id === playerWrapper.player.id ? -1 : 1));
+        const initiativeIndex = this.allPlayers.findIndex((playerWrapper) => this.game.initiativePlayer?.id === playerWrapper.player.id);
+        if (initiativeIndex <= 0) {
+            return [...this.allPlayers];
+        }
+        return [...this.allPlayers.slice(initiativeIndex), ...this.allPlayers.slice(0, initiativeIndex)];
     }
 
     /**
@@ -121,12 +126,12 @@ class GameFlowWrapper {
     }
 
     /**
-     * Both players pass for the rest of the action window.
-     * In Twin Suns format, all unclaimed tokens are claimed first (in order: Plan, Blast, Initiative),
-     * including handling the Plan token's put-to-bottom-of-deck sub-prompt.
+     * Every player passes for the rest of the action window.
+     * In Twin Suns formats, all unclaimed counters are claimed first (in order: Initiative, Plan, Blast),
+     * including handling the Plan counter's put-to-bottom-of-deck sub-prompt.
      */
     noMoreActions() {
-        if (this.game.format === 'fauxSuns') {
+        if (this.game.isCounterFormat) {
             // Claim Initiative first so player1 (who usually goes first) retains initiative into the next round.
             // Plan and Blast follow; with permanent-exit semantics the active player stays active until
             // all tokens are claimed, so the second player will end up claiming both Plan and Blast.
@@ -138,7 +143,7 @@ class GameFlowWrapper {
                     return; // phase ended naturally while claiming tokens
                 }
 
-                const activePlayer = [this.player1, this.player2].find((p) => p.canAct);
+                const activePlayer = this.allPlayers.find((p) => p.canAct);
                 if (!activePlayer) {
                     break;
                 }
@@ -152,7 +157,7 @@ class GameFlowWrapper {
 
                 // The Plan token prompts the claiming player to put a hand card on the bottom of their deck
                 if (tokenBtn === 'Claim Plan') {
-                    const planPlayer = [this.player1, this.player2].find((p) =>
+                    const planPlayer = this.allPlayers.find((p) =>
                         p.hasPrompt('Choose a card from your hand to put on the bottom of your deck')
                     );
                     if (planPlayer) {
@@ -260,7 +265,8 @@ class GameFlowWrapper {
         if (player === promptedPlayer) {
             promptedPlayer.clickPrompt('Yourself');
         } else {
-            promptedPlayer.clickPrompt('Opponent');
+            // with more than two players each other player is named
+            promptedPlayer.clickPrompt(this.game.isMultiplayer ? player.name : 'Opponent');
         }
     }
 

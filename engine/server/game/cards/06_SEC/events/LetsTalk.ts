@@ -29,7 +29,7 @@ export default class LetsTalk extends EventCard {
         registrar.addDecreaseCostAbility({
             title: `If a friendly unit left play this phase, this event costs ${TextHelper.resource(3)} less to play`,
             amount: 3,
-            condition: (context) => this.cardsLeftPlayThisPhaseWatcher.someUnitLeftPlay({ controller: context.player })
+            condition: (context) => this.cardsLeftPlayThisPhaseWatcher.someUnitLeftPlay({ filter: (entry) => context.player.isFriendlyTo(entry.controlledBy) })
         });
 
         registrar.setEventAbility({
@@ -64,15 +64,15 @@ export default class LetsTalk extends EventCard {
 
     private countValidCaptureTargets(context: AbilityContext): number {
         const minSpaceUnits = Math.min(
-            context.player.getArenaUnits({ arena: ZoneName.SpaceArena }).length,
-            context.player.opponent.getArenaUnits({
+            context.player.getFriendlyArenaUnits({ arena: ZoneName.SpaceArena }).length,
+            context.player.getEnemyArenaUnits({
                 arena: ZoneName.SpaceArena,
                 condition: (card) => card.isNonLeaderUnit()
             }).length
         );
         const minGroundUnits = Math.min(
-            context.player.getArenaUnits({ arena: ZoneName.GroundArena }).length,
-            context.player.opponent.getArenaUnits({
+            context.player.getFriendlyArenaUnits({ arena: ZoneName.GroundArena }).length,
+            context.player.getEnemyArenaUnits({
                 arena: ZoneName.GroundArena,
                 condition: (card) => card.isNonLeaderUnit()
             }).length
@@ -82,7 +82,7 @@ export default class LetsTalk extends EventCard {
 
     private countOpponentNonLeaderUnitsInPlay(context: AbilityContext, zoneName: ZoneName | WildcardZoneName.AnyArena): number {
         Contract.assertTrue(EnumHelpers.isArena(zoneName), `Zone ${zoneName} must be an arena`);
-        return context.player.opponent.getArenaUnits({
+        return context.player.getEnemyArenaUnits({
             arena: zoneName,
             condition: (card) => card.isNonLeaderUnit()
         }).length;

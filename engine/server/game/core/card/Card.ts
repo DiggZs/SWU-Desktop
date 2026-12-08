@@ -1439,8 +1439,10 @@ export class Card extends OngoingEffectSourceBase implements IGameStatisticsTrac
     public getSummary(activePlayer: Player, overrideHidden: boolean = false): any {
         const isActivePlayer = activePlayer === this.controller;
         const selectionState = activePlayer.getCardSelectionState(this);
+        // Doubles ("Shared Information"): teammates may look at each other's hands and resources
+        const isTeammateOfController = this.controller.isTeammateOf(activePlayer);
         const shouldBeHidden = this.zone.hiddenForPlayers === WildcardRelativePlayer.Any ||
-          (!isActivePlayer && this.zone.hiddenForPlayers === RelativePlayer.Opponent);
+          (!isActivePlayer && !isTeammateOfController && this.zone.hiddenForPlayers === RelativePlayer.Opponent);
         const aspectPenaltyAspects = this.zoneName === ZoneName.Hand && isActivePlayer
             ? activePlayer.getPenaltyAspects(this.aspects)
             : [];
@@ -1505,15 +1507,12 @@ export class Card extends OngoingEffectSourceBase implements IGameStatisticsTrac
     }
 
     private isHiddenForPlayer(player: Player) {
-        switch (player) {
-            case this.controller:
-                return this.hiddenForController;
-            case this.controller.opponent:
-                return this.hiddenForOpponent;
-            default:
-                Contract.fail(`Unknown player: ${player}`);
-                return false;
+        if (player === this.controller) {
+            return this.hiddenForController;
         }
+
+        Contract.assertTrue(this.game.getPlayers().includes(player), `Unknown player: ${player}`);
+        return this.hiddenForOpponent;
     }
 
     public override getGameObjectName(): string {

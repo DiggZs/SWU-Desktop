@@ -30,11 +30,11 @@ export default class DoubleCross extends EventCard {
                     immediateEffect: abilityHelper.immediateEffects.simultaneous((context) => ([
                         abilityHelper.immediateEffects.takeControlOfUnit({
                             target: context.targets.friendlyUnit,
-                            newController: context.targets.friendlyUnit.controller.opponent,
+                            newController: context.targets.enemyUnit.controller,
                         }),
                         abilityHelper.immediateEffects.takeControlOfUnit({
                             target: context.targets.enemyUnit,
-                            newController: context.targets.enemyUnit.controller.opponent,
+                            newController: context.targets.friendlyUnit.controller,
                         }),
                     ]))
                 }

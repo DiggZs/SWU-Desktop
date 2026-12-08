@@ -18,7 +18,7 @@ export default class AttackFromAllSides extends EventCard {
             targetResolver: {
                 cardTypeFilter: WildcardCardType.Unit,
                 immediateEffect: AbilityHelper.immediateEffects.conditional({
-                    condition: (context) => Helpers.countUniqueAspects(context.source.controller.getArenaUnits()) >= 4,
+                    condition: (context) => Helpers.countUniqueAspects(context.source.controller.getFriendlyArenaUnits()) >= 4,
                     onTrue: AbilityHelper.immediateEffects.selectChoice({
                         choices: {
                             ['Deal 5 damage']: AbilityHelper.immediateEffects.damage({ amount: 5 }),

@@ -51,7 +51,7 @@ export default class TheArmorerSteelShapesUs extends LeaderUnitCard {
                     playAsType: WildcardCardType.Upgrade,
                     attachTargetCondition: (attachTarget, context) =>
                         attachTarget.isUnit() &&
-                        attachTarget.controller === context.player
+                        context.player.isFriendlyTo(attachTarget.controller)
                 })
             },
             ifYouDo: {

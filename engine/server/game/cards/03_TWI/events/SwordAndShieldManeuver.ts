@@ -18,11 +18,11 @@ export default class SwordAndShieldManeuver extends EventCard {
             immediateEffect: AbilityHelper.immediateEffects.simultaneous([
                 AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
                     effect: AbilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Raid, amount: 1 }),
-                    target: context.player.getArenaUnits({ trait: Trait.Trooper })
+                    target: context.player.getFriendlyArenaUnits({ trait: Trait.Trooper })
                 })),
                 AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
                     effect: AbilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Sentinel }),
-                    target: context.player.getArenaUnits({ trait: Trait.Jedi })
+                    target: context.player.getFriendlyArenaUnits({ trait: Trait.Jedi })
                 }))
             ])
         });

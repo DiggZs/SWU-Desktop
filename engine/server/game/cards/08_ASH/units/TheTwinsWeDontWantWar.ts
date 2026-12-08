@@ -19,7 +19,7 @@ export default class TheTwinsWeDontWantWar extends NonLeaderUnitCard {
             when: {
                 onCardDefeated: (event, context) =>
                     EnumHelpers.isUnit(event.lastKnownInformation.type) &&
-                    event.lastKnownInformation.controller === context.player && event.card !== context.source,
+                    context.player.isFriendlyTo(event.lastKnownInformation.controller) && event.card !== context.source,
             },
             immediateEffect: AbilityHelper.immediateEffects.heal((context) => ({ amount: 1, target: context.player.base }))
         });

@@ -1,0 +1,48 @@
+# SWU Desktop: only source code is kept here. engine/ and client/ keep their own .gitignore files from Karabast.
+
+# the player's data, the app's state and logs
+/data/
+/.app-data/
+/.app-profile/
+/logs/
+/.update/
+/version.json
+
+# what the build and the packaging make
+/dist/
+/SWU Desktop.exe
+/engine/build/
+/engine/build-*/
+/client/.next/
+/client/.next-*/
+node_modules/
+*.tsbuildinfo
+
+# bundled runtimes (fetched, not written here)
+/tools/node26/
+/tools/app-window/runtime/
+
+# content owned by others: card images (loaded from Karabast's image store), the official rules documents, the card
+# data the engine downloads, and other people's decklists (tools/fetch-bench-decks.js downloads them again)
+/client/public/swu-assets/
+/client/public/rules/
+/rules/
+/engine/test/json/
+/tools/bench-decks/*/
+/tools/asset-problems.txt
+
+# notes, recordings and tool settings that are not part of the app
+/DISTRIBUTION-PLAN.md
+/docs/
+/videos/
+/.claude/
+.claude/settings.local.json
+CLAUDE.local.md
+
+# local settings and secrets
+.env
+.env*.local
+*.pem
+*.key
+*.pfx
+*.p12

@@ -26,6 +26,7 @@ interface ICardCheckData {
     type: CardType;
     sets: SwuSetId[];
     aspects: string[];
+    cost: number;
     implemented: boolean;
     minDeckSizeModifier?: number;
     maxCopiesOfCardOverride?: number;
@@ -100,7 +101,8 @@ export class DeckValidator {
 
         // Open/Unlimited: all sets including previews, always. Faux Suns with the Unlimited card pool
         // behaves the same way, while keeping its own deck-construction rules (min size, copy limit, leader count).
-        if (format === SwuGameFormat.Open || (format === SwuGameFormat.FauxSuns && cardPool === CardPool.Unlimited)) {
+        const isTwinSunsFormat = format === SwuGameFormat.FauxSuns || format === SwuGameFormat.TwinSuns;
+        if (format === SwuGameFormat.Open || (isTwinSunsFormat && cardPool === CardPool.Unlimited)) {
             const all = new Set<SwuSetId>(rotationBlocks.flatMap((block) => block.sets.map((s) => s.id)));
             for (const nrs of nonRotatingSets) {
                 all.add(nrs.id);
@@ -200,6 +202,7 @@ export class DeckValidator {
                 type: Card.buildTypeFromPrinted(cardData.types),
                 sets: this.parseSets(cardData),
                 aspects: cardData.aspects ?? [],
+                cost: cardData.cost ?? 0,
                 implemented: !overrideNotImplementedCardIds.has(cardData.id) && (!Card.checkHasNonKeywordAbilityText(cardData) || implementedCardIds.has(cardData.id)),
                 minDeckSizeModifier: minDeckSizeModifier.get(cardData.id),
                 maxCopiesOfCardOverride: maxCopiesOfCards.get(cardData.id)
@@ -286,6 +289,12 @@ export class DeckValidator {
             bases: toSortedSetCodes(byLocation.get(DecklistLocation.Base)),
             deckCards: toSortedSetCodes(byLocation.get(DecklistLocation.Deck)),
         };
+    }
+
+    /** What a deck builder needs to know about a card, by SWUDB set code; null for a card the server does not know. */
+    public describeCard(setCode: string): { type: CardType; aspects: string[]; cost: number; implemented: boolean } | null {
+        const cardData = this.getCardCheckData(setCode);
+        return cardData ? { type: cardData.type, aspects: [...cardData.aspects], cost: cardData.cost, implemented: cardData.implemented } : null;
     }
 
     /** The SWUDB set code of a card's own printing, e.g. `SOR_010`. */

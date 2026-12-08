@@ -41,6 +41,7 @@ export interface IAbilityContextProperties {
     playType?: PlayType;
 
     selectedPromptCards?: Card[];
+    chosenOpponent?: Player | null;
 }
 
 /**
@@ -82,6 +83,32 @@ export class AbilityContext<TSource extends Card = Card> {
     /** Set when this optional ability's Pass option is shown by its immediate effect's prompt; see {@link IAbilityPassOption}. */
     public abilityPassOption?: IAbilityPassOption;
 
+    /**
+     * The opponent this ability acts on when its text says "an opponent" (CR 11.4.2: the controller chooses which
+     * opponent a single-opponent effect affects). Set by the `chooseOpponent` ability property, which prompts when
+     * there are several opponents, and carried into `then` / `ifYouDo` sub-contexts.
+     */
+    public chosenOpponent: Player | null = null;
+
+    /**
+     * The opponent this ability acts on: the chosen opponent (see {@link chosenOpponent}), or the player's single
+     * opponent when none was chosen. With several opponents and none chosen it is the next opponent in turn order
+     * (see {@link Player.opponent}), so a card that means "an opponent" must use `chooseOpponent` or `forEachOpponent`.
+     */
+    public get opponent(): Player {
+        return this.namedOpponent ?? this.player.opponent;
+    }
+
+    /** The opponent chosen for this ability or fixed by its text, if any (see {@link opponent}) */
+    public get namedOpponent(): Player | null {
+        if (this.chosenOpponent && !this.chosenOpponent.eliminated) {
+            return this.chosenOpponent;
+        }
+
+        const fixedOpponent = this.ability?.fixedOpponent?.(this);
+        return fixedOpponent && !fixedOpponent.eliminated ? fixedOpponent : null;
+    }
+
     // Capture the limit for this resolution. A card leaving and returning can
     // replace its live limit while existing contexts still share the old one.
     private readonly limit?: AbilityLimit;
@@ -103,6 +130,7 @@ export class AbilityContext<TSource extends Card = Card> {
         this.targetAbility = properties.targetAbility;
         this.selectedPromptCards = properties.selectedPromptCards || [];
         this.events = properties.events || [];
+        this.chosenOpponent = properties.chosenOpponent ?? null;
         // const zone = this.player && this.player.playableZones.find(zone => zone.contains(this.source));
 
         this.playType = this.ability?.isPlayCardAbility()
@@ -143,6 +171,7 @@ export class AbilityContext<TSource extends Card = Card> {
         copy.events = this.events;
         copy.activeAttackId = this.activeAttackId;
         copy.abilityPassOption = this.abilityPassOption;
+        copy.chosenOpponent = this.chosenOpponent;
         return copy;
     }
 
@@ -167,6 +196,7 @@ export class AbilityContext<TSource extends Card = Card> {
             targetAbility: this.targetAbility,
             playType: this.playType,
             selectedPromptCards: this.selectedPromptCards,
+            chosenOpponent: this.chosenOpponent,
         };
     }
 }

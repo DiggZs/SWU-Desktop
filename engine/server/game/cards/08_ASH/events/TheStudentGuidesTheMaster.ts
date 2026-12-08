@@ -19,7 +19,7 @@ export default class TheStudentGuidesTheMaster extends EventCard {
                 cardTypeFilter: WildcardCardType.Unit,
                 immediateEffect: abilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
                     effect: abilityHelper.ongoingEffects.modifyStats({
-                        power: context.player.getArenaUnits({
+                        power: context.player.getFriendlyArenaUnits({
                             otherThan: context.target,
                             condition: (card) => card.isUnit() && card.getPower() < context.target.getPower()
                         }).length,

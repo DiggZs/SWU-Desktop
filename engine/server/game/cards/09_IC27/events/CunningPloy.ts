@@ -14,14 +14,15 @@ export default class CunningPloy extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Look at an opponent\'s hand. You may discard a card from it. If you do, that player draws a card. Exhaust an enemy unit. You may attack with a unit. It gets +3/+0 for this attack.',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.lookAtAndSelectCard((context) => ({
                 activePromptTitle: 'Discard a card. If you do, that player draws a card.',
-                target: context.player.opponent.hand,
+                target: context.opponent.hand,
                 canChooseFewer: true,
                 immediateEffect: AbilityHelper.immediateEffects.sequential({
                     gameSystems: [
                         AbilityHelper.immediateEffects.discardSpecificCard(),
-                        AbilityHelper.immediateEffects.draw((context) => ({ target: context.player.opponent })),
+                        AbilityHelper.immediateEffects.draw((context) => ({ target: context.opponent })),
                     ],
                 }),
             })),

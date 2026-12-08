@@ -14,6 +14,7 @@ export default class TheTragedyOfPlagueis extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Choose a friendly unit. For this phase, it can\'t be defeated by having no remaining HP. An opponent chooses a unit they control. Defeat that unit.',
+            chooseOpponent: true,
             targetResolvers: {
                 friendlyUnit: {
                     activePromptTitle: 'Choose a friendly unit. For this phase, it can\'t be defeated by having no remaining HP.',
@@ -28,6 +29,7 @@ export default class TheTragedyOfPlagueis extends EventCard {
                     choosingPlayer: RelativePlayer.Opponent,
                     controller: RelativePlayer.Opponent,
                     cardTypeFilter: WildcardCardType.Unit,
+                    cardCondition: (card, context) => card.controller === context.opponent,
                     immediateEffect: AbilityHelper.immediateEffects.defeat()
                 }
             }

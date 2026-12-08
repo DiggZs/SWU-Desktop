@@ -20,7 +20,14 @@ export default class Ruthlessness extends UpgradeCard {
             },
             immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
                 amount: 2,
-                target: context.player.opponent.base
+                // The defeat came from the attached unit's attack (its combat damage or one of its On Attack abilities), so
+                // the defending player is that attack's. Outside an attack the defeated unit's controller stands in.
+                target: (
+                    context.event.defeatSource?.attack?.getDefendingPlayer() ??
+                    (context.source as any).activeAttack?.getDefendingPlayer() ??
+                    context.event.lastKnownInformation?.controller ??
+                    context.opponent
+                ).base
             }))
         });
     }

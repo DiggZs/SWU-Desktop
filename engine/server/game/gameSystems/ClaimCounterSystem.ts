@@ -50,7 +50,11 @@ export class ClaimCounterSystem<TContext extends AbilityContext = AbilityContext
                 Contract.fail(`Unknown counter type: ${event.counterType}`);
         }
 
-        player.passedActionPhase = true;
+        // Doubles ("Shared Initiative"): when one member of a team takes the initiative, neither teammate can take
+        // further actions that round
+        for (const member of player.team) {
+            member.passedActionPhase = true;
+        }
     }
 
     protected override addPropertiesToEvent(event, player: Player, context: TContext, additionalProperties: Partial<IClaimCounterProperties> = {}): void {
@@ -80,12 +84,12 @@ export class ClaimCounterSystem<TContext extends AbilityContext = AbilityContext
                 ]);
                 break;
             case ClaimCounterType.Blast:
-                // TSTODO: damage all opponents' bases
-                // The base damage fires as a contingent of OnBlastCounterClaimed, so prevention effects
-                // (e.g. Close the Shield Gate) and triggers (e.g. Boba Fett) see it as a distinct damage event.
-                event.setContingentEventsGenerator(() => [
-                    new DamageSystem({ type: DamageType.Ability, amount: 1 }).generateRetargetedEvent(player.opponent.base, context),
-                ]);
+                // CR 12.5.2a: 1 damage to each opponent's base.
+                // The base damage fires as contingents of OnBlastCounterClaimed, so prevention effects
+                // (e.g. Close the Shield Gate) and triggers (e.g. Boba Fett) see them as distinct damage events.
+                event.setContingentEventsGenerator(() => player.opponents.map((opponent) =>
+                    new DamageSystem({ type: DamageType.Ability, amount: 1 }).generateRetargetedEvent(opponent.base, context)
+                ));
                 break;
             case ClaimCounterType.Initiative:
                 // No contingent events.

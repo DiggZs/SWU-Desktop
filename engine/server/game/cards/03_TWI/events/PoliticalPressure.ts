@@ -14,13 +14,14 @@ export default class PoliticalPressure extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'Discard a random card from your hand. If you do not, the opponent creates 2 Battle Droid Tokens',
+            chooseOpponent: true,
             optional: true,
             playerChoosingOptional: RelativePlayer.Opponent,
             optionalButtonTextOverride: 'Opponent creates 2 Battle Droid Tokens',
             immediateEffect: AbilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({
                 amount: 1,
                 random: true,
-                target: context.player.opponent
+                target: context.opponent
             })),
             ifYouDoNot: {
                 title: 'Opponent creates 2 Battle Droid Tokens',

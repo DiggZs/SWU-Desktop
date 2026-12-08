@@ -96,6 +96,19 @@ export class GamePipeline {
         this.pipeline.length = 0;
     }
 
+    /**
+     * Drops every triggered ability of `player` still waiting to resolve anywhere in this pipeline, including nested
+     * pipelines (player elimination, CR 11.3.1: their pending triggers are ignored).
+     */
+    public dropPendingTriggersForPlayer(player: Player) {
+        for (const stepItem of [...this.pipeline, ...this.stepsQueuedDuringCurrentStep]) {
+            if (typeof stepItem === 'function') {
+                continue;
+            }
+            stepItem.dropPendingTriggersForPlayer?.(player);
+        }
+    }
+
     public handleCardClicked(player: Player, card: Card) {
         if (this.pipeline.length > 0) {
             const step = this.getCurrentStep();

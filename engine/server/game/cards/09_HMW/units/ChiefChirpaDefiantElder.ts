@@ -16,7 +16,7 @@ export default class ChiefChirpaDefiantElder extends NonLeaderUnitCard {
         registrar.addConstantAbility({
             title: `This unit gets +1/+0 for each other friendly ${TextHelper.Trait.Ewok} unit`,
             ongoingEffect: abilityHelper.ongoingEffects.modifyStats((target, context) => ({
-                power: context.player.getArenaUnits({ otherThan: target, trait: Trait.Ewok }).length,
+                power: context.player.getFriendlyArenaUnits({ otherThan: target, trait: Trait.Ewok }).length,
                 hp: 0
             }))
         });

@@ -15,10 +15,11 @@ export default class GalenErsoDestroyingHisCreation extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'Your opponent takes control of this unit',
+            chooseOpponent: true,
             optional: true,
             immediateEffect: AbilityHelper.immediateEffects.takeControlOfUnit((context) => ({
                 target: context.source,
-                newController: context.player.opponent,
+                newController: context.opponent,
             }))
         });
 

@@ -27,6 +27,8 @@ export default class PadmeAmidalaFollowMyLead extends LeaderUnitCard {
             immediateEffect: abilityHelper.immediateEffects.conditional({
                 condition: (context) => this.friendlyUnitsEnteredPlayThisPhaseCount(context) >= 2,
                 onTrue: abilityHelper.immediateEffects.selectCard({
+                    // a teammate's units count towards the 2, but only the player's own can attack: a player attacks
+                    // only with units they control (see InitiateAttackSystem.canAffectInternal)
                     cardCondition: (card, context) => card.isUnit() && this.unitsEnteredPlayThisPhaseWatcher.getCardsEnteredPlay((entry) =>
                         entry.card.controller === context.player &&
                         entry.playedBy === context.player &&
@@ -48,6 +50,7 @@ export default class PadmeAmidalaFollowMyLead extends LeaderUnitCard {
             targetResolver: {
                 cardTypeFilter: WildcardCardType.Unit,
                 controller: RelativePlayer.Self,
+                // "another friendly unit", but only the player's own: a player attacks only with units they control
                 cardCondition: (card, context) =>
                     card !== context.source &&
                     card.canBeInPlay() &&
@@ -64,7 +67,7 @@ export default class PadmeAmidalaFollowMyLead extends LeaderUnitCard {
 
     private friendlyUnitsEnteredPlayThisPhaseCount(context: AbilityContext): number {
         return this.unitsEnteredPlayThisPhaseWatcher.getCardsEnteredPlay((entry) =>
-            entry.playedBy === context.player
+            context.player.isFriendlyTo(entry.playedBy)
         ).length;
     }
 }

@@ -15,7 +15,7 @@ export default class SurveillanceCruiser extends NonLeaderUnitCard {
         registrar.addWhenPlayedAbility({
             title: 'Draw a card',
             immediateEffect: abilityHelper.immediateEffects.conditional({
-                condition: (context) => context.player.opponent.base.hasSomeTrait([Trait.Endor, Trait.Kashyyyk, Trait.Naboo, Trait.Tatooine]),
+                condition: (context) => context.player.opponents.some((opponent) => opponent.base.hasSomeTrait([Trait.Endor, Trait.Kashyyyk, Trait.Naboo, Trait.Tatooine])),
                 onTrue: abilityHelper.immediateEffects.draw((context) => ({ target: context.player }))
             })
         });

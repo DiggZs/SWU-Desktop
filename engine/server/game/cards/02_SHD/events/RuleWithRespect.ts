@@ -32,7 +32,7 @@ export default class RuleWithRespect extends EventCard {
                         attack.targets.some((target) => target.isBase()) &&
                         attack.defendingPlayer === context.player &&
                         attack.attackingPlayer !== context.player &&
-                        attack.attacker.controller !== context.player)
+                        !context.player.isFriendlyTo(attack.attacker.controller))
                 }))
             }
         });

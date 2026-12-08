@@ -17,7 +17,7 @@ export default class MythosaurFolkloreAwakened extends NonLeaderUnitCard {
         registrar.addConstantAbility({
             title: 'Friendly upgraded units can\'t be exhausted or returned to hand by enemy card abilities',
             matchTarget: (card, context) =>
-                card.controller === context.player &&
+                context.player.isFriendlyTo(card.controller) &&
                 card.isUnit() &&
                 card.isUpgraded(),
             ongoingEffect: AbilityHelper.ongoingEffects.gainAbility({
@@ -34,11 +34,11 @@ export default class MythosaurFolkloreAwakened extends NonLeaderUnitCard {
                     onCardExhausted: (event, context) =>
                         event.card === context.source &&
                         event.exhaustSource.type === ExhaustSourceType.Ability &&
-                        event.exhaustSource.player !== context.player,
+                        !context.player.isFriendlyTo(event.exhaustSource.player),
                     onCardMoved: (event, context) =>
                         event.card === context.source &&
                         event.destination === ZoneName.Hand &&
-                        event.context.player !== context.player
+                        !context.player.isFriendlyTo(event.context.player)
                 }
             })
         });

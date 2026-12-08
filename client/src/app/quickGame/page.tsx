@@ -6,7 +6,7 @@ import FoundGame from '@/app/_components/QuickGame/FoundGame/FoundGame';
 import { useGame } from '@/app/_contexts/Game.context';
 import SearchingForGame from '@/app/_components/QuickGame/SearchingForGame/SearchingForGame';
 import { useRouter } from 'next/navigation';
-import { s3ImageURL } from '@/app/_utils/s3Utils';
+import { localAssetURL, s3ImageURL } from '@/app/_utils/s3Utils';
 import { useUser } from '../_contexts/User.context';
 
 const QuickGame: React.FC = () => {
@@ -17,7 +17,7 @@ const QuickGame: React.FC = () => {
         router.push('/');
     }
     const { user } = useUser();
-    const backgroundPath = user?.activeCosmetics?.background?.path ?? s3ImageURL('ui/board-background-1.webp');
+    const backgroundPath = localAssetURL(user?.activeCosmetics?.background?.path) ?? s3ImageURL('ui/board-background-1.webp');
 
     useEffect(() => {
         if (gameState) {
@@ -99,7 +99,7 @@ const QuickGame: React.FC = () => {
                 </Box>
             )}
             <Typography variant="body1" sx={styles.disclaimer}>
-                Karabast is in no way affiliated with Disney or Fantasy Flight Games.
+                SWU Desktop is in no way affiliated with Disney or Fantasy Flight Games.
                 Star Wars characters, cards, logos, and art are property of Disney
                 and/or Fantasy Flight Games.
             </Typography>

@@ -15,14 +15,14 @@ export default class ChimaeraGrandAdmiralsMight extends NonLeaderUnitCard {
         registrar.addWhenPlayedAbility({
             title: 'Give an Experience token to each friendly unit for each upgrade on it',
             immediateEffect: abilityHelper.immediateEffects.giveExperience((context) => ({
-                target: context.player.getArenaUnits().filter((unit) => unit.upgrades.length > 0),
+                target: context.player.getFriendlyArenaUnits().filter((unit) => unit.upgrades.length > 0),
                 amount: (unit) => unit.upgrades.length
             })),
             then: {
                 title: 'Heal 1 damage from your base for each friendly upgrade',
                 immediateEffect: abilityHelper.immediateEffects.heal((context) => ({
                     target: context.player.base,
-                    amount: context.player.getInPlayCards({ type: WildcardCardType.Upgrade }).length
+                    amount: context.player.team.flatMap((member) => member.getInPlayCards({ type: WildcardCardType.Upgrade })).length
                 }))
             }
         });

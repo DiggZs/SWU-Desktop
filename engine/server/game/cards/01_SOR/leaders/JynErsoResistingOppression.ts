@@ -27,7 +27,7 @@ export default class JynErsoResistingOppression extends LeaderUnitCard {
         registrar.addConstantAbility({
             title: 'While a friendly unit is attacking, the defender gets -1/-0.',
             targetController: RelativePlayer.Opponent,
-            matchTarget: (card, context) => card.isUnit() && card.isInPlay() && card.isDefending() && card.activeAttack.attacker.controller === context.player,
+            matchTarget: (card, context) => card.isUnit() && card.isInPlay() && card.isDefending() && context.player.isFriendlyTo(card.activeAttack.attacker.controller),
             ongoingEffect: AbilityHelper.ongoingEffects.modifyStats({ power: -1, hp: 0 })
         });
     }

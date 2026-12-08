@@ -31,8 +31,8 @@ export default class AnakinSkywalkerProtectHerAtAllCosts extends LeaderUnitCard 
                 cardCondition: (card, context) =>
                     card.canBeInPlay() &&
                     this.unitsEnteredPlayThisPhaseWatcher.getCardsEnteredPlay((entry) =>
-                        entry.card.controller === context.player &&
-                        entry.playedBy === context.player &&
+                        context.player.isFriendlyTo(entry.card.controller) &&
+                        context.player.isFriendlyTo(entry.playedBy) &&
                         entry.card.isInPlay()
                     ).includes(card),
                 immediateEffect: AbilityHelper.immediateEffects.conditional({
@@ -54,7 +54,7 @@ export default class AnakinSkywalkerProtectHerAtAllCosts extends LeaderUnitCard 
                     card !== context.source &&
                     card.canBeInPlay() &&
                     this.unitsEnteredPlayThisPhaseWatcher.getCardsEnteredPlay((entry) =>
-                        entry.card.controller === context.player
+                        context.player.isFriendlyTo(entry.card.controller)
                     ).includes(card),
                 immediateEffect: AbilityHelper.immediateEffects.giveShield()
             }
@@ -63,7 +63,7 @@ export default class AnakinSkywalkerProtectHerAtAllCosts extends LeaderUnitCard 
 
     private friendlyUnitsEnteredPlayThisPhaseCount(context: AbilityContext): number {
         return this.unitsEnteredPlayThisPhaseWatcher.getCardsEnteredPlay((entry) =>
-            entry.playedBy === context.player
+            context.player.isFriendlyTo(entry.playedBy)
         ).length;
     }
 }

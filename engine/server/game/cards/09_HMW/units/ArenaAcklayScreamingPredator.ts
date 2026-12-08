@@ -20,7 +20,7 @@ export default class ArenaAcklayScreamingPredator extends NonLeaderUnitCard {
             },
             immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
                 amount: 2,
-                target: context.player.opponent.base
+                target: context.player.opponents.map((opponent) => opponent.base)
             }))
         });
     }

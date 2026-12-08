@@ -20,7 +20,7 @@ export default class EnfysNestMarauder extends NonLeaderUnitCard {
                 card.isUnit() &&
                 card.isInPlay() &&
                 card.isDefending() &&
-                card.activeAttack.attacker.controller === context.player &&
+                context.player.isFriendlyTo(card.activeAttack.attacker.controller) &&
                 card.activeAttack.isAmbush,
             ongoingEffect: AbilityHelper.ongoingEffects.modifyStats({ power: -3, hp: 0 })
         });

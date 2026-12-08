@@ -1,4 +1,6 @@
 import type { AbilityContext } from '../../core/ability/AbilityContext';
+import type { TriggeredAbilityContext } from '../../core/ability/TriggeredAbilityContext';
+import type { Player } from '../../core/Player';
 import { TriggeredAbilityBase } from '../../core/ability/TriggeredAbility';
 import type { Card } from '../../core/card/Card';
 import type { IUnitCard } from '../../core/card/propertyMixins/UnitProperties';
@@ -54,6 +56,52 @@ export class BountyAbility extends TriggeredAbilityBase {
         this.canResolveWithoutLegalTargets = true;
 
         this.bountyProperties = { ...properties, bountySource: card };
+    }
+
+    /**
+     * CR Bounty 13.f-g: an opponent of the unit's controller collects it. With more than two players that is the opponent
+     * who defeated or captured the unit; when none did (its controller did, or nobody was responsible), the controller
+     * chooses the opponent. Until they have, the trigger waits with the controller ({@link needsCollectorChoice}).
+     * Doubles (the user's ruling; the rules do not cover it): a teammate who defeated or captured the unit collects it.
+     */
+    protected override controllerMeetsRequirements(context: TriggeredAbilityContext): boolean {
+        if (!this.game.isMultiplayer) {
+            return super.controllerMeetsRequirements(context);
+        }
+
+        const controller = this.getTriggerController(context);
+        if (context.bountyCollector) {
+            return context.player === context.bountyCollector && controller.isOpponentOf(context.player);
+        }
+
+        const teammateCollector = this.getTeammateCollector(context, controller);
+        if (teammateCollector) {
+            return context.player === teammateCollector;
+        }
+
+        const collector = this.getResponsibleOpponent(context, controller) ??
+          (controller.opponents.length === 1 ? controller.opponents[0] : null);
+        return context.player === (collector ?? controller);
+    }
+
+    /** Whether `context` is the trigger held by the unit's controller until they choose which opponent collects the Bounty */
+    public needsCollectorChoice(context: TriggeredAbilityContext): boolean {
+        const controller = this.getTriggerController(context);
+        return this.game.isMultiplayer && !context.bountyCollector && context.player === controller &&
+          !this.getTeammateCollector(context, controller);
+    }
+
+    /** Doubles: the controller's teammate, if they are the one who defeated or captured the unit */
+    private getTeammateCollector(context: TriggeredAbilityContext, controller: Player): Player | null {
+        const responsiblePlayer = this.getResponsiblePlayer(context);
+        return this.game.isDoubles && responsiblePlayer && controller.isTeammateOf(responsiblePlayer) ? responsiblePlayer : null;
+    }
+
+    /** The context in which `collector` collects the Bounty that `context` held for the controller's choice */
+    public createCollectorContext(context: TriggeredAbilityContext, collector: Player): TriggeredAbilityContext {
+        const collectorContext = this.createContext(collector, context.event);
+        collectorContext.bountyCollector = collector;
+        return collectorContext;
     }
 
     // Bounty abilities always have some game effect because we always do "collecting the bounty" / emitting the onBountyCollected event

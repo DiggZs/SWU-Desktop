@@ -49,7 +49,7 @@ export default class DedraMeeroNotWastingTime extends LeaderUnitCard {
     protected override setupLeaderUnitSideAbilities(registrar: ILeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: `While you have more cards in hand than an opponent, this unit gains ${TextHelper.Raid(2)}`,
-            condition: (context) => context.player.hand.length > context.player.opponent.hand.length,
+            condition: (context) => context.player.opponents.some((opponent) => context.player.hand.length > opponent.hand.length),
             ongoingEffect: abilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Raid, amount: 2 })
         });
     }

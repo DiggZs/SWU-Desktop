@@ -15,6 +15,19 @@ export class LoseGameSystem<TContext extends AbilityContext = AbilityContext> ex
 
     public eventHandler(event: any): void {
         const player = event.player as Player;
+
+        if (player.game.isDoubles) {
+            player.game.endGameWithTeamLoss(player, event.endGameReason);
+            return;
+        }
+
+        if (player.game.isMultiplayer) {
+            // losing the game with more than two players eliminates the player (CR 11.3); the opponent whose effect did it is responsible
+            const causedBy: Player | null = event.context?.player ?? null;
+            player.game.eliminatePlayer(player, causedBy && player.isOpponentOf(causedBy) ? causedBy : null);
+            return;
+        }
+
         player.game.endGame(player.opponent, event.endGameReason);
     }
 

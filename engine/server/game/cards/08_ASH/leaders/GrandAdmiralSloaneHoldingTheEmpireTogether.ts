@@ -33,7 +33,7 @@ export default class GrandAdmiralSloaneHoldingTheEmpireTogether extends LeaderUn
     protected override setupLeaderUnitSideAbilities(registrar: ILeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addConstantAbility({
             title: `Each other friendly unit gains ${TextHelper.Overwhelm} and ${TextHelper.Sentinel}`,
-            matchTarget: (card, context) => card.isUnit() && card.controller === context.player && card !== context.source,
+            matchTarget: (card, context) => card.isUnit() && context.player.isFriendlyTo(card.controller) && card !== context.source,
             ongoingEffect: [
                 abilityHelper.ongoingEffects.gainKeyword(KeywordName.Overwhelm),
                 abilityHelper.ongoingEffects.gainKeyword(KeywordName.Sentinel),

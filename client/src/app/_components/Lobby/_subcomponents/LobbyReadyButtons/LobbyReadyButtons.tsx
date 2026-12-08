@@ -4,6 +4,7 @@ import { FiCheckCircle, FiCircle } from 'react-icons/fi';
 import { useGame } from '@/app/_contexts/Game.context';
 import { ILobbyUserProps } from '@/app/_components/Lobby/LobbyTypes';
 import { GamesToWinMode } from '@/app/_constants/constants';
+import { autoStartKey } from '@/app/_components/LocalHome/localHomeTheme';
 
 interface ILobbyReadyButtonsProps {
     readyStatus: boolean;
@@ -48,6 +49,19 @@ const styles = {
         gap: '6px',
         lineHeight: 1,
     },
+    playButton: {
+        width: { xs: '100%', sm: '360px' },
+        minHeight: '64px',
+        borderRadius: '14px',
+        backgroundColor: '#5fae46',
+        color: '#fff',
+        fontSize: '1.3rem',
+        fontWeight: 800,
+        textTransform: 'none',
+        '&:hover': {
+            backgroundColor: '#75c95c',
+        },
+    },
     concedeButton: {
         backgroundColor: '#8B0000',
         '&:hover': {
@@ -60,9 +74,13 @@ function LobbyReadyButtons({ readyStatus, isOwner, blockError = false, hasDeck =
     const { sendLobbyMessage, lobbyState, connectedPlayer } = useGame();
     const [confirmConcede, setConfirmConcede] = useState<boolean>(false);
 
-    const opponentUser = lobbyState?.users.find((u: ILobbyUserProps) => u.id !== connectedPlayer);
-    const opponentReady = opponentUser?.ready || false;
+    // every other seat has to be filled and ready: one opponent, or two to three in Twin Suns
+    const otherUsers: ILobbyUserProps[] = (lobbyState?.users ?? []).filter((u: ILobbyUserProps) => u.id !== connectedPlayer);
+    const opponentUser = otherUsers[0];
+    const lobbyFull = otherUsers.length >= (lobbyState?.maxPlayers ?? 2) - 1;
+    const opponentReady = lobbyFull && otherUsers.every((u) => u.ready);
     const bothReady = readyStatus && opponentReady;
+    const everyoneReadyText = otherUsers.length > 1 ? 'All players ready' : 'Both players ready';
 
     // Bo3 detection: check if we're in a Bo3 game after the first game
     const winHistory = lobbyState?.winHistory;
@@ -116,11 +134,11 @@ function LobbyReadyButtons({ readyStatus, isOwner, blockError = false, hasDeck =
                 />
                 <Box sx={styles.readyButtonText}>
                     <Typography component="span" sx={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, lineHeight: 1 }}>
-                        {readyStatus ? 'Ready' : 'Mark as ready'}
+                        {readyStatus ? 'Ready' : 'Ready up'}
                     </Typography>
                     {readyStatus && (
                         <Typography component="span" sx={{ margin: 0, fontSize: '1rem', fontWeight: 400, lineHeight: 1 }}>
-                            · {opponentReady ? 'Both players ready' : 'Waiting for opponent'}
+                            · {opponentReady ? everyoneReadyText : (lobbyFull ? 'Waiting for opponent' : 'Waiting for players to join')}
                         </Typography>
                     )}
                 </Box>
@@ -136,6 +154,29 @@ function LobbyReadyButtons({ readyStatus, isOwner, blockError = false, hasDeck =
     // If user doesn't have a deck, show message
     if (!hasDeck) {
         return <Typography>Please import a deck</Typography>;
+    }
+
+    // SWU Desktop: against AI players only there is no one to wait for, so one Play button readies you up and starts
+    // the game (the lobby page finishes the start once the server has the ready, see lobby/page.tsx)
+    const onlyAiOpponents = lobbyFull && otherUsers.every((u) => u.isBot);
+    if (onlyAiOpponents && isOwner && !isBo3AfterFirstGame) {
+        const handlePlay = () => {
+            if (readyStatus && opponentReady) {
+                handleStartGame();
+                return;
+            }
+            sessionStorage.setItem(autoStartKey, '1');
+            if (!readyStatus) {
+                sendLobbyMessage(['setReadyStatus', true]);
+            }
+        };
+        return (
+            <CardActions sx={styles.buttonsContainerStyle}>
+                <Button variant="contained" onClick={handlePlay} disabled={blockError} sx={styles.playButton}>
+                    Play
+                </Button>
+            </CardActions>
+        );
     }
 
     // Bo3 after first game: both ready means game auto-starts
@@ -155,15 +196,15 @@ function LobbyReadyButtons({ readyStatus, isOwner, blockError = false, hasDeck =
             <>
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <Typography variant="h6">
-                        Both players are ready.
+                        {otherUsers.length > 1 ? 'All players are ready.' : 'Both players are ready.'}
                     </Typography>
                 </Box>
                 <CardActions
                     disableSpacing
                     sx={{ ...styles.buttonsContainerStyle, gap: '1rem', alignItems: 'flex-start', paddingTop: '4px' }}
                 >
-                    <Button variant="contained" onClick={handleStartGame}>
-                        Start Game
+                    <Button variant="contained" onClick={handleStartGame} sx={styles.playButton}>
+                        Play
                     </Button>
                     {readyToggle}
                 </CardActions>

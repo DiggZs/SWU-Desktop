@@ -17,7 +17,7 @@ export default class TheChieftainHereSinceTheOceansDried extends NonLeaderUnitCa
             title: `This unit gains ${TextHelper.Raid(1)} for each other friendly ${TextHelper.Trait.Tusken} unit`,
             ongoingEffect: AbilityHelper.ongoingEffects.gainKeyword((target, context) => ({
                 keyword: KeywordName.Raid,
-                amount: context.player.getArenaUnits({ otherThan: target, trait: Trait.Tusken }).length
+                amount: context.player.getFriendlyArenaUnits({ otherThan: target, trait: Trait.Tusken }).length
             }))
         });
 

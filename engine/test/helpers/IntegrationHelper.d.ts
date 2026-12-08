@@ -61,16 +61,35 @@ interface SwuTestContext {
     game: Game;
     player1Object: Player;
     player2Object: Player;
+
+    /** The third player of a multiplayer game, null in a two-player game */
+    player3Object: Player | null;
+
+    /** The fourth player of a multiplayer game, null otherwise */
+    player4Object: Player | null;
     player1Name: string;
     player2Name: string;
+    player3Name: string | null;
+    player4Name: string | null;
     player1: PlayerInteractionWrapper;
     player2: PlayerInteractionWrapper;
+    player3: PlayerInteractionWrapper | null;
+    player4: PlayerInteractionWrapper | null;
+
+    /** Every player in seat (clockwise) order */
+    allPlayers: PlayerInteractionWrapper[];
     p1Base: IBaseCard;
     p1Leader: ILeaderCard;
     p1SecondLeader: ILeaderCard | null;
     p2Base: IBaseCard;
     p2Leader: ILeaderCard;
     p2SecondLeader: ILeaderCard | null;
+    p3Base: IBaseCard | null;
+    p3Leader: ILeaderCard | null;
+    p3SecondLeader: ILeaderCard | null;
+    p4Base: IBaseCard | null;
+    p4Leader: ILeaderCard | null;
+    p4SecondLeader: ILeaderCard | null;
 
     ignoreUnresolvedActionPhasePrompts: boolean;
     requireResolvedRegroupPhasePrompts: boolean;
@@ -114,17 +133,24 @@ type SwuSetupPlayerOptions = import('../../server/game/Interfaces').IPlayerSeria
     autoSingleTarget?: boolean;
 };
 
-interface SwuSetupTestOptions extends Omit<ISerializedGameState, 'player1' | 'player2'> {
-    // Game-level default applied to both players (per-player values override it).
+interface SwuSetupTestOptions extends Omit<ISerializedGameState, 'player1' | 'player2' | 'player3' | 'player4'> {
+    // Game-level default applied to every player (per-player values override it).
     autoSingleTarget?: boolean;
     player1?: SwuSetupPlayerOptions;
     player2?: SwuSetupPlayerOptions;
+
+    /** Naming a third player makes the game a 3-player (or, with player4, 4-player) multiplayer game; seats go clockwise 1, 2, 3, 4 */
+    player3?: SwuSetupPlayerOptions;
+    player4?: SwuSetupPlayerOptions;
     phaseTransitionHandler?: (phase: PhaseName) => void;
     testUndo?: boolean;
     enableConfirmationToUndo?: boolean;
 
-    /** Deck/rules format being played. Defaults to Premier. Use 'fauxSuns' for 1v1 Twin Suns. Accepts SwuGameFormat enum values or their string equivalents. */
+    /** Deck/rules format being played. Defaults to Premier. Use 'fauxSuns' for 1v1 Twin Suns and 'twinSuns' for 3-4 player Twin Suns. Accepts SwuGameFormat enum values or their string equivalents. */
     format?: import('../../server/game/core/Constants').SwuGameFormat | string;
+
+    /** 'doubles' for a 2v2 game: needs player1 to player4, with player1 + player2 against player3 + player4. Defaults to 'standard'. */
+    gameMode?: import('../../server/game/core/Constants').SwuGameMode | string;
 
     [field: string]: any;
 }

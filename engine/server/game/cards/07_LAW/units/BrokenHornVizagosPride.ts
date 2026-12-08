@@ -15,11 +15,11 @@ export default class BrokenHornVizagosPride extends NonLeaderUnitCard {
             title: 'If you have fewer cards in hand than your opponent, draw a card. If you control fewer resources than your opponent, resource the top card of your deck',
             immediateEffect: AbilityHelper.immediateEffects.sequential([
                 AbilityHelper.immediateEffects.conditional({
-                    condition: (context) => context.player.hand.length < context.player.opponent.hand.length,
+                    condition: (context) => context.player.opponents.some((opponent) => context.player.hand.length < opponent.hand.length),
                     onTrue: AbilityHelper.immediateEffects.draw(),
                 }),
                 AbilityHelper.immediateEffects.conditional({
-                    condition: (context) => context.player.resources.length < context.player.opponent.resources.length,
+                    condition: (context) => context.player.opponents.some((opponent) => context.player.resources.length < opponent.resources.length),
                     onTrue: AbilityHelper.immediateEffects.resourceCard((context) => ({
                         target: context.player.getTopCardOfDeck()
                     })),

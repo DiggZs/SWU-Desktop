@@ -29,7 +29,8 @@ import {
     GameErrorSeverity,
     GamesToWinMode,
     RematchMode,
-    SwuGameFormat
+    SwuGameFormat,
+    SwuGameMode
 } from '../game/core/Constants';
 import { UndoMode } from '../game/core/snapshot/SnapshotManager';
 import type { DiscordDispatcher } from './DiscordDispatcher';
@@ -42,6 +43,12 @@ import { ModerationType } from '../services/DynamoDBInterfaces';
 import type { ISerializedMessage } from '../game/Interfaces';
 import type { IScheduledTask, IScheduler } from '../utils/IScheduler';
 import type { IGameNodeConfig } from './GameNodeConfig';
+import { BotBrain } from './ai/BotBrain';
+import { BotDifficulty, parseBotDifficulty } from './ai/BotBrain';
+import type { IBotBrainOptions } from './ai/BotBrain';
+import { BotSocket, BotUser } from './ai/BotSocket';
+import type { IGameHistorySeat } from './history/GameHistoryStore';
+import { GameHistoryResult, getGameHistoryStore } from './history/GameHistoryStore';
 import { PlayerReportType, ReportType } from '../game/Interfaces';
 import type { IStatsMessageFormat } from '../utils/stats/statsMessages';
 import { ReportDimensionsSchema } from '../services/DynamoDBInterfaceSchemas';
@@ -52,6 +59,17 @@ import {
     StatsSource,
     updateStatsMessage
 } from '../utils/stats/statsMessages';
+
+/** As much of a client socket's engine.io connection as tells whether it has finished writing what it was sent. */
+interface IEngineConnection {
+    writeBuffer?: unknown[];
+    transport: {
+        writable: boolean;
+        on(event: 'ready', listener: () => void): void;
+        once(event: 'ready', listener: () => void): void;
+        removeListener(event: 'ready', listener: () => void): void;
+    };
+}
 
 interface LobbySpectatorWrapper {
     id: string;
@@ -170,6 +188,21 @@ export interface LobbyUserWrapper extends LobbySpectatorWrapper {
     importDeckValidationErrors?: IDeckValidationFailures;
     reportedBugs: number;
     matchmakingSearchContext?: IMatchmakingSearchContext;
+
+    /** True for a seat played by the server's AI rather than by a connected client. */
+    isBot?: boolean;
+    botDifficulty?: BotDifficulty;
+    botBrain?: BotBrain;
+
+    /**
+     * Set on a seat that has no client of its own and is played from this user's client (Doubles with both
+     * teammates played by one person). Such a seat is an `isBot` seat without an AI: it is always ready and never
+     * connects, and the user who controls it is shown its side of the game whenever it has a choice to make.
+     */
+    controlledByUserId?: string;
+
+    /** For a user with client-controlled seats: the seat their client was last shown the game from. */
+    viewSeatId?: string;
 }
 
 export enum MatchmakingType {
@@ -228,11 +261,37 @@ export class Lobby {
 
     private game?: Game;
     public users: LobbyUserWrapper[] = [];
+
+    /**
+     * The users seated when the current game started. A player who leaves is taken out of `users` before the game ends
+     * (leaving concedes), and the game is still recorded in their history.
+     */
+    private gameUsers: LobbyUserWrapper[] = [];
+
+    /** How many seats the lobby has: 2, or 3-4 in a Twin Suns lobby. */
+    private maxPlayers = 2;
+
+    /** The pending "think" of each AI seat that has been told the game changed, by its user id. */
+    private botThinkTasks = new Map<string, IScheduledTask>();
+
+    /** For each AI seat, the action it is holding its first move in (by where that action starts in the log) and until when. */
+    private readonly botActionHolds = new Map<string, { start: number; until: number }>();
+
+    /** How many game states each AI seat has been sent, by its user id: a seat sent another while it thought looks again. */
+    private botStatesSeen = new Map<string, number>();
+
+    private selfPlayWatchdog?: IScheduledTask;
+
+    /** Every game error so far, so an AI seat can tell that the command it just sent failed. */
+    private botCommandErrorCount = 0;
     public spectators: LobbySpectatorWrapper[] = [];
     private lobbyOwnerId: string;
     public userWhoMutedChat: string;
     public matchmakingType: MatchmakingType;
     public gameFormat: SwuGameFormat;
+
+    /** Doubles is a 2v2 game on top of the deck format: seats 1-2 against seats 3-4. */
+    public gameMode: SwuGameMode = SwuGameMode.Standard;
     private rematchRequest?: RematchRequest = null;
     private userLastActivity = new Map<string, Date>();
     private matchingCountdownText?: string;
@@ -427,12 +486,14 @@ export class Lobby {
             gameOngoing: !!this.game,
             gameChat: this.gameChat,
             lobbyOwnerId: this.lobbyOwnerId,
+            maxPlayers: this.maxPlayers,
             isPrivate: this.isPrivate,
             connectionLink: this.connectionLink,
             spectateLink: this.spectationAllowed ? this.createSpectateLink() : undefined,
             gameType: this.matchmakingType,
             userWhoMutedChat: this.userWhoMutedChat,
             gameFormat: this.gameFormat,
+            gameMode: this.gameMode,
             rematchRequest: this.rematchRequest,
             matchingCountdownText: this.matchingCountdownText,
             cardPool: this.cardPool,
@@ -544,7 +605,10 @@ export class Lobby {
             state: user.state,
             ready: user.ready,
             authenticated: authenticatedStatus,
-            chatDisabled: this.isUserChatDisabled(user)
+            chatDisabled: this.isUserChatDisabled(user),
+            isBot: user.isBot === true,
+            controlledByUserId: user.controlledByUserId,
+            botDifficulty: user.botDifficulty,
         };
 
         const extendedData = fullData ? {
@@ -625,6 +689,329 @@ export class Lobby {
         this.gameChat.addMessage('{0} has created and joined the lobby', this.lobbyChatPlayer({ id: user.getId(), username: user.getUsername() }));
 
         this.updateUserLastActivity(user.getId());
+    }
+
+    /** Sets how many seats the lobby has. Only a Twin Suns or a Doubles lobby has more than two. */
+    public setMaxPlayers(maxPlayers: number): void {
+        Contract.assertTrue(Number.isInteger(maxPlayers) && maxPlayers >= 2 && maxPlayers <= 4, `A lobby has 2 to 4 seats, not ${maxPlayers}`);
+        Contract.assertTrue(
+            this.gameMode === SwuGameMode.Doubles ? maxPlayers === 4 : maxPlayers === 2 || this.gameFormat === SwuGameFormat.TwinSuns,
+            `A ${this.gameFormat} ${this.gameMode} lobby cannot have ${maxPlayers} seats`
+        );
+        this.maxPlayers = maxPlayers;
+    }
+
+    /** Makes this a Doubles (2v2) lobby with four seats, or a standard one again. Set before the seats are filled. */
+    public setGameMode(gameMode: SwuGameMode): void {
+        Contract.assertTrue(gameMode !== SwuGameMode.Doubles || this.gameFormat !== SwuGameFormat.TwinSuns, 'Doubles is not played with Twin Suns decks');
+        this.gameMode = gameMode;
+        if (gameMode === SwuGameMode.Doubles) {
+            this.maxPlayers = 4;
+        }
+    }
+
+    /** Development aid: reports what every seat is being asked when a self-play game has gone quiet. */
+    private armSelfPlayWatchdog(game: Game): void {
+        this.selfPlayWatchdog?.cancel();
+        this.selfPlayWatchdog = this.buildSafeTimeout(() => {
+            if (this.game !== game || game.isEnded) {
+                return;
+            }
+            const seats = game.getPlayers().map((player) => {
+                const prompt = player.promptState;
+                const buttons = (prompt?.buttons ?? []).map((button) => `${button.text}${button.disabled ? ' (disabled)' : ''}`).join(' | ');
+                return `${player.name}${player.eliminated ? ' [eliminated]' : ''}${player.passedActionPhase ? ' [passed]' : ''}: '${prompt?.menuTitle}' / '${prompt?.promptTitle}' (${prompt?.promptType}) buttons [${buttons}] selectable ${prompt?.selectableCards?.length ?? 0} needsToAct ${BotBrain.needsToAct(game, player)}`;
+            });
+            logger.warn(`Lobby: self-play game is stuck in the ${game.currentPhase} phase, open prompt ${game.getCurrentOpenPrompt()?.constructor?.name}, active player ${game.actionPhaseActivePlayer?.name}\n    ${seats.join('\n    ')}`, { lobbyId: this.id });
+        }, 8000, 'Lobby: error in self-play watchdog');
+    }
+
+    private static get autoplayHumanSeats(): boolean {
+        return process.env.ENVIRONMENT === 'development' && process.env.BOT_AUTOPLAY_HUMANS === 'true';
+    }
+
+    /**
+     * Self-play experiments: how the AI playing a client's seat plays, apart from its level (`BOT_AUTOPLAY_SEARCH=false`
+     * turns its look-ahead off, `BOT_AUTOPLAY_ENTRY_VALUE=false` has it not count When Played abilities that a play
+     * leaves unused,
+     * `BOT_AUTOPLAY_HAND_GUESSES=true` has a Hard one guess at its opponents' hands).
+     */
+    private static autoplayBrainOptions(): IBotBrainOptions {
+        return {
+            search: process.env.BOT_AUTOPLAY_SEARCH !== 'false',
+            entryValue: process.env.BOT_AUTOPLAY_ENTRY_VALUE != null ? process.env.BOT_AUTOPLAY_ENTRY_VALUE !== 'false' : undefined,
+            handGuesses: process.env.BOT_AUTOPLAY_HAND_GUESSES != null ? process.env.BOT_AUTOPLAY_HAND_GUESSES !== 'false' : undefined,
+        };
+    }
+
+    /**
+     * Self-play experiments (BOT_AUTOPLAY_HUMANS with BOT_AUTOPLAY_ALLY=true): the Doubles ally about to be seated
+     * plays like the client's seat (BOT_AUTOPLAY_DIFFICULTY, BOT_AUTOPLAY_SEARCH), so a whole team can be set
+     * against the other one.
+     */
+    private benchAllyBrain(): BotBrain | null {
+        if (!Lobby.autoplayHumanSeats || process.env.BOT_AUTOPLAY_ALLY !== 'true' || this.gameMode !== SwuGameMode.Doubles || this.users.length !== 1) {
+            return null;
+        }
+        const difficulty = parseBotDifficulty(process.env.BOT_AUTOPLAY_DIFFICULTY) ?? BotDifficulty.Normal;
+        return new BotBrain(difficulty, Math.random, Lobby.autoplayBrainOptions());
+    }
+
+    /** Fills a seat with an AI player, which is ready at once and plays the given deck. */
+    public addBotUser(username: string, difficulty: BotDifficulty, decklist: ISwuDbFormatDecklist): void {
+        Contract.assertFalse(this.isFilled(), `Attempting to add an AI player to lobby ${this.id}, but the lobby already has ${this.users.length} users`);
+
+        const botUser = new BotUser(`bot-${uuid()}`, username, difficulty);
+        const botSocket = new BotSocket(botUser, () => this.queueBotThink(botUser.getId()));
+
+        this.users.push({
+            id: botUser.getId(),
+            username: botUser.getUsername(),
+            state: 'connected',
+            ready: true,
+            socket: botSocket.asSocket(),
+            user: botUser,
+            deck: new Deck(decklist, this.cardDataGetter),
+            deckValidationErrors: {},
+            reportedBugs: 0,
+            isBot: true,
+            botDifficulty: difficulty,
+            botBrain: this.benchAllyBrain() ?? new BotBrain(difficulty),
+        });
+        logger.info(`Lobby: adding AI player ${username} (${difficulty}) to users list (${this.users.length} user(s))`, { lobbyId: this.id });
+        this.gameChat.addMessage('{0} has joined the lobby', this.lobbyChatPlayer({ id: botUser.getId(), username: botUser.getUsername() }));
+    }
+
+    /**
+     * Adds a seat that `ownerId` plays from their own client alongside their own seat (Doubles: both teammates played
+     * by one person). It has a deck and a place at the table but no client and no AI.
+     */
+    public addControlledSeat(ownerId: string, username: string, decklist: ISwuDbFormatDecklist): void {
+        Contract.assertFalse(this.isFilled(), `Attempting to add a seat to lobby ${this.id}, but the lobby already has ${this.users.length} users`);
+        Contract.assertTrue(this.users.some((u) => u.id === ownerId && !u.isBot), `Lobby ${this.id} has no player ${ownerId} to control a second seat`);
+
+        const seatUser = new BotUser(`seat-${uuid()}`, username, BotDifficulty.Normal);
+        const seatSocket = new BotSocket(seatUser, () => this.queueBotThink(seatUser.getId()));
+
+        this.users.push({
+            id: seatUser.getId(),
+            username: seatUser.getUsername(),
+            state: 'connected',
+            ready: true,
+            socket: seatSocket.asSocket(),
+            user: seatUser,
+            deck: new Deck(decklist, this.cardDataGetter),
+            deckValidationErrors: {},
+            reportedBugs: 0,
+            isBot: true,
+            controlledByUserId: ownerId,
+        });
+        logger.info(`Lobby: adding seat ${username}, played by ${ownerId}, to users list (${this.users.length} user(s))`, { lobbyId: this.id });
+        this.gameChat.addMessage('{0} has joined the lobby', this.lobbyChatPlayer({ id: seatUser.getId(), username: seatUser.getUsername() }));
+    }
+
+    /** The seats `user` plays: their own, then any they control from their client. */
+    private seatIdsPlayedBy(user: LobbyUserWrapper): string[] {
+        return [user.id, ...this.users.filter((u) => u.controlledByUserId === user.id).map((u) => u.id)];
+    }
+
+    /**
+     * The seat `user`'s client is shown the game from. With one seat that is their own. With a second seat it is
+     * whichever of the two has a choice to make, their own first, and otherwise the one they were last shown.
+     */
+    private chooseViewSeat(user: LobbyUserWrapper, game: Game): string {
+        const seatIds = this.seatIdsPlayedBy(user);
+        if (seatIds.length === 1) {
+            return user.id;
+        }
+
+        const waitingSeat = seatIds.find((seatId) => {
+            const player = game.getPlayerById(seatId);
+            return !!player && BotBrain.needsToAct(game, player);
+        });
+        user.viewSeatId = waitingSeat ?? (seatIds.includes(user.viewSeatId) ? user.viewSeatId : user.id);
+        return user.viewSeatId;
+    }
+
+    /** The seat a game command from `userId`'s client is for: the one that client was last shown the game from. */
+    private commandSeatId(userId: string, command: string): string {
+        const user = this.users.find((u) => u.id === userId);
+        if (!user || command === GameCommand.Chat || !user.viewSeatId || !this.seatIdsPlayedBy(user).includes(user.viewSeatId)) {
+            return userId;
+        }
+        return user.viewSeatId;
+    }
+
+    /**
+     * Has an AI seat look at the game, if the game is waiting on it. Called whenever that seat is "sent" a game state.
+     * One look is pending at a time. It starts thinking at once; the pause that lets the other players follow its moves
+     * (BOT_ACTION_DELAY_MS, 700 ms) runs while it thinks, so a move it takes longer over than that is not held back more.
+     */
+    private queueBotThink(botId: string): void {
+        const game = this.game;
+        const user = this.users.find((u) => u.id === botId);
+        if (!game || !user?.botBrain) {
+            return;
+        }
+
+        // every game state it is sent shows it the table, whoever's move it was
+        user.botBrain.observe(game, game.getPlayerById(botId));
+        this.botStatesSeen.set(botId, (this.botStatesSeen.get(botId) ?? 0) + 1);
+        if (this.botThinkTasks.has(botId) || !BotBrain.needsToAct(game, game.getPlayerById(botId))) {
+            return;
+        }
+
+        const configuredDelayMs = Number(process.env.BOT_ACTION_DELAY_MS);
+        const delayMs = Number.isFinite(configuredDelayMs) && configuredDelayMs >= 0 ? configuredDelayMs : 700;
+        const actNotBefore = Math.max(this.scheduler.now() + delayMs, this.botActionHeldUntil(botId, game, delayMs));
+        const think = () => {
+            this.runBotActionAsync(botId, game, actNotBefore).catch((error) => {
+                this.botThinkTasks.delete(botId);
+                logger.error('Lobby: error running AI player action', { error: { message: error.message, stack: error.stack }, lobbyId: this.id });
+            });
+        };
+        this.botThinkTasks.set(botId, this.buildSafeTimeout(() => {
+            // looking ahead holds the server for as long as it takes: let the players' sockets finish sending them the
+            // state their own move led to first, so that their move shows at once and the AI thinks afterwards
+            this.botThinkTasks.set(botId, this.afterStatesSent(think));
+        }, 0, 'Lobby: error scheduling AI player action'));
+    }
+
+    /**
+     * When an AI seat starts an action straight after another AI's action (or its own, once the players it plays against
+     * have passed), its first move waits until BOT_TURN_GAP_MS (2.5 s) after that action ended, so that each AI's
+     * turn can be seen on its own. It thinks meanwhile, so a turn it thinks longer over than that is not held up further.
+     * Returns when its move may come, or 0 when it need not wait; the same for every look it takes during that action.
+     */
+    private botActionHeldUntil(botId: string, game: Game, delayMs: number): number {
+        const current = game.actionLog.currentAction;
+        if (!current || current.playerId !== botId) {
+            return 0;
+        }
+        const held = this.botActionHolds.get(botId);
+        if (held?.start === current.start) {
+            return held.until;
+        }
+
+        const previous = game.actionLog.latest;
+        const followsAi = previous != null && previous.round === current.round &&
+          this.users.some((user) => user.id === previous.playerId && user.botBrain != null);
+        const configuredGapMs = Number(process.env.BOT_TURN_GAP_MS);
+        // self-play with no pause between moves (BOT_ACTION_DELAY_MS=0) has none between turns either
+        const gapMs = Number.isFinite(configuredGapMs) && configuredGapMs >= 0 ? configuredGapMs : (delayMs === 0 ? 0 : 2500);
+        const until = followsAi ? this.scheduler.now() + gapMs : 0;
+        this.botActionHolds.set(botId, { start: current.start, until });
+        return until;
+    }
+
+    /**
+     * Runs `callback` once every client's socket has written out what it was sent (its messages are compressed off the
+     * main thread, so they can still be on their way when the AI starts to think), or after at most 1.5 s.
+     */
+    private afterStatesSent(callback: () => void): IScheduledTask {
+        const isWriting = (conn: IEngineConnection) => !conn.transport.writable || (conn.writeBuffer?.length ?? 0) > 0;
+        const busy = this.humanUsers
+            .map((user) => (user.socket?.socket as { conn?: IEngineConnection })?.conn)
+            .filter((conn) => conn?.transport?.once && isWriting(conn));
+        if (busy.length === 0) {
+            return this.buildSafeTimeout(callback, 0, 'Lobby: error starting AI player action');
+        }
+
+        let done = false;
+        let task: IScheduledTask = null;
+        const stopListening = () => busy.forEach((conn) => conn.transport.removeListener('ready', onReady));
+        const start = () => {
+            if (done) {
+                return;
+            }
+            done = true;
+            task.cancel();
+            stopListening();
+            // on a timer, so that a throw in the AI is caught and logged as the lobby's like any other
+            task = this.buildSafeTimeout(callback, 0, 'Lobby: error starting AI player action');
+        };
+        const onReady = () => {
+            if (!busy.some(isWriting)) {
+                start();
+            }
+        };
+        busy.forEach((conn) => conn.transport.on('ready', onReady));
+        task = this.buildSafeTimeout(start, 1500, 'Lobby: error starting AI player action');
+        return {
+            cancel: () => {
+                done = true;
+                task.cancel();
+                stopListening();
+            },
+        };
+    }
+
+    /**
+     * Sends the game the one command the AI seat chooses for its current prompt, exactly as a client's would arrive, no
+     * sooner than `actNotBefore`. Its think stays pending until then, so the states it is sent meanwhile start no second
+     * one; if it was sent any, the game changed under it and it looks again instead.
+     */
+    private async runBotActionAsync(botId: string, game: Game, actNotBefore: number): Promise<void> {
+        const statesSeen = this.botStatesSeen.get(botId);
+        let command: Awaited<ReturnType<BotBrain['chooseCommandAsync']>>;
+        let user: LobbyUserWrapper;
+        try {
+            user = this.users.find((u) => u.id === botId);
+            if (this.game !== game || !user?.botBrain) {
+                return;
+            }
+
+            // a bot that looks ahead does so on a copy of the game, which the development test tools build
+            const simulationTools = this.testGameBuilder ? { builder: this.testGameBuilder, cardDataGetter: this.cardDataGetter } : null;
+            command = await user.botBrain.chooseCommandAsync(game, game.getPlayerById(botId), simulationTools);
+
+            const pauseMs = actNotBefore - this.scheduler.now();
+            if (pauseMs > 0 && this.game === game && this.botThinkTasks.has(botId)) {
+                await new Promise<void>((resolve) => this.botThinkTasks.set(botId, this.buildSafeTimeout(resolve, pauseMs, 'Lobby: error pausing AI player action')));
+            }
+        } finally {
+            this.botThinkTasks.delete(botId);
+        }
+
+        if (this.game !== game) {
+            return;
+        }
+        if (this.botStatesSeen.get(botId) !== statesSeen) {
+            this.queueBotThink(botId);
+            return;
+        }
+        if (!command) {
+            const promptState = game.getPlayerById(botId).promptState;
+            logger.warn(`Lobby: AI player ${user.username} has no answer for the prompt '${promptState?.menuTitle ?? promptState?.promptTitle}' (${promptState?.promptType})`, { lobbyId: this.id });
+            return;
+        }
+
+        const [commandName, ...args] = command;
+        if (process.env.BOT_TRACE === 'true') {
+            const promptState = game.getPlayerById(botId).promptState;
+            const named = args.map((arg) => (typeof arg === 'string' ? (game.allCards.find((card) => card.uuid === arg)?.internalName ?? arg) : JSON.stringify(arg)));
+            const searched = user.botBrain.lastSearchSummary ? ` [search: ${user.botBrain.lastSearchSummary}]` : '';
+            user.botBrain.lastSearchSummary = null;
+            logger.info(`BOT ${user.username} @ '${promptState?.menuTitle}' / '${promptState?.promptTitle}' -> ${commandName} ${named.join(' ')}${searched}`, { lobbyId: this.id });
+        }
+        const errorsBefore = this.botCommandErrorCount;
+        await this.onGameMessage(user.socket, commandName, ...args);
+        user.botBrain.noteCommandResult(this.botCommandErrorCount > errorsBefore);
+
+        // a refused command sends no game state, so look again here rather than wait for one
+        this.queueBotThink(botId);
+    }
+
+    private cancelBotThinks(): void {
+        for (const task of this.botThinkTasks.values()) {
+            task.cancel();
+        }
+        this.botThinkTasks.clear();
+    }
+
+    /** The users playing from a client, as opposed to the lobby's AI seats. */
+    private get humanUsers(): LobbyUserWrapper[] {
+        return this.users.filter((u) => !u.isBot);
     }
 
     public addSpectator(user: User, socket: Socket): void {
@@ -942,6 +1329,12 @@ export class Lobby {
             } else {
                 this.gameChat.addAlert(AlertType.Notification, alertMessage, this.lobbyChatPlayer(user));
             }
+
+            // AI players always agree to a rematch
+            if (this.humanUsers.every((u) => u.id === user.id)) {
+                this.rematch();
+                return;
+            }
         }
         this.sendLobbyState();
     }
@@ -984,9 +1377,10 @@ export class Lobby {
                 Contract.fail(`Unknown rematch mode: ${mode}`);
         }
 
-        // Clear the 'ready' state for all users.
+        // Clear the 'ready' state for all users. An AI player is always ready.
+        this.cancelBotThinks();
         this.users.forEach((user) => {
-            user.ready = false;
+            user.ready = user.isBot === true;
         });
         this.sendLobbyState();
     }
@@ -1090,16 +1484,19 @@ export class Lobby {
 
         const winnerNames = this.game.winnerNames;
         let winnerId: string | 'draw' | null = null;
+        let winnerDescription = '';
+        const { isDraw, isSharedWin } = Lobby.outcomeOf(this.game);
 
-        if (winnerNames.length > 1) {
+        if (isDraw) {
             // Draw - both players' names are in winnerNames
             winnerId = 'draw';
-        } else if (winnerNames.length === 1) {
-            // Single winner - find the player ID by name
+        } else if (winnerNames.length >= 1) {
+            // Single winner (or the first of several who share the win) - find the player ID by name
             const winnerName = winnerNames[0];
             const winner = this.game.getPlayers().find((p) => p.name === winnerName);
             Contract.assertNotNullLike(winner, `Could not find player with name ${winnerName}`);
             winnerId = winner.id;
+            winnerDescription = isSharedWin ? `${winnerNames.join(' and ')} together` : winnerId;
         }
 
         switch (gamesToWinMode) {
@@ -1107,7 +1504,7 @@ export class Lobby {
                 Contract.assertTrue(this.winHistory.gamesToWinMode === GamesToWinMode.BestOfOne);
                 if (winnerId) {
                     this.winHistory.lastWinnerId = winnerId;
-                    logger.info(`Lobby: Bo1 game ${winnerId === 'draw' ? 'ended in a draw' : `won by ${winnerId}`}`, { lobbyId: this.id });
+                    logger.info(`Lobby: Bo1 game ${winnerId === 'draw' ? 'ended in a draw' : `won by ${winnerDescription}`}`, { lobbyId: this.id });
                 } else {
                     logger.warn('Lobby: Game finished but no winner names recorded', { lobbyId: this.id });
                 }
@@ -1117,7 +1514,7 @@ export class Lobby {
                 Contract.assertTrue(this.winHistory.gamesToWinMode === GamesToWinMode.BestOfThree);
                 if (winnerId) {
                     this.winHistory.winnerIdsInOrder.push(winnerId);
-                    logger.info(`Lobby: Bo3 game ${this.winHistory.winnerIdsInOrder.length} ${winnerId === 'draw' ? 'ended in a draw' : `won by ${winnerId}`}`, { lobbyId: this.id });
+                    logger.info(`Lobby: Bo3 game ${this.winHistory.winnerIdsInOrder.length} ${winnerId === 'draw' ? 'ended in a draw' : `won by ${winnerDescription}`}`, { lobbyId: this.id });
                 } else {
                     Contract.fail('Game finished but no winner names recorded');
                 }
@@ -1125,6 +1522,70 @@ export class Lobby {
             }
             default:
                 Contract.fail(`Unknown games to win mode: ${gamesToWinMode}`);
+        }
+    }
+
+    /**
+     * How a finished game came out. Doubles: the two players of a team win together (a draw has every player in
+     * winnerNames); Twin Suns: surviving players tied for the most base HP share the victory (CR 12.7.3; a draw is when
+     * every player was eliminated).
+     */
+    private static outcomeOf(game: Game): { isDraw: boolean; isSharedWin: boolean } {
+        const winnerNames = game.winnerNames;
+        const winners = game.getPlayers().filter((player) => winnerNames.includes(player.name));
+        const isSharedWin = winnerNames.length > 1 && (game.isDoubles
+            ? winnerNames.length < game.getPlayers().length
+            : game.isMultiplayer && winners.every((player) => !player.eliminated));
+        return { isDraw: winnerNames.length > 1 && !isSharedWin, isSharedWin };
+    }
+
+    /** Records the finished game in each person's game history (see GameHistoryStore), from their own seat. */
+    private recordGameHistory(game: Game): void {
+        const store = getGameHistoryStore();
+        if (!store) {
+            return;
+        }
+        try {
+            const players = game.getPlayers();
+            const titleOf = (card?: { title: string; subtitle?: string }) => (card ? (card.subtitle ? `${card.title}, ${card.subtitle}` : card.title) : '');
+            const { isDraw } = Lobby.outcomeOf(game);
+            const finishedAt = game.finishedAt ?? new Date();
+            for (const user of this.gameUsers) {
+                const player = players.find((candidate) => candidate.id === user.id);
+                if (user.isBot || !player) {
+                    continue;
+                }
+                const others: IGameHistorySeat[] = players
+                    .filter((other) => other !== player)
+                    .map((other) => {
+                        const seatUser = this.gameUsers.find((candidate) => candidate.id === other.id);
+                        return {
+                            name: other.name,
+                            leaders: other.getAllDeckLeaders().map((leader) => titleOf(leader)),
+                            base: titleOf(other.base),
+                            difficulty: seatUser?.isBot && !seatUser.controlledByUserId ? seatUser.botDifficulty : undefined,
+                            ally: game.isDoubles && other.teammate === player,
+                        };
+                    });
+                store.record(user.id, {
+                    gameId: String(game.id),
+                    finishedAt: finishedAt.toISOString(),
+                    format: this.format,
+                    players: players.length,
+                    doubles: game.isDoubles,
+                    result: isDraw ? GameHistoryResult.Draw : game.winnerNames.includes(player.name) ? GameHistoryResult.Win : GameHistoryResult.Loss,
+                    rounds: game.roundNumber,
+                    durationSeconds: game.startedAt ? Math.round((finishedAt.getTime() - game.startedAt.getTime()) / 1000) : null,
+                    deck: {
+                        name: user.deck?.name?.trim() || titleOf(player.getAllDeckLeaders()[0]),
+                        leaders: player.getAllDeckLeaders().map((leader) => titleOf(leader)),
+                        base: titleOf(player.base),
+                    },
+                    others,
+                });
+            }
+        } catch (error) {
+            logger.error(`Lobby ${this.id}: could not record the game history`, { error: { message: error.message, stack: error.stack }, lobbyId: this.id });
         }
     }
 
@@ -1280,7 +1741,7 @@ export class Lobby {
             return null;
         }
         try {
-            if (this.users.length !== 2) {
+            if (this.users.length < 2) {
                 return null;
             }
             const player1 = this.users[0];
@@ -1288,6 +1749,11 @@ export class Lobby {
 
             return {
                 id: this.id,
+                players: this.users.map((user) => ({
+                    leader: user.deck.leader,
+                    secondLeader: user.deck.secondLeader,
+                    base: user.deck.base,
+                })),
                 isPrivate: this.isPrivate,
                 allowSpectators: this.spectationAllowed,
                 player1Leader: player1.deck.leader,
@@ -1317,11 +1783,11 @@ export class Lobby {
     }
 
     public isFilled(): boolean {
-        return this.users.length >= 2;
+        return this.users.length >= this.maxPlayers;
     }
 
     public hasConnectedPlayer(): boolean {
-        return this.users.some((u) => u.state === 'connected');
+        return this.humanUsers.some((u) => u.state === 'connected');
     }
 
     public removeUser(id: string): void {
@@ -1354,10 +1820,23 @@ export class Lobby {
         logger.info(`Lobby: removing user ${user.username}, id: ${user.id}. User list size = ${this.users.length}`, { lobbyId: this.id, userName: user.username, userId: user.id });
 
         if (this.game) {
-            this.game.addMessage('{0} has left the game', this.game.getPlayerById(id));
-            const otherPlayer = this.users.find((u) => u.id !== id);
-            if (otherPlayer) {
-                this.game.endGame(this.game.getPlayerById(otherPlayer.id), GameEndReason.PlayerLeft);
+            const leavingPlayer = this.game.getPlayerById(id);
+            this.game.addMessage('{0} has left the game', leavingPlayer);
+            if (this.game.isMultiplayer && this.humanUsers.length > 0) {
+                // the others play on: leaving a multiplayer game is conceding it
+                if (leavingPlayer && !leavingPlayer.eliminated && !this.game.isEnded) {
+                    try {
+                        this.game.concede(id);
+                        this.game.continue();
+                    } catch (error) {
+                        logger.error('Lobby: error eliminating a player who left', { error: { message: error.message, stack: error.stack }, lobbyId: this.id });
+                    }
+                }
+            } else {
+                const otherPlayer = this.users.find((u) => u.id !== id);
+                if (otherPlayer && !this.game.isEnded) {
+                    this.game.endGame(this.game.getPlayerById(otherPlayer.id), GameEndReason.PlayerLeft);
+                }
             }
             this.sendGameState(this.game);
         }
@@ -1383,12 +1862,14 @@ export class Lobby {
 
 
     public isEmpty(): boolean {
-        return this.users.length === 0;
+        // a lobby with only AI players left in it has nobody to play for
+        return this.humanUsers.length === 0;
     }
 
     /** Whether the user has lost their connection to this lobby (e.g. closed the tab) while no other player is in it */
     public isAbandonedBy(userId: string): boolean {
-        return this.users.length === 1 && this.users[0].id === userId && this.users[0].state === 'disconnected';
+        const humans = this.humanUsers;
+        return humans.length === 1 && humans[0].id === userId && humans[0].state === 'disconnected';
     }
 
     /**
@@ -1417,6 +1898,7 @@ export class Lobby {
             this.game.dispose();
         }
         this.game = game;
+        this.gameUsers = game ? [...this.users] : [];
         if (game) {
             this.spectatorView = SpectatorView.of(game);
         }
@@ -1437,6 +1919,7 @@ export class Lobby {
         this.spectatorSummaryCooldownTask = undefined;
         this.spectatorSummaryPushPending = false;
 
+        this.cancelBotThinks();
         this.replaceGame(null);
         this.users = [];
         this.spectators = [];
@@ -1658,6 +2141,11 @@ export class Lobby {
      * Returns the player ID of the loser of the previous game, or null for random selection.
      */
     private determineFirstPlayer(): string | null {
+        // "the loser of the last game goes first" names one player only when there are two
+        if (this.users.length !== 2) {
+            return null;
+        }
+
         switch (this.winHistory.gamesToWinMode) {
             case GamesToWinMode.BestOfThree: {
                 Contract.assertTrue(this.winHistory.gamesToWinMode === GamesToWinMode.BestOfThree);
@@ -1715,12 +2203,20 @@ export class Lobby {
             return getUserWithDefaultsSet({
                 id: user.id,
                 username: user.username,
+                // a seat played from another player's client is a person as far as the game is concerned
+                // (self-play experiments: BOT_AUTOPLAY_AS_BOT=true has the game treat the client's seat as an AI player's)
+                isBot: (user.isBot === true && !user.controlledByUserId) || (Lobby.autoplayHumanSeats && process.env.BOT_AUTOPLAY_AS_BOT === 'true'),
                 settings: {
                     optionSettings: {
                         // Persisted prefs nest prompt-reduction settings under gameOptions.autoResolve;
                         // the engine keeps optionSettings flat. Anonymous users have no persisted
                         // preferences; default to off to preserve prior behavior.
                         autoSingleTarget: preferences?.gameOptions?.autoResolve?.singleTarget ?? false,
+
+                        // a person clicks each of their triggers, so that none goes by unseen; an AI player has no use for
+                        // that, nor has the AI when it plays a person's seat in a self-play experiment (the copy of the
+                        // game it plans on does not ask for those clicks, and its plans would not fit the real game)
+                        confirmTriggers: !(user.isBot === true && !user.controlledByUserId) && !Lobby.autoplayHumanSeats,
                     }
                 },
                 cosmetics: resolvedCosmetics,
@@ -1731,6 +2227,7 @@ export class Lobby {
             id: uuidv4(),
             owner: 'Order66',
             format: this.gameFormat,
+            gameMode: this.gameMode,
             players,
             undoMode: this.undoMode,
             cardDataGetter: this.cardDataGetter,
@@ -1851,7 +2348,7 @@ export class Lobby {
                 }
             }
 
-            await this.game[command](socket.user.getId(), ...args);
+            await this.game[command](this.commandSeatId(socket.user.getId(), command), ...args);
 
             this.game.continue();
 
@@ -1932,6 +2429,7 @@ export class Lobby {
 
     public handleError(game: Game, error: Error, severity = GameErrorSeverity.Normal) {
         logger.error('Lobby: handleError', { error: { message: error.message, stack: error.stack }, lobbyId: this.id });
+        this.botCommandErrorCount++;
 
         let maxErrorCountExceeded = false;
 
@@ -2136,6 +2634,11 @@ export class Lobby {
 
         // Get the players from the game
         const players = game.getPlayers();
+        if (players.length > 2 || this.users.some((user) => user.isBot)) {
+            // deck statistics are kept for two-player games between people only
+            logger.info(`Lobby ${this.id}: skipping deck stats for a game with AI players or more than two players`, { lobbyId: this.id });
+            return;
+        }
         if (players.length !== 2) {
             for (const player of players) {
                 this.sendStatsMessageToUser(player.id, player1KarabastStatus);
@@ -2319,6 +2822,46 @@ export class Lobby {
         return { ...game.getState(participantId), spectatorSummary };
     }
 
+    /**
+     * The game state for a player's client. A user who also plays a second seat gets the state of the seat that is
+     * to act (see {@link chooseViewSeat}), marked with `viewAsPlayerId` so the client knows whose side it is showing.
+     */
+    private buildGameStateFor(user: LobbyUserWrapper, game: Game, spectatorSummary: ISpectatorSummary) {
+        if (user.isBot || this.seatIdsPlayedBy(user).length === 1) {
+            const state = this.buildGameState(game, user.id, spectatorSummary);
+            const allySuggestion = user.isBot ? null : this.allySuggestionFor(user, game);
+            return allySuggestion ? { ...state, allySuggestion } : state;
+        }
+        const viewSeatId = this.chooseViewSeat(user, game);
+        return { ...this.buildGameState(game, viewSeatId, spectatorSummary), viewAsPlayerId: viewSeatId, ownPlayerId: user.id };
+    }
+
+    /**
+     * Doubles with an AI teammate: while the player holds their team's action and could leave it to the teammate, what
+     * the teammate would do with it, so the client can tell them. Null when there is nothing to say.
+     */
+    private allySuggestionFor(user: LobbyUserWrapper, game: Game) {
+        try {
+            if (!game.isDoubles || game.isEnded) {
+                return null;
+            }
+            const player = game.getPlayerById(user.id);
+            const teammate = player ? game.getTeammateOf(player) : null;
+            const teammateBrain = teammate ? this.users.find((other) => other.id === teammate.id && other.isBot && !other.controlledByUserId)?.botBrain : null;
+            if (!teammate || !teammateBrain) {
+                return null;
+            }
+            const buttons: { arg?: string; disabled?: boolean }[] = player.promptState?.buttons ?? [];
+            if (!buttons.some((button) => button.arg === 'teammateActs' && !button.disabled)) {
+                return null;
+            }
+            const suggestion = teammateBrain.suggestTeamAction(game, teammate);
+            return suggestion ? { playerId: teammate.id, name: teammate.name, text: suggestion.text, urgent: suggestion.urgent } : null;
+        } catch {
+            return null;
+        }
+    }
+
     /** What the lobby sends as `gamestate` to one spectator: as for a player, but seen through {@link SpectatorView}. */
     private buildSpectatorGameState(game: Game, spectatorId: string, spectatorSummary: ISpectatorSummary): ISpectatorGameState & { spectatorSummary: ISpectatorSummary } {
         return { ...this.getSpectatorView().gameState(game.getState(spectatorId)), spectatorSummary };
@@ -2397,6 +2940,7 @@ export class Lobby {
 
         // Record winner based on game mode
         this.recordGameResult(this.gamesToWinMode);
+        this.recordGameHistory(game);
 
         // Handle stats and other end-game logic based on game mode
         switch (this.gamesToWinMode) {
@@ -2427,6 +2971,14 @@ export class Lobby {
      * Note: Stats updates are not affected - this scenario is already handled by the stats logic.
      */
     public handleUndoGameEnd(): void {
+        // the game is being played again: its record comes back when it ends
+        const historyStore = getGameHistoryStore();
+        if (historyStore && this.game) {
+            for (const user of this.gameUsers.filter((candidate) => !candidate.isBot)) {
+                historyStore.remove(user.id, String(this.game.id));
+            }
+        }
+
         switch (this.winHistory.gamesToWinMode) {
             case GamesToWinMode.BestOfOne:
                 // Clear the recorded winner
@@ -2645,8 +3197,20 @@ export class Lobby {
         const spectatorSummary = this.getSpectatorSummary();
         for (const user of this.users) {
             if (user.socket && (user.socket.socket.connected || forceSend)) {
-                user.socket.send('gamestate', this.buildGameState(game, user.id, spectatorSummary));
+                user.socket.send('gamestate', this.buildGameStateFor(user, game, spectatorSummary));
             }
+
+            // development aid: with BOT_AUTOPLAY_HUMANS set, the AI also plays the seats of connected clients
+            if ((!user.isBot || user.controlledByUserId) && Lobby.autoplayHumanSeats) {
+                // self-play experiments choose how this seat plays: BOT_AUTOPLAY_DIFFICULTY, and BOT_AUTOPLAY_SEARCH=false
+                // for a bot that goes by its heuristics alone
+                const autoplayDifficulty = parseBotDifficulty(process.env.BOT_AUTOPLAY_DIFFICULTY) ?? BotDifficulty.Normal;
+                user.botBrain ??= new BotBrain(autoplayDifficulty, Math.random, Lobby.autoplayBrainOptions());
+                this.queueBotThink(user.id);
+            }
+        }
+        if (Lobby.autoplayHumanSeats) {
+            this.armSelfPlayWatchdog(game);
         }
         for (const spectator of this.spectators) {
             if (spectator.socket && (spectator.socket.socket.connected || forceSend)) {

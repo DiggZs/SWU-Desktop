@@ -104,13 +104,16 @@ export class AbilityResolver extends BaseStepWithPipeline {
         // If the player already chose to Trigger this optional ability inline (in the simultaneous-trigger
         // prompt), skip the interstitial pass flow entirely — no pass handler is needed and no pass button
         // should appear on target selection.
+        const abilityContext = this.context;
+        const opponentDecides = this.opponentDecidesOptional;
         this.passAbilityHandler = (!!this.context.ability.optional || optional) ? {
             buttonText: this.passButtonText,
             arg: 'passAbility',
             hasBeenShown: false,
-            playerChoosing: (this.context.ability.playerChoosingOptional ?? RelativePlayer.Self) === RelativePlayer.Self
-                ? this.context.player
-                : this.context.player.opponent,
+            // read when the prompt is shown: with several opponents, "the opponent" is only known once chosen
+            get playerChoosing() {
+                return opponentDecides ? abilityContext.opponent : abilityContext.player;
+            },
             handler: () => {
                 this.cancelled = true;
                 this.resolutionCommitted = true;
@@ -164,9 +167,21 @@ export class AbilityResolver extends BaseStepWithPipeline {
         }
 
         // if the opponent is choosing whether or not to pass, show that prompt at this stage before any targeting / costs happen
-        if (this.passAbilityHandler?.playerChoosing !== this.context.player) {
-            this.checkForPass();
+        if (this.passAbilityHandler && this.opponentDecidesOptional) {
+            // with several opponents, the controller first chooses which opponent it is (CR 11.4.2)
+            const opponentChoice = this.context.ability.opponentChoiceResolver;
+            if (opponentChoice && !this.context.namedOpponent && this.context.player.opponents.length > 1) {
+                opponentChoice.resolve(this.context, this.context.ability.getDefaultTargetResults(this.context, false));
+                this.game.queueSimpleStep(() => this.checkForPass(), 'checkForPass after choosing an opponent');
+            } else {
+                this.checkForPass();
+            }
         }
+    }
+
+    /** Whether an opponent, not the ability's controller, decides if this optional ability resolves */
+    private get opponentDecidesOptional(): boolean {
+        return (this.context.ability.playerChoosingOptional ?? RelativePlayer.Self) !== RelativePlayer.Self;
     }
 
     private resolveEarlyTargets() {
@@ -181,7 +196,7 @@ export class AbilityResolver extends BaseStepWithPipeline {
 
         if (
             !this.context.ability.cannotTargetFirst &&
-            !this.context.ability.hasTargetsChosenByPlayer(this.context, this.context.player.opponent)
+            !this.context.player.opponents.some((opponent) => this.context.ability.hasTargetsChosenByPlayer(this.context, opponent))
         ) {
             // if the opponent is the one choosing whether to pass or not, we don't include the pass handler in the target resolver
             const passAbilityHandler = this.passAbilityHandler?.playerChoosing === this.context.player ? this.passAbilityHandler : null;
@@ -402,7 +417,7 @@ export class AbilityResolver extends BaseStepWithPipeline {
 
         const ability = this.context.ability;
 
-        if (ability.hasTargetsChosenByPlayer(this.context, this.context.player.opponent)) {
+        if (this.context.player.opponents.some((opponent) => ability.hasTargetsChosenByPlayer(this.context, opponent))) {
             this.context.player.hasResolvedAbilityThisTimepoint = true;
         }
 

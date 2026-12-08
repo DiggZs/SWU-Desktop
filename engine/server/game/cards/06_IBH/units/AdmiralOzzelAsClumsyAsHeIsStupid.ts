@@ -13,7 +13,7 @@ export default class AdmiralOzzelAsClumsyAsHeIsStupid extends NonLeaderUnitCard 
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addWhenDefeatedAbility({
             title: 'Each opponent discards a card from their hand',
-            immediateEffect: abilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({ target: context.player.opponent, amount: 1 })),
+            immediateEffect: abilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({ target: context.player.opponents, amount: 1 })),
         });
     }
 }

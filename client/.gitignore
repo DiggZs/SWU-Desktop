@@ -56,3 +56,4 @@ storybook-static
 
 # captured game states downloaded from forceteki by `npm run states`
 /test/stateCaptures/
+/public/swu-assets

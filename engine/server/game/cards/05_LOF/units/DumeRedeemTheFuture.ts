@@ -20,7 +20,7 @@ export default class DumeRedeemTheFuture extends NonLeaderUnitCard {
             },
             immediateEffect: AbilityHelper.immediateEffects.giveExperience((context) => ({
                 amount: 1,
-                target: context.player.getArenaUnits({ otherThan: context.source, condition: (card) => !card.hasSomeTrait(Trait.Vehicle) })
+                target: context.player.getFriendlyArenaUnits({ otherThan: context.source, condition: (card) => !card.hasSomeTrait(Trait.Vehicle) })
             }))
         });
     }

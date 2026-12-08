@@ -19,7 +19,7 @@ export class DefeatBaseSystem<TContext extends AbilityContext = AbilityContext, 
     public eventHandler(event): void {
         const base: Card = event.card;
         Contract.assertTrue(base.isBase());
-        base.defeatBase();
+        base.defeatBase(event.context?.player ?? null);
     }
 
     public override canAffectInternal(card: Card, context: TContext, additionalProperties: Partial<TProperties> = {}, mustChangeGameState = GameStateChangeRequired.None): boolean {

@@ -26,7 +26,7 @@ export default class MirajScintelTheWeakDeserveToKneel extends NonLeaderUnitCard
         registrar.addConstantAbility({
             title: `While a friendly unit is attacking a damaged unit, the attacker gains ${TextHelper.Overwhelm}`,
             matchTarget: (card, context) =>
-                card.controller === context.player &&
+                context.player.isFriendlyTo(card.controller) &&
                 card.isUnit() && card.isInPlay() && card.isAttacking() &&
                 card.activeAttack.getAllTargets().some((x) => x.isUnit() && x.isInPlay() && x.damage > 0),
             ongoingEffect: abilityHelper.ongoingEffects.gainKeyword(KeywordName.Overwhelm)

@@ -18,7 +18,7 @@ export default class FigureOfUnity extends UpgradeCard {
         registrar.addGainConstantAbilityTargetingAttached({
             title: `While this unit is ready, each other friendly unit gains ${TextHelper.Overwhelm}, ${TextHelper.Raid(1)}, and ${TextHelper.Restore(1)}`,
             condition: (context) => !context.source.exhausted,
-            matchTarget: (card, context) => card !== context.source && card.controller === context.player,
+            matchTarget: (card, context) => card !== context.source && context.player.isFriendlyTo(card.controller),
             ongoingEffect: [
                 abilityHelper.ongoingEffects.gainKeyword(KeywordName.Overwhelm),
                 abilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Raid, amount: 1 }),

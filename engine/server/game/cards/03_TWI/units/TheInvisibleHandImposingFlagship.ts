@@ -30,7 +30,7 @@ export default class TheInvisibleHandImposingFlagship extends NonLeaderUnitCard 
                         target: context.target
                     })),
                     AbilityHelper.immediateEffects.damage((context) => ({
-                        target: context.player.opponent.base,
+                        target: context.source.activeAttack.getDefendingPlayer().base,
                         amount: context.target.length,
                     }))
                 ])

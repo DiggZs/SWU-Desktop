@@ -15,8 +15,9 @@ export default class QiraPlayingHerPart extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'Look at an opponent\'s hand',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.lookAt((context) => ({
-                target: context.player.opponent.hand,
+                target: context.opponent.hand,
                 useDisplayPrompt: true
             })),
             then: {
@@ -29,7 +30,7 @@ export default class QiraPlayingHerPart extends NonLeaderUnitCard {
                     title: `While this unit is in play, each card named ${thenContext.select} costs ${TextHelper.resource(3)} more for your opponents to play`,
                     immediateEffect: AbilityHelper.immediateEffects.playerLastingEffect((context) => ({
                         duration: Duration.WhileSourceInPlay,
-                        target: context.player.opponent,
+                        target: context.player.opponents,
                         effect: AbilityHelper.ongoingEffects.increaseCost({
                             amount: 3,
                             match: (card) => card.title === thenContext.select,

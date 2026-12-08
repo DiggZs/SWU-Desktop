@@ -20,13 +20,15 @@ import type { ICardWithCaptureZone } from '../zone/CaptureZone';
 import { CaptureZone } from '../zone/CaptureZone';
 import { registerStateBase, statePrimitive, stateRef, stateRefArray } from '../GameObjectUtils';
 import type { ICardWithUpgrades, IUpgradeCard } from './CardInterfaces';
+import type { IDamageSource } from '../../IDamageOrDefeatSource';
 
 const BaseCardParent = WithActionAbilities(WithConstantAbilities(WithTriggeredAbilities(WithDamage(WithStandardAbilitySetup(Card)))));
 
 export interface IBaseCard extends ICardWithDamageProperty, ICardWithActionAbilities<IBaseCard>, ICardWithTriggeredAbilities<IBaseCard>, ICardWithCaptureZone, ICardWithUpgrades {
     get epicActionSpent(): boolean;
     get defeated(): boolean;
-    defeatBase(): void;
+    get lastDamagedBy(): Player | null;
+    defeatBase(defeatedBy?: Player | null): void;
 }
 
 /** A Base card (as in, the card you put in your base zone) */
@@ -51,8 +53,36 @@ export class BaseCard extends BaseCardParent implements IBaseCard {
         return this._defeated;
     }
 
-    public defeatBase(): void {
+    /**
+     * @param defeatedBy The player whose effect defeated the base, when it was an opponent of the base's controller
+     */
+    public defeatBase(defeatedBy: Player | null = null): void {
         this._defeated = true;
+        if (defeatedBy && defeatedBy !== this.controller) {
+            this._lastDamagedById = defeatedBy.id;
+        }
+    }
+
+    @statePrimitive()
+    private accessor _lastDamagedById: string | null = null;
+
+    /**
+     * The opponent responsible for the most recent damage dealt to this base, or for defeating it outright (CR 1.18).
+     * Used with more than two players to decide who eliminated the base's controller (CR 11.3, 12.6.2).
+     */
+    public get lastDamagedBy(): Player | null {
+        return this._lastDamagedById ? this.game.getPlayerById(this._lastDamagedById) : null;
+    }
+
+    public override addDamage(amount: number, source: IDamageSource): number {
+        const damageAdded = super.addDamage(amount, source);
+
+        // the controller's own damage is recorded too: a player who eliminates themself heals nobody (CR 12.6.2)
+        if (damageAdded > 0 && source?.player) {
+            this._lastDamagedById = source.player.id;
+        }
+
+        return damageAdded;
     }
 
     @stateRef()

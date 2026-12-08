@@ -725,8 +725,26 @@ function CreateUndoArrayBase<TValue extends GameObjectBase>(go: GameObjectBase, 
     return new UndoArray<TValue>().init(go, prop);
 }
 
-export function copyState<T extends GameObjectBase>(instance: T, newState: Record<any, any>) {
-    let baseClass = Object.getPrototypeOf(instance);
+/**
+ * One field that {@link copyState} restores: a simple field is assigned through its accessor, any other is rebuilt by
+ * the hydrator its decorator registered (looked up in `hydrators` when it runs).
+ */
+interface ICopyStateStep {
+    field: string;
+    hydrators: Record<string, StateHydrationHandler> | null;
+}
+
+/**
+ * The fields {@link copyState} restores for each class of game object, in the order it restores them, by the class's
+ * prototype. The state decorators only write a class's metadata while the class is being defined, so what is found
+ * in the prototype chain the first time an object of a class is restored holds for every later time. Rollbacks
+ * restore every game object, and walking the chain anew for each of them was most of what a rollback cost.
+ */
+const copyStatePlans = new WeakMap<object, ICopyStateStep[]>();
+
+function buildCopyStatePlan(prototype: any): ICopyStateStep[] {
+    const plan: ICopyStateStep[] = [];
+    let baseClass = prototype;
     let isFullCopy = false;
     if (baseClass.constructor[Symbol.metadata][bulkCopyMetadata]) {
         isFullCopy = true;
@@ -736,47 +754,24 @@ export function copyState<T extends GameObjectBase>(instance: T, newState: Recor
         // Pull out any data provided by @registerState for this class.
         const metaState = metadata?.[baseClass.constructor.name] as Record<symbol, any>;
 
-        // If there is any state, go through each of the types and do the copy process.
+        // If there is any state, go through each of the types and note the copy process.
         if (metaState) {
-            const hydrationMetadata = metaState[stateHydrationMetadata] as Record<string, StateHydrationHandler> | undefined;
+            // (a field without a hydrator fails when it is restored, as it always has)
+            const hydrationMetadata = (metaState[stateHydrationMetadata] ?? {}) as Record<string, StateHydrationHandler>;
 
             // STATE NOTE: We only need to copy this if we aren't using structuredClone.
             if (!isFullCopy && metaState[stateSimpleMetadata]) {
-                const metaSimples = metaState[stateSimpleMetadata] as string[];
-                for (const field of metaSimples) {
-                    instance[field] = newState[field];
+                for (const field of metaState[stateSimpleMetadata] as string[]) {
+                    plan.push({ field, hydrators: null });
                 }
             }
 
             // STATE TODO: Once objects can be GC'd and we can recreate objects during rollback, this will need to happen *after* the new objects are created.
-            if (metaState[stateArrayMetadata]) {
-                const metaArrays = metaState[stateArrayMetadata] as string[];
-                for (const field of metaArrays) {
-                    hydrationMetadata[field](instance, newState[field]);
-                }
-            }
-            if (metaState[stateMapMetadata]) {
-                const metaMaps = metaState[stateMapMetadata] as string[];
-                for (const field of metaMaps) {
-                    hydrationMetadata[field](instance, newState[field]);
-                }
-            }
-            if (metaState[stateSetMetadata]) {
-                const metaSets = metaState[stateSetMetadata] as string[];
-                for (const field of metaSets) {
-                    hydrationMetadata[field](instance, newState[field]);
-                }
-            }
-            if (metaState[stateRecordMetadata]) {
-                const metaRecords = metaState[stateRecordMetadata] as string[];
-                for (const field of metaRecords) {
-                    hydrationMetadata[field](instance, newState[field]);
-                }
-            }
-            if (metaState[stateObjectMetadata]) {
-                const metaObjects = metaState[stateObjectMetadata] as string[];
-                for (const field of metaObjects) {
-                    hydrationMetadata[field](instance, newState[field]);
+            for (const kind of [stateArrayMetadata, stateMapMetadata, stateSetMetadata, stateRecordMetadata, stateObjectMetadata]) {
+                if (metaState[kind]) {
+                    for (const field of metaState[kind] as string[]) {
+                        plan.push({ field, hydrators: hydrationMetadata });
+                    }
                 }
             }
         }
@@ -788,6 +783,26 @@ export function copyState<T extends GameObjectBase>(instance: T, newState: Recor
         }
         // Continue to the next parent class in the prototype chain and check again.
         baseClass = newBaseClass;
+    }
+    return plan;
+}
+
+export function copyState<T extends GameObjectBase>(instance: T, newState: Record<any, any>) {
+    const prototype = Object.getPrototypeOf(instance);
+    let plan = copyStatePlans.get(prototype);
+    if (!plan) {
+        plan = buildCopyStatePlan(prototype);
+        copyStatePlans.set(prototype, plan);
+    }
+
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of
+    for (let i = 0; i < plan.length; i++) {
+        const step = plan[i];
+        if (step.hydrators) {
+            step.hydrators[step.field](instance, newState[step.field]);
+        } else {
+            instance[step.field] = newState[step.field];
+        }
     }
 }
 

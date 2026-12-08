@@ -16,7 +16,9 @@ export enum RelativeDamageTiming {
 
 export class Attack {
     private readonly game: Game;
-    public readonly attackingPlayer: Player;
+
+    /** The player attacking. Changes only when a Doubles teammate's unit replaces the attacker (see {@link replaceAttacker}). */
+    public attackingPlayer: Player;
     public readonly id: number;
     public readonly isAmbush: boolean;
     public readonly targetInPlayMap = new Map<IAttackableCard, number>();
@@ -77,9 +79,13 @@ export class Attack {
         Contract.assertFalse(newAttacker === this._attacker, `${newAttacker.internalName} is already the attacker`);
         Contract.assertFalse(this.targets.includes(newAttacker), `Attempting to replace the attacker with ${newAttacker.internalName} but it is a target of the attack`);
         Contract.assertTrue(
-            newAttacker.controller === this.attackingPlayer,
-            `Attempting to replace the attacker with ${newAttacker.internalName} but it is not controlled by the attacking player`
+            this.attackingPlayer.isFriendlyTo(newAttacker.controller),
+            `Attempting to replace the attacker with ${newAttacker.internalName} but it is not controlled by the attacking player or their Doubles teammate`
         );
+
+        // Doubles: a teammate's unit that takes over the attack (Asajj Ventress, Death From Above) makes its controller the
+        // attacking player, since a player only ever attacks with units they control
+        this.attackingPlayer = newAttacker.controller;
 
         const previousAttacker = this._attacker;
         if (previousAttacker.isInPlay() && previousAttacker.activeAttack === this) {
@@ -113,6 +119,17 @@ export class Attack {
             unit === this.attacker || this.targets.includes(unit),
             `Attempting to register attack controller change for unit ${unit.internalName} that is not part of the attack`
         );
+
+        // CR 11.4.5: a defender that passes to a player other than the attacking player stays in the attack, and its new
+        // controller becomes the defending player. This can only happen with more than two players. (A Doubles teammate of
+        // the attacking player counts as the attacking side: a unit cannot attack a friendly unit.)
+        // (with two defending units, the other still defended by the defending player, the unit just leaves the attack)
+        const otherDefenders = this.targets.filter((target) => target !== unit && !this.unitControllersChanged.has(target) && this.isTargetStillInPlay(target));
+        if (unit !== this.attacker && !this.attackingPlayer.isFriendlyTo(unit.controller) && otherDefenders.length === 0) {
+            this.defendingPlayer = unit.controller;
+            return;
+        }
+
         this.unitControllersChanged.add(unit);
     }
 

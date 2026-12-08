@@ -14,6 +14,7 @@ export default class AvengerHuntingStarDestroyer extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addTriggeredAbility({
             title: 'Opponent chooses a non-leader unit they control to defeat',
+            chooseOpponent: true,
             when: {
                 onAttack: true,
                 whenPlayed: true,
@@ -23,6 +24,7 @@ export default class AvengerHuntingStarDestroyer extends NonLeaderUnitCard {
                 choosingPlayer: RelativePlayer.Opponent,
                 controller: RelativePlayer.Opponent,
                 cardTypeFilter: WildcardCardType.NonLeaderUnit,
+                cardCondition: (card, context) => card.controller === context.opponent,
                 immediateEffect: AbilityHelper.immediateEffects.defeat()
             }
         });

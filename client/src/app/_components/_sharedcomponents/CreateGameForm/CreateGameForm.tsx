@@ -20,7 +20,7 @@ import { fetchDeckData, DeckFetchError } from '@/app/_utils/fetchDeckData';
 import {
     IDeckValidationFailures
 } from '@/app/_validators/DeckValidation/DeckValidationTypes';
-import { SwuGameFormat, SupportedDeckSources, GamesToWinMode, LobbyFormatConfigs, IMatchConfiguration, DefaultFormat, CardPool, getFormatsFromConfig, getFormatConfig } from '@/app/_constants/constants';
+import { SwuGameFormat, SupportedDeckSources, GamesToWinMode, LobbyFormatConfigs, IMatchConfiguration, DefaultFormat, CardPool, getFormatsFromConfig, getFormatConfig, AiDifficulty, AiDifficultyLabels, FormatPlayerCounts } from '@/app/_constants/constants';
 import { getDeckFetchErrorContent } from '@/app/_utils/deckFetchErrorContent';
 import { parseInputAsDeckData } from '@/app/_utils/checkJson';
 import { StoredDeck } from '@/app/_components/_sharedcomponents/Cards/CardTypes';
@@ -117,6 +117,21 @@ const CreateGameForm: React.FC<ICreateGameFormProps> = ({
 
     // Common State
     const [privateGame, setPrivateGame] = useState<boolean>(false);
+
+    // Opponents: AI players run by the local game server, or other people joining the lobby
+    const [opponentKind, setOpponentKind] = useState<'AI' | 'Human'>('AI');
+    const [requestedPlayerCount, setRequestedPlayerCount] = useState<number>(4);
+    const [aiOpponents, setAiOpponents] = useState<{ difficulty: AiDifficulty; deckLink: string }[]>(
+        () => Array.from({ length: 3 }, () => ({ difficulty: AiDifficulty.Normal, deckLink: '' }))
+    );
+    const playerCountChoices = FormatPlayerCounts[lobbyConfig.format] ?? [2];
+    const playerCount = playerCountChoices.includes(requestedPlayerCount)
+        ? requestedPlayerCount
+        : playerCountChoices[playerCountChoices.length - 1];
+    const aiSeatCount = opponentKind === 'AI' ? playerCount - 1 : 0;
+    const updateAiOpponent = (index: number, change: Partial<{ difficulty: AiDifficulty; deckLink: string }>) => {
+        setAiOpponents((current) => current.map((ai, i) => (i === index ? { ...ai, ...change } : ai)));
+    };
 
     // Additional State for Non-Creategame Path
     const [lobbyName, setLobbyName] = useState<string>('');
@@ -231,6 +246,41 @@ const CreateGameForm: React.FC<ICreateGameFormProps> = ({
             }
             return;
         }
+        // Each AI opponent plays the deck linked for it, or a copy of the player's own deck when no link is given
+        const aiOpponentPayload: { difficulty: AiDifficulty; deck?: unknown }[] = [];
+        for (const [index, ai] of aiOpponents.slice(0, aiSeatCount).entries()) {
+            const aiDeckInput = ai.deckLink.trim();
+            if (!aiDeckInput) {
+                aiOpponentPayload.push({ difficulty: ai.difficulty });
+                continue;
+            }
+
+            try {
+                const parsedAiInput = parseInputAsDeckData(aiDeckInput);
+                if (parsedAiInput.type === 'url') {
+                    aiOpponentPayload.push({ difficulty: ai.difficulty, deck: await fetchDeckData(aiDeckInput, false) });
+                } else if (parsedAiInput.type === 'json') {
+                    aiOpponentPayload.push({ difficulty: ai.difficulty, deck: parsedAiInput.data });
+                } else {
+                    setError(`Couldn't import the deck for AI opponent ${index + 1}.`,
+                        'Incorrect deck format or unsupported deckbuilder.',
+                        'Deck Validation Error', 'error');
+                    setModalOpen(true);
+                    return;
+                }
+            } catch (error) {
+                clearErrors();
+                if (error instanceof DeckFetchError) {
+                    const content = getDeckFetchErrorContent(error);
+                    setError(`AI opponent ${index + 1}: ${content.summary ?? 'the deck could not be imported.'}`, content.details, content.title, content.modalType, content.footerLink);
+                } else {
+                    setError(`Couldn't import the deck for AI opponent ${index + 1}.`, undefined, 'Deck Validation Error', 'error');
+                }
+                setModalOpen(true);
+                return;
+            }
+        }
+
         try {
             // save deck to storage first!
             if (saveDeck && deckData && deckLink && deckType === 'url'){
@@ -244,11 +294,14 @@ const CreateGameForm: React.FC<ICreateGameFormProps> = ({
             const payload = {
                 user: getUserPayload(user),
                 deck: deckData,
-                isPrivate: privateGame,
+                // a game against the AI is a local one: nobody else needs to find it
+                isPrivate: privateGame || aiSeatCount > 0,
                 format: lobbyConfig.format,
                 lobbyName: lobbyName,
                 cardPool: lobbyConfig.cardPool,
                 gamesToWinMode: lobbyConfig.gamesToWinMode,
+                playerCount,
+                aiOpponents: aiOpponentPayload,
             };
             const response = await fetch(`${process.env.NEXT_PUBLIC_ROOT_URL}/api/create-lobby`,
                 {
@@ -271,7 +324,9 @@ const CreateGameForm: React.FC<ICreateGameFormProps> = ({
                     setModalOpen(true);
                 } else if(response.status === 400) {
                     // TODO: better error handling between BE and FE
-                    if (result.message?.includes('Invalid game format') || result.message?.includes('You must be logged in')) {
+                    if (result.message?.includes('AI ') || result.message?.includes('players')) {
+                        setError(result.message, Object.keys(errors).length > 0 ? errors : result.message, 'Create Game Error', 'error');
+                    } else if (result.message?.includes('Invalid game format') || result.message?.includes('You must be logged in')) {
                         setError(null,result.message,'Create Game Error','error');
                     } else if (result.message?.includes('Lobby name contains inappropriate words')) {
                         setError(null,result.message,'Cannot Create Lobby','error');
@@ -657,24 +712,81 @@ const CreateGameForm: React.FC<ICreateGameFormProps> = ({
                     isBo3Allowed={isBo3Allowed}
                     styles={styles}
                 />
-                {/* Privacy Selection */}
+                {/* Opponents */}
                 <FormControl component="fieldset" fullWidth sx={styles.formControlStyle}>
                     <SegmentedControl
-                        name="lobbyVisibility"
-                        label="Lobby visibility"
-                        value={privateGame ? 'Private' : 'Public'}
-                        onChange={(value) => setPrivateGame(value === 'Private')}
+                        name="opponentKind"
+                        label="Opponents"
+                        value={opponentKind}
+                        onChange={(value) => setOpponentKind(value === 'Human' ? 'Human' : 'AI')}
                         options={[
-                            { value: 'Public', label: 'Public' },
-                            { value: 'Private', label: 'Private' },
+                            { value: 'AI', label: 'AI players' },
+                            { value: 'Human', label: 'Other people' },
                         ]}
                     />
                 </FormControl>
+                {playerCountChoices.length > 1 && (
+                    <FormControl component="fieldset" fullWidth sx={styles.formControlStyle}>
+                        <SegmentedControl
+                            name="playerCount"
+                            label="Players"
+                            value={String(playerCount)}
+                            onChange={(value) => setRequestedPlayerCount(Number(value))}
+                            options={playerCountChoices.map((count) => ({ value: String(count), label: `${count} players` }))}
+                        />
+                    </FormControl>
+                )}
+                {aiOpponents.slice(0, aiSeatCount).map((ai, index) => (
+                    <FormControl key={`ai-opponent-${index}`} fullWidth sx={styles.formControlStyle}>
+                        <Typography variant="body1" sx={styles.labelTextStyle}>
+                            AI opponent {aiSeatCount > 1 ? index + 1 : ''}
+                        </Typography>
+                        <Box sx={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
+                            <Box sx={{ flex: '0 0 8rem' }}>
+                                <StyledTextField
+                                    select
+                                    value={ai.difficulty}
+                                    onChange={(e: ChangeEvent<HTMLInputElement>) => updateAiOpponent(index, { difficulty: e.target.value as AiDifficulty })}
+                                >
+                                    {Object.values(AiDifficulty).map((difficulty) => (
+                                        <MenuItem key={difficulty} value={difficulty}>
+                                            {AiDifficultyLabels[difficulty]}
+                                        </MenuItem>
+                                    ))}
+                                </StyledTextField>
+                            </Box>
+                            <Box sx={{ flex: 1 }}>
+                                <StyledTextField
+                                    type="text"
+                                    value={ai.deckLink}
+                                    placeholder="Deck link (blank = plays a copy of your deck)"
+                                    onChange={(e: ChangeEvent<HTMLInputElement>) => updateAiOpponent(index, { deckLink: e.target.value })}
+                                />
+                            </Box>
+                        </Box>
+                    </FormControl>
+                ))}
+
+                {/* Privacy Selection */}
+                {aiSeatCount === 0 && (
+                    <FormControl component="fieldset" fullWidth sx={styles.formControlStyle}>
+                        <SegmentedControl
+                            name="lobbyVisibility"
+                            label="Lobby visibility"
+                            value={privateGame ? 'Private' : 'Public'}
+                            onChange={(value) => setPrivateGame(value === 'Private')}
+                            options={[
+                                { value: 'Public', label: 'Public' },
+                                { value: 'Private', label: 'Private' },
+                            ]}
+                        />
+                    </FormControl>
+                )}
 
                 {/* Beta Announcement */}
                 {CurrentGameAnnouncement && <GameAnnouncementBanner announcement={CurrentGameAnnouncement} />}
 
-                {!privateGame && (
+                {!privateGame && aiSeatCount === 0 && (
                     <>
                         <FormControl fullWidth sx={styles.formControlStyle}>
                             <Typography variant="body1" sx={styles.labelTextStyle}>

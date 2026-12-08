@@ -17,7 +17,7 @@ export default class AdmiralMottiConanInCommand extends NonLeaderUnitCard {
             title: `Give an Experience token to each other friendly ${TextHelper.Trait.Imperial} unit`,
             immediateEffect: AbilityHelper.immediateEffects.giveExperience((context) => ({
                 amount: 1,
-                target: context.player.getArenaUnits({ trait: Trait.Imperial, otherThan: context.source })
+                target: context.player.getFriendlyArenaUnits({ trait: Trait.Imperial, otherThan: context.source })
             })),
         });
     }

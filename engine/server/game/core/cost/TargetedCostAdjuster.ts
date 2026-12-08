@@ -21,6 +21,13 @@ import { registerStateBase } from '../GameObjectUtils';
 
 export type ITargetedCostAdjusterInitializationProperties = ITargetedCostAdjusterProperties & {
     targetCondition?: (card: Card, context: AbilityContext) => boolean;
+
+    /**
+     * Whether the cost can be paid with "friendly" units, which in Doubles includes the teammate's (Exploit: "defeat up to
+     * X friendly units", CR 7.5.16.A; Vuutun Palaa; The Marauder). Otherwise only cards the player controls (Greater
+     * Sarlacc: "resources you control"). Default false.
+     */
+    targetsFriendlyUnits?: boolean;
     costPropertyName: string;
 
     /** Button text for the pay mode prompt. Only required if the adjuster uses the pay mode prompt. */
@@ -94,6 +101,7 @@ export abstract class TargetedCostAdjuster extends CostAdjusterWithGameSteps {
     protected readonly defaultTargetResolver: CardTargetResolver;
 
     protected readonly targetCondition?: (card: Card, context: AbilityContext) => boolean;
+    private readonly targetsFriendlyUnits: boolean;
 
     public constructor(
         game: Game,
@@ -116,6 +124,7 @@ export abstract class TargetedCostAdjuster extends CostAdjusterWithGameSteps {
 
         this.effectSystem = this.buildEffectSystem();
         this.targetCondition = properties.targetCondition;
+        this.targetsFriendlyUnits = properties.targetsFriendlyUnits ?? false;
 
         // cache this resolver so it can be reused across canPay checks for different cards
         this.defaultTargetResolver = this.buildEvaluationStageTargetResolver();
@@ -577,7 +586,10 @@ export abstract class TargetedCostAdjuster extends CostAdjusterWithGameSteps {
             immediateEffect: this.effectSystem,
             controller: RelativePlayer.Self,
             appendToDefaultTitle: this.promptSuffix,
-            cardCondition: this.targetCondition,
+            // a cost the ability words as "friendly" units can be paid with a Doubles teammate's units too (CR 1.5.2.C: a
+            // player may affect a teammate's card with abilities that affect "friendly" cards); otherwise cards the player controls
+            cardCondition: (card, context) => (this.targetsFriendlyUnits ? context.player.isFriendlyTo(card.controller) : card.controller === context.player) &&
+              (this.targetCondition?.(card, context) ?? true),
             onSelectionSetChanged,
             multiSelectCardCondition,
             activePromptTitle,

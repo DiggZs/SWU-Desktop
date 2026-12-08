@@ -25,12 +25,15 @@ export default class AdmiralOzzelOverconfident extends NonLeaderUnitCard {
                     cardCondition: (card) => card.hasSomeTrait(Trait.Imperial),
                     immediateEffect: AbilityHelper.immediateEffects.playCardFromHand({ entersReady: true, playAsType: WildcardCardType.Unit })
                 }),
-                AbilityHelper.immediateEffects.selectCard({
-                    activePromptTitle: 'Ready a unit',
-                    player: RelativePlayer.Opponent,
-                    optional: true,
-                    cardTypeFilter: WildcardCardType.Unit,
-                    immediateEffect: AbilityHelper.immediateEffects.ready()
+                // each opponent may ready a unit in turn; while one chooses, they are context.opponent
+                AbilityHelper.immediateEffects.forEachOpponent({
+                    innerSystem: AbilityHelper.immediateEffects.selectCard({
+                        activePromptTitle: 'Ready a unit',
+                        player: RelativePlayer.Opponent,
+                        optional: true,
+                        cardTypeFilter: WildcardCardType.Unit,
+                        immediateEffect: AbilityHelper.immediateEffects.ready()
+                    })
                 })
             ])
         });

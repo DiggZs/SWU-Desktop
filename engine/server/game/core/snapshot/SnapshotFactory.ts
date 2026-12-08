@@ -35,6 +35,17 @@ export class SnapshotFactory {
     private lastAssignedSnapshotId = -1;
     private lastAssignedTimepointNumber = -1;
 
+    /**
+     * Whether new snapshots hold the game's state. Only a simulation turns this off, while it plays lines it will never
+     * roll back into: the timepoints are still counted and marked as always, without the cost of copying the game.
+     */
+    public capturesState = true;
+
+    /** Whether the snapshot of the current timepoint holds the game's state, so that it can be rolled back to. */
+    public get currentSnapshotIsCaptured(): boolean {
+        return this.currentActionSnapshot?.states != null;
+    }
+
     public get currentSnapshotId(): number | null {
         return this.currentActionSnapshot?.id;
     }
@@ -144,6 +155,11 @@ export class SnapshotFactory {
         const nextSnapshotId = this.lastAssignedSnapshotId + 1;
         const nextTimepointNumber = this.lastAssignedTimepointNumber + 1;
 
+        if (!this.capturesState) {
+            // the game objects nothing refers to any more are let go all the same, as taking the state would
+            this.gameStateManager.removeUnusedGameObjects();
+        }
+
         const snapshot: IGameSnapshot = {
             id: nextSnapshotId,
             lastGameObjectId: this.gameStateManager.lastGameObjectId,
@@ -152,8 +168,8 @@ export class SnapshotFactory {
             timepoint,
             timepointNumber: nextTimepointNumber,
             phase: this.game.currentPhase,
-            gameState: v8.serialize(this.game.state),
-            states: this.gameStateManager.buildGameStateForSnapshot(),
+            gameState: this.capturesState ? v8.serialize(this.game.state) : null,
+            states: this.capturesState ? this.gameStateManager.buildGameStateForSnapshot() : null,
             rngState: this.game.randomGenerator.rngState,
             requiresConfirmationToRollback: false,
             activePlayerId: this.game.actionPhaseActivePlayer?.id

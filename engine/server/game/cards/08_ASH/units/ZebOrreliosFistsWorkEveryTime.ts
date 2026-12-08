@@ -27,7 +27,7 @@ export default class ZebOrreliosFistsWorkEveryTime extends NonLeaderUnitCard {
             when: {
                 onCardDefeated: (event, context) =>
                     EnumHelpers.isUpgrade(event.lastKnownInformation.type) &&
-                    event.lastKnownInformation.controller === context.player
+                    context.player.isFriendlyTo(event.lastKnownInformation.controller)
             },
             targetResolver: {
                 cardTypeFilter: CardType.Base,

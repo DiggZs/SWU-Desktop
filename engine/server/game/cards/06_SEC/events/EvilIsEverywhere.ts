@@ -18,7 +18,7 @@ export default class EvilIsEverywhere extends EventCard {
             targetResolver: {
                 cardTypeFilter: WildcardCardType.Unit,
                 cardCondition: (card, context) => {
-                    const villainyAspectCount = context.player.getArenaUnits()
+                    const villainyAspectCount = context.player.getFriendlyArenaUnits()
                         .flatMap((x) => x.aspects)
                         .filter((x) => x === Aspect.Villainy)
                         .length;

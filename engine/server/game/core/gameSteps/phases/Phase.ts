@@ -89,7 +89,8 @@ export abstract class Phase extends BaseStepWithPipeline {
         this.game.resetPromptedPlayersTracking();
 
         this.game.createEventAndOpenWindow(EventName.OnPhaseStarted, null, { phase: this.name }, TriggerHandlingMode.ResolvesTriggers, () => {
-            if (this.name !== PhaseName.Setup) {
+            // a multiplayer game that ended at the end of the last phase (CR 12.7) announces no further phase
+            if (this.name !== PhaseName.Setup && !(this.game.isMultiplayer && this.game.isEnded)) {
                 const additionalArg = this.isAdditionalPhase() ? 'Additional ' : '';
                 const effect = this.isAdditionalPhase() ? this.additionalPhaseEffect : null;
                 const effectSource = this.isAdditionalPhase() ? effect.source : null;
@@ -121,6 +122,10 @@ export abstract class Phase extends BaseStepWithPipeline {
             TriggerHandlingMode.ResolvesTriggers,
             () => this.game.currentPhase = null
         );
+
+        // Twin Suns: once a player has been eliminated, the game ends at the end of the phase, after its end-of-phase
+        // triggers have resolved (CR 12.7)
+        this.game.queueSimpleStep(() => this.game.checkEndOfPhaseGameEnd(), 'checkEndOfPhaseGameEnd');
 
         if (checkTakeSnapshot) {
             // checks if a player was prompted during the end step and if so, takes a snapshot so they can unwind to the prompt

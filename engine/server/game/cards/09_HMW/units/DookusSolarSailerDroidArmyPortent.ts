@@ -16,7 +16,7 @@ export default class DookusSolarSailerDroidArmyPortent extends NonLeaderUnitCard
             immediateEffect: abilityHelper.immediateEffects.conditional({
                 condition: (context) => context.player.hasSomeArenaUnit({ condition: (c) => c.hasCost() && c.cost <= 1 }),
                 onTrue: abilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({
-                    target: context.player.opponent,
+                    target: context.player.opponents,
                     amount: 1
                 }))
             })

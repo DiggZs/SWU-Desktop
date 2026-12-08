@@ -83,8 +83,8 @@ export class OngoingCardEffect extends OngoingEffect<Card> {
         }
 
         return (
-            (this.targetController !== RelativePlayer.Self || target.controller === this.source.controller) &&
-            (this.targetController !== RelativePlayer.Opponent || target.controller !== this.source.controller) &&
+            (this.targetController !== RelativePlayer.Self || EnumHelpers.isFriendlyCard(target, this.source.controller)) &&
+            (this.targetController !== RelativePlayer.Opponent || this.source.controller.isOpponentOf(target.controller)) &&
             EnumHelpers.cardZoneMatches(target.zoneName, this.targetZoneFilter) &&
             EnumHelpers.cardTypeMatches(target.type, this.targetCardTypeFilter) &&
             this.matchTarget(target, this.context)

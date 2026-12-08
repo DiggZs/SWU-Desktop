@@ -33,7 +33,7 @@ export class ReplaceAttackerSystem<TContext extends AbilityContext = AbilityCont
             !card.isUnit() ||
             !card.isInPlay() ||
             card === attack.attacker ||
-            card.controller !== attack.attackingPlayer ||
+            !attack.attackingPlayer.isFriendlyTo(card.controller) ||
             attack.getAllTargets().includes(card)
         ) {
             return false;

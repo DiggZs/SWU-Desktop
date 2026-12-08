@@ -46,7 +46,7 @@ export default class ChancellorPalpatinePlayingBothSides extends DoubleSidedLead
                 onTrue: AbilityHelper.immediateEffects.sequential((context) => (
                     [
                         AbilityHelper.immediateEffects.createCloneTrooper(),
-                        AbilityHelper.immediateEffects.damage({ target: context.player.opponent.base, amount: 2 }),
+                        AbilityHelper.immediateEffects.damage({ target: context.player.opponents.map((opponent) => opponent.base), amount: 2 }),
                         AbilityHelper.immediateEffects.flipDoubleSidedLeader()
                     ]
                 ))

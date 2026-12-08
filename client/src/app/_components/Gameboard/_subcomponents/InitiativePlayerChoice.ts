@@ -45,24 +45,29 @@ interface IPromptStateWithInitiativePlayerChoice {
 // the player may act without waiting for the initiative player
 const CHOOSING_HINT = 'You can choose now or wait for them to decide';
 
-/** The initiative player's choice the server sent in `promptState`, or undefined in a prompt that has none. */
-export const getInitiativePlayerChoice = (promptState?: IPromptStateWithInitiativePlayerChoice): IInitiativePlayerChoice | undefined => {
+/**
+ * The initiative player's choice the server sent in `promptState`, or undefined in a prompt that has none. At a table of
+ * three or four, players choose one after another clockwise from the initiative player, and the choice shown is that of
+ * the player just before this one (`isMultiplayer`).
+ */
+export const getInitiativePlayerChoice = (promptState?: IPromptStateWithInitiativePlayerChoice, isMultiplayer = false): IInitiativePlayerChoice | undefined => {
+    const chooser = isMultiplayer ? 'The player before you' : 'Initiative player';
     switch (promptState?.opponentResourceChoice) {
         case OpponentResourceChoice.NotChosen:
-            return { isChoosing: true, waitingTitle: 'Waiting for opponent to resource', label: CHOOSING_HINT };
+            return { isChoosing: true, waitingTitle: isMultiplayer ? 'Waiting for the players before you to resource' : 'Waiting for opponent to resource', label: CHOOSING_HINT };
         case OpponentResourceChoice.Resourced:
-            return { isChoosing: false, label: 'Initiative player resourced a card', icon: InitiativePlayerChoiceIcon.Resource };
+            return { isChoosing: false, label: `${chooser} resourced a card`, icon: InitiativePlayerChoiceIcon.Resource };
         case OpponentResourceChoice.Passed:
-            return { isChoosing: false, label: 'Initiative player skipped resourcing', icon: InitiativePlayerChoiceIcon.NoResource };
+            return { isChoosing: false, label: `${chooser} skipped resourcing`, icon: InitiativePlayerChoiceIcon.NoResource };
     }
 
     switch (promptState?.opponentMulliganChoice) {
         case OpponentMulliganChoice.NotChosen:
-            return { isChoosing: true, label: 'Initiative player is choosing', hint: CHOOSING_HINT, icon: InitiativePlayerChoiceIcon.Choosing };
+            return { isChoosing: true, label: isMultiplayer ? 'The players before you are choosing' : 'Initiative player is choosing', hint: CHOOSING_HINT, icon: InitiativePlayerChoiceIcon.Choosing };
         case OpponentMulliganChoice.Mulligan:
-            return { isChoosing: false, label: 'Initiative player took a mulligan', icon: InitiativePlayerChoiceIcon.Mulligan };
+            return { isChoosing: false, label: `${chooser} took a mulligan`, icon: InitiativePlayerChoiceIcon.Mulligan };
         case OpponentMulliganChoice.Keep:
-            return { isChoosing: false, label: 'Initiative player kept their hand', icon: InitiativePlayerChoiceIcon.Keep };
+            return { isChoosing: false, label: `${chooser} kept their hand`, icon: InitiativePlayerChoiceIcon.Keep };
     }
 
     return undefined;

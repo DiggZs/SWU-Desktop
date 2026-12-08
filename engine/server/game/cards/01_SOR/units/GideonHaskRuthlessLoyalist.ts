@@ -16,7 +16,7 @@ export default class GideonHaskRuthlessLoyalist extends NonLeaderUnitCard {
         registrar.addTriggeredAbility({
             title: 'Give an Experience token to a friendly unit',
             when: {
-                onCardDefeated: (event, context) => EnumHelpers.isUnit(event.lastKnownInformation.type) && event.lastKnownInformation.controller !== context.player
+                onCardDefeated: (event, context) => EnumHelpers.isUnit(event.lastKnownInformation.type) && !context.player.isFriendlyTo(event.lastKnownInformation.controller)
             },
             targetResolver: {
                 controller: RelativePlayer.Self,

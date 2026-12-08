@@ -20,7 +20,7 @@ export default class TheDarksaberOnlyTheStrongestShallRule extends UpgradeCard {
         registrar.addWhenPlayedAbility({
             title: 'If there are 4 or more different keywords among friendly units, ready attached unit',
             immediateEffect: AbilityHelper.immediateEffects.conditional((context) => ({
-                condition: context.source.isAttached() && Helpers.countUniqueKeywords(context.player.getArenaUnits()) >= 4,
+                condition: context.source.isAttached() && Helpers.countUniqueKeywords(context.player.getFriendlyArenaUnits()) >= 4,
                 onTrue: AbilityHelper.immediateEffects.ready({ target: context.source.isAttached() ? context.source.parentCard : null }),
             }))
         });

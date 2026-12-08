@@ -13,6 +13,7 @@ export default class VelSarthaAldhaniInsurgent extends LeaderUnitCard {
     protected override setupLeaderSideAbilities(registrar: ILeaderUnitLeaderSideAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addActionAbility({
             title: 'Give an experience token to a unit, an opponent creates a Credit token',
+            chooseOpponent: true,
             cost: AbilityHelper.costs.exhaustSelf(),
             targetResolver: {
                 immediateEffect: AbilityHelper.immediateEffects.giveExperience()
@@ -20,7 +21,7 @@ export default class VelSarthaAldhaniInsurgent extends LeaderUnitCard {
             then: {
                 title: 'An opponent creates a Credit token',
                 immediateEffect: AbilityHelper.immediateEffects.createCreditToken((context) => ({
-                    target: context.player.opponent
+                    target: context.opponent
                 }))
             }
         });
@@ -29,6 +30,7 @@ export default class VelSarthaAldhaniInsurgent extends LeaderUnitCard {
     protected override setupLeaderUnitSideAbilities(registrar: ILeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addOnAttackAbility({
             title: 'Give an experience token to a unit, an opponent creates a Credit token',
+            chooseOpponent: true,
             optional: true,
             targetResolver: {
                 immediateEffect: AbilityHelper.immediateEffects.giveExperience()
@@ -36,7 +38,7 @@ export default class VelSarthaAldhaniInsurgent extends LeaderUnitCard {
             ifYouDo: {
                 title: 'An opponent creates a Credit token',
                 immediateEffect: AbilityHelper.immediateEffects.createCreditToken((context) => ({
-                    target: context.player.opponent
+                    target: context.opponent
                 }))
             }
         });

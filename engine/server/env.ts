@@ -10,6 +10,7 @@ const parsedEnv = z
         GAME_NODE_HOST: z.string(),
         GAME_NODE_NAME: z.string(),
         GAME_NODE_SOCKET_IO_PORT: z.coerce.number().int(),
+        GAME_NODE_LISTEN_ADDRESS: z.string().optional(),
         AWS_REGION: z.string().optional(),
         AWS_ACCESS_KEY_ID: z.string().optional(),
         AWS_SECRET_ACCESS_KEY: z.string().optional(),
@@ -82,6 +83,9 @@ export const gameNodeName = parsedEnv.data.GAME_NODE_NAME;
 // export const gameNodeOrigin = parsedEnv.data.GAME_NODE_ORIGIN;
 // export const gameNodeProxyPort = parsedEnv.data.GAME_NODE_PROXY_PORT;
 export const gameNodeSocketIoPort = parsedEnv.data.GAME_NODE_SOCKET_IO_PORT;
+
+/** The address the game node listens on (e.g. 127.0.0.1 for this computer only); every address when not set. */
+export const gameNodeListenAddress = parsedEnv.data.GAME_NODE_LISTEN_ADDRESS || undefined;
 // export const hmacSecret = parsedEnv.data.HMAC_SECRET;
 // export const https = parsedEnv.data.HTTPS;
 // export const lobbyPort = parsedEnv.data.LOBBY_PORT;

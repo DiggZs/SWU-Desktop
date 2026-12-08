@@ -121,6 +121,9 @@ export type PilePopup = {
     cards: ICardData[];
     source: PopupSource;
     buttons: PopupButton[] | null;
+
+    /** Draws the cards large enough to read, for a small pile such as a teammate's hand. */
+    largeCards?: boolean;
 };
 
 export type DropdownPopup = {

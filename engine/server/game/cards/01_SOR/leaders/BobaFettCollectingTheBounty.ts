@@ -25,7 +25,7 @@ export default class BobaFettCollectingTheBounty extends LeaderUnitCard {
             title: 'Exhaust Boba Fett to ready a resource',
             when: {
                 onCardLeavesPlay: (event, context) =>
-                    EnumHelpers.isUnit(event.lastKnownInformation.type) && event.lastKnownInformation.controller !== context.player
+                    EnumHelpers.isUnit(event.lastKnownInformation.type) && !context.player.isFriendlyTo(event.lastKnownInformation.controller)
             },
             optional: true,
             immediateEffect: AbilityHelper.immediateEffects.exhaust(),
@@ -46,7 +46,7 @@ export default class BobaFettCollectingTheBounty extends LeaderUnitCard {
             title: 'Ready up to 2 resources',
             attackerMustSurvive: true,
             immediateEffect: AbilityHelper.immediateEffects.conditional({
-                condition: (context) => this.cardsLeftPlayThisPhaseWatcher.someUnitLeftPlay({ controller: context.player.opponent }),
+                condition: (context) => context.player.opponents.some((opponent) => this.cardsLeftPlayThisPhaseWatcher.someUnitLeftPlay({ controller: opponent })),
                 onTrue: AbilityHelper.immediateEffects.selectPlayer({
                     activePromptTitle: 'Choose a player to ready resources',
                     immediateEffect: AbilityHelper.immediateEffects.chooseNumber({

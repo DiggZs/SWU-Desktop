@@ -5,17 +5,21 @@ import { Box, Grid, useMediaQuery } from '@mui/material';
 import ChatDrawer from '../_components/Gameboard/_subcomponents/Overlays/ChatDrawer/ChatDrawer';
 import OpponentCardTray from '../_components/Gameboard/OpponentCardTray/OpponentCardTray';
 import Board from '../_components/Gameboard/Board/Board';
+import MultiplayerBoard from '../_components/Gameboard/Board/MultiplayerBoard';
+import OpponentTrayRow from '../_components/Gameboard/OpponentCardTray/OpponentTrayRow';
+import { getTableSeats } from '@/app/_components/Gameboard/_subcomponents/teamSeats';
+import AllySuggestion from '@/app/_components/Gameboard/_subcomponents/AllySuggestion';
 import PlayerCardTray from '../_components/Gameboard/PlayerCardTray/PlayerCardTray';
 import { useGame } from '../_contexts/Game.context';
 import PopupShell from '../_components/_sharedcomponents/Popup/Popup';
 import PreferencesComponent from '@/app/_components/_sharedcomponents/Preferences/PreferencesComponent';
 import { useRouter } from 'next/navigation';
-import { Bo3SetEndedReason, GamesToWinMode, IBo3SetEndResult, MatchmakingType } from '@/app/_constants/constants';
-import { s3ImageURL } from '@/app/_utils/s3Utils';
+import { Bo3SetEndedReason, GamesToWinMode, IBo3SetEndResult, MatchmakingType, SwuGameMode } from '@/app/_constants/constants';
+import { localAssetURL, s3ImageURL } from '@/app/_utils/s3Utils';
 import { Play } from 'next/font/google';
 
 const GameBoard = () => {
-    const { getOpponent, connectedPlayer, gameState, lobbyState, isSpectator } = useGame();
+    const { getOpponent, getOpponents, connectedPlayer, gameState, lobbyState, isSpectator } = useGame();
     const router = useRouter();
     const sidebarState = localStorage.getItem('sidebarState') !== null ? localStorage.getItem('sidebarState') === 'true' : true;
     const [sidebarOpen, setSidebarOpen] = useState(sidebarState);
@@ -23,7 +27,7 @@ const GameBoard = () => {
     const [isPreferenceOpen, setPreferenceOpen] = useState(false);
     const [userClosedWinScreen, setUserClosedWinScreen] = useState(false);
     const user = gameState?.players[connectedPlayer]?.user;
-    const backgroundPath = (isSpectator ? undefined : user?.cosmetics?.background?.path) ?? s3ImageURL('ui/board-background-1.webp');
+    const backgroundPath = localAssetURL(isSpectator ? undefined : user?.cosmetics?.background?.path) ?? s3ImageURL('ui/board-background-1.webp');
     // const playMatsDisabled = isSpectator ? true : user?.cosmetics?.disablePlaymats ?? true;
     // const myPlaymatId = !playMatsDisabled ? user?.cosmetics?.playmat : 'none';
     // const myPlaymat = myPlaymatId && myPlaymatId !== 'none' ? getPlaymat(myPlaymatId) : null;
@@ -99,9 +103,37 @@ const GameBoard = () => {
         return winnerName;
     };
 
+    // in Doubles (2 v 2) the two players of the winning team win together; in Twin Suns, players tied for the most base
+    // HP share the victory (CR 12.7.3); a draw lists every player
+    const winnersText = (names: string[]): string => {
+        if (names.length === 1) {
+            return `Winner is ${getWinnerDisplayName(names[0])}`;
+        }
+        const players: { user?: { username?: string }; name?: string; eliminated?: boolean }[] = Object.values(gameState?.players ?? {});
+        const winnerSurvived = (name: string) => players.some((player) => (player.user?.username ?? player.name) === name && player.eliminated !== true);
+        if (gameState?.gameMode !== SwuGameMode.Doubles && players.length > 2 && names.every(winnerSurvived)) {
+            return `Shared victory: ${names.join(' and ')}`;
+        }
+        if (gameState?.gameMode === SwuGameMode.Doubles && names.length === 2) {
+            const ownName = gameState.players[connectedPlayer]?.user?.username;
+            if (!isSpectator && ownName) {
+                return names.includes(ownName) ? `Your team wins: ${names.join(' and ')}` : `Your team is defeated: ${names.join(' and ')} win`;
+            }
+            return `Winners are ${names.join(' and ')}`;
+        }
+        return 'Game ended in a draw';
+    };
+
     if (!gameState || !connectedPlayer || (!(connectedPlayer in gameState?.players) && !(connectedPlayer in gameState?.spectators))) {
         return null;
     }
+
+    // with more than one opponent (Twin Suns) every opponent gets a share of the top of the table
+    const opponents = getOpponents(connectedPlayer);
+    const isMultiplayer = opponents.length > 1;
+
+    // Doubles: the teammate's tray sits at the bottom beside the player's own, and only the other team's along the top
+    const allyAtBottom = isMultiplayer && !isSpectator && !!getTableSeats(gameState, connectedPlayer, opponents).teammate;
 
     // ----------------------Styles-----------------------------//
     const styles = {
@@ -161,7 +193,7 @@ const GameBoard = () => {
     };
 
     return (
-        <Grid container sx={{ height: '100dvh', overflow: 'hidden' }}>
+        <Grid container sx={{ height: '100dvh', overflow: 'clip' }}>
             <Box component="main" sx={styles.mainBoxStyle} data-testid="gameboard-main-box">
                 {/* Opponent Playmat - top half
                 {theirPlaymat && (
@@ -185,18 +217,30 @@ const GameBoard = () => {
                         }}
                     />
                 )} */}
-                <Box sx={{ height: '15dvh' }}>
-                    <OpponentCardTray
-                        trayPlayer={getOpponent(connectedPlayer)}
-                    />
+                <Box sx={{ height: isMultiplayer ? '10dvh' : '15dvh' }}>
+                    {isMultiplayer ? (
+                        <OpponentTrayRow opponents={opponents} only={allyAtBottom ? 'enemies' : undefined} />
+                    ) : (
+                        <OpponentCardTray
+                            trayPlayer={getOpponent(connectedPlayer)}
+                        />
+                    )}
                 </Box>
-                <Box sx={{ height: '67dvh', position: 'relative', zIndex: 2 }}>
-                    <Board sidebarOpen={sidebarOpen} />
+                <Box sx={{ height: isMultiplayer ? '72dvh' : '67dvh', position: 'relative', zIndex: 2 }}>
+                    {isMultiplayer ? <MultiplayerBoard sidebarOpen={sidebarOpen} /> : <Board sidebarOpen={sidebarOpen} />}
                 </Box>
-                <Box sx={{ height: '18dvh' }}>
-                    <PlayerCardTray
-                        trayPlayer={connectedPlayer}
-                    />
+                <Box sx={{ height: '18dvh', display: 'flex' }}>
+                    <Box sx={{ flex: '1 1 0', minWidth: 0, height: '100%' }}>
+                        <PlayerCardTray
+                            trayPlayer={connectedPlayer}
+                        />
+                    </Box>
+                    {allyAtBottom && (
+                        <Box sx={{ flex: '0 0 21%', minWidth: 0, height: '100%', position: 'relative', zIndex: 3 }} data-testid="ally-tray">
+                            <AllySuggestion />
+                            <OpponentTrayRow opponents={opponents} only="ally" stacked />
+                        </Box>
+                    )}
                 </Box>
             </Box>
 
@@ -213,7 +257,7 @@ const GameBoard = () => {
                 preferenceToggle={handlePreferenceToggle}
                 tabs={preferenceTabs}
                 title={winners ? gameEndedTitle : 'PREFERENCES'}
-                subtitle={winners ? winners.length > 1 ? 'Game ended in a draw' : `Winner is ${getWinnerDisplayName(winners[0])}` : undefined}
+                subtitle={winners ? winnersText(winners) : undefined}
             />}
         </Grid>
     );

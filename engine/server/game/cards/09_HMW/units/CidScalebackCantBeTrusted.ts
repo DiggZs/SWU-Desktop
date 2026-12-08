@@ -14,11 +14,13 @@ export default class CidScalebackCantBeTrusted extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'An opponent chooses a unit they control. Give a Weakness token to it.',
+            chooseOpponent: true,
             targetResolver: {
                 activePromptTitle: 'Choose a unit. Your opponent gives it a Weakness token.',
                 choosingPlayer: RelativePlayer.Opponent,
                 controller: RelativePlayer.Opponent,
                 cardTypeFilter: WildcardCardType.Unit,
+                cardCondition: (card, context) => card.controller === context.opponent,
                 immediateEffect: AbilityHelper.immediateEffects.giveWeakness()
             }
         });

@@ -14,10 +14,12 @@ export default class PowerOfTheDarkSide extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'An opponent chooses a unit they control. Defeat that unit',
+            chooseOpponent: true,
             targetResolver: {
                 choosingPlayer: RelativePlayer.Opponent,
                 controller: RelativePlayer.Opponent,
                 cardTypeFilter: WildcardCardType.Unit,
+                cardCondition: (card, context) => card.controller === context.opponent,
                 immediateEffect: AbilityHelper.immediateEffects.defeat()
             }
         });

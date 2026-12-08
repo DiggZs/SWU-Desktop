@@ -14,7 +14,7 @@ export default class GuerillaAttackPod extends NonLeaderUnitCard {
         registrar.addWhenPlayedAbility({
             title: 'If a base has 15 or more damage on it, ready this unit',
             immediateEffect: AbilityHelper.immediateEffects.conditional({
-                condition: (context) => context.player.base.damage >= 15 || context.player.opponent.base.damage >= 15,
+                condition: (context) => context.player.base.damage >= 15 || context.player.opponents.some((opponent) => opponent.base.damage >= 15),
                 onTrue: AbilityHelper.immediateEffects.ready((context) => ({ target: context.source })),
             })
         });

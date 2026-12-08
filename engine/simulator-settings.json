@@ -1,0 +1,9 @@
+{
+    "maxGamesPerRun": 1000,
+    "dailyGameQuotaPerUser": 0,
+    "maxSimultaneousRuns": 1,
+    "maxParallelGames": 4,
+    "defaultParallelGames": 2,
+    "defaultProcessorShare": 1,
+    "maxGameMinutes": 30
+}

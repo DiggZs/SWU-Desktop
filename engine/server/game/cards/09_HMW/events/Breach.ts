@@ -15,6 +15,7 @@ export default class Breach extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: `A friendly unit deals damage equal to its power to an enemy unit in its arena. If the friendly unit has ${TextHelper.Overwhelm}, deal excess damage to an enemy base.`,
+            chooseOpponent: true,
             contextTitle: (context) => {
                 if (context.targets.friendlyUnit) {
                     const overwhelm = context.targets.friendlyUnit.hasSomeKeyword(KeywordName.Overwhelm) ? ' Deal excess damage to an enemy base' : '';
@@ -43,13 +44,12 @@ export default class Breach extends EventCard {
                 },
             },
             ifYouDo: (ifYouDoContext) => ({
-                // TODO TWIN SUNS
                 title: `Deal ${ifYouDoContext.resolvedEvents[0]?.availableExcessDamage ?? 0} damage to an enemy base`,
                 ifYouDoCondition: () =>
                     ifYouDoContext.targets.friendlyUnit.hasSomeKeyword(KeywordName.Overwhelm) &&
                     (ifYouDoContext.resolvedEvents[0]?.availableExcessDamage ?? 0) > 0,
                 immediateEffect: abilityHelper.immediateEffects.damage({
-                    target: ifYouDoContext.player.opponent.base,
+                    target: ifYouDoContext.opponent.base,
                     amount: ifYouDoContext.resolvedEvents[0].availableExcessDamage,
                     source: ifYouDoContext.targets.friendlyUnit,
                 })

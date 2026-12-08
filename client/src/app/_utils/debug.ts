@@ -20,6 +20,15 @@ export const isDebugHandScalingEnabled = (): boolean => {
 
 
 /**
+ * Check if every game and lobby state received should be written to the browser console.
+ * SWU-Desktop: opt-in, since measuring and logging the whole state on every update costs processor time during play.
+ * @returns boolean indicating if game state logging is enabled
+ */
+export const isDebugGameStateEnabled = (): boolean => {
+    return process.env.NEXT_PUBLIC_DEBUG_GAME_STATE === 'true';
+};
+
+/**
  * Check if breakpoint overlay should be displayed
  * @returns boolean indicating if breakpoint overlay is enabled
  */

@@ -24,7 +24,7 @@ export default class IG11ICannotBeCaptured extends NonLeaderUnitCard {
                         AbilityHelper.immediateEffects.defeat(),
                         AbilityHelper.immediateEffects.damage((context) => ({
                             amount: 3,
-                            target: context.game.getOtherPlayer(context.player).getArenaUnits({ arena: ZoneName.GroundArena })
+                            target: context.player.getEnemyArenaUnits({ arena: ZoneName.GroundArena })
                         }))
                     ],
                     resolutionMode: ResolutionMode.AlwaysResolve,

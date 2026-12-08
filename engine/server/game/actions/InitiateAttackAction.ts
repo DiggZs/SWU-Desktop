@@ -34,7 +34,10 @@ export class InitiateAttackAction extends PlayerAction {
             minNumCardsFunc: () => 1,
             maxNumCardsFunc: (context: AbilityContext) => (context.source as IUnitCard).getMaxUnitAttackLimit(),
             useSingleSelectModeFunc: (attacker: IUnitCard, possibleTargets: Card[]) => attacker.getMaxUnitAttackLimit() === 1 || possibleTargets.length === 1 || possibleTargets.some((card) => card.isBase()) && possibleTargets.filter((card) => card.isUnit()).length === 1,
-            multiSelectCardCondition: (card: Card, selectedCards: Card[]) => (card.isBase() ? selectedCards.length === 0 : !selectedCards.some((card) => card.isBase())),
+            // an attack has one "defending player" (CR, Attack With a Unit: Declare intent), so the units of a multi-unit attack belong to one player
+            multiSelectCardCondition: (card: Card, selectedCards: Card[]) => (card.isBase()
+                ? selectedCards.length === 0
+                : !selectedCards.some((selected) => selected.isBase() || selected.controller !== card.controller)),
             immediateEffect: new AttackStepsSystem(Object.assign({}, attackProperties, { attacker: card })),
             zoneFilter: WildcardZoneName.AnyAttackable,
             attackTargetingHighlightAttacker: card,

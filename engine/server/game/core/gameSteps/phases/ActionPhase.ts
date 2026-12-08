@@ -1,4 +1,4 @@
-import { EffectName, PhaseName, SwuGameFormat } from '../../Constants';
+import { EffectName, PhaseName } from '../../Constants';
 import type { Game } from '../../Game';
 import { Phase, PhaseInitializeMode } from './Phase';
 import { SimpleStep } from '../SimpleStep';
@@ -11,7 +11,10 @@ export class ActionPhase extends Phase {
     private readonly getNextActionNumber: () => number;
 
     // each ActionWindow will use this handler to indicate if the window was passed or not
-    private readonly passStatusHandler = (passed: boolean) => this.game.prevActionPhasePlayerPassed = passed;
+    private readonly passStatusHandler = (passed: boolean) => {
+        this.game.consecutivePassCount = passed ? this.game.consecutivePassCount + 1 : 0;
+        return this.game.prevActionPhasePlayerPassed = passed;
+    };
 
     public constructor(
         game: Game,
@@ -58,6 +61,7 @@ export class ActionPhase extends Phase {
         }
 
         this.game.prevActionPhasePlayerPassed = false;
+        this.game.consecutivePassCount = 0;
     }
 
     private queueNextAction(actionNumber: number) {
@@ -65,6 +69,9 @@ export class ActionPhase extends Phase {
         // resolved, so no reference can legitimately ask for last known information any more.
         // Holding records past here would silently serve stale data (D-20).
         this.game.lkiRegistry.flushRecords();
+
+        // the game log from here to the next action is this player's action
+        this.game.actionLog.begin(this.game.actionPhaseActivePlayer);
 
         this.game.queueStep(new ActionWindow(
             this.game,
@@ -78,11 +85,24 @@ export class ActionPhase extends Phase {
     }
 
     private rotateActiveQueueNextAction() {
+        this.game.actionLog.finish();
+
         // breaks the action loop if both players have passed
         this.game.queueSimpleStep(() => {
+            // Doubles: the active player left the action to their teammate, so the turn stays with the team
+            if (this.game.resolveTeammateHandoff()) {
+                return;
+            }
+
             const activePlayer = this.game.getActivePlayer();
             if (activePlayer && activePlayer.hasOngoingEffect(EffectName.AdditionalAction)) {
                 activePlayer.removeOngoingEffects(EffectName.AdditionalAction);
+
+                // in a multiplayer game the additional action is lost if the player has left the phase for good
+                // (claimed a counter, CR 12.5.3) or been eliminated in the meantime
+                if (this.game.isMultiplayer && (activePlayer.passedActionPhase || activePlayer.eliminated)) {
+                    this.game.rotateActivePlayer();
+                }
             } else {
                 this.game.rotateActivePlayer();
             }
@@ -96,16 +116,18 @@ export class ActionPhase extends Phase {
     }
 
     private tearDownActionPhase() {
+        this.game.actionLog.finish();
         for (const player of this.game.getPlayers()) {
             player.cleanupFromActionPhase();
         }
         this.game.isInitiativeClaimed = false;
-        if (this.game.format === SwuGameFormat.FauxSuns) {
+        if (this.game.isCounterFormat) {
             this.game.isPlanCounterClaimed = false;
             this.game.isBlastCounterClaimed = false;
             this.game.planCounterClaimedByPlayer = null;
             this.game.blastCounterClaimedByPlayer = null;
         }
         this.game.prevActionPhasePlayerPassed = null;
+        this.game.consecutivePassCount = 0;
     }
 }

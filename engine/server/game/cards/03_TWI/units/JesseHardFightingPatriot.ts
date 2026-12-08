@@ -13,9 +13,10 @@ export default class JesseHardFightingPatriot extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'An opponent creates 2 Battle Droid tokens.',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.createBattleDroid((context) => ({
                 amount: 2,
-                target: context.player.opponent
+                target: context.opponent
             }))
         });
     }

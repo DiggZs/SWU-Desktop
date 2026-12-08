@@ -24,7 +24,7 @@ export default class TempleOfDestruction extends BaseCard {
     }
 
     private dealtThreeBaseDamage (event: any, context: AbilityContext) {
-        if (event.damageSource.player !== context.player) {
+        if (!context.player.isFriendlyTo(event.damageSource.player)) {
             return false;
         }
 
@@ -32,7 +32,7 @@ export default class TempleOfDestruction extends BaseCard {
             return false;
         }
 
-        if (event.card.controller === context.player) {
+        if (context.player.isFriendlyTo(event.card.controller)) {
             return false;
         }
 

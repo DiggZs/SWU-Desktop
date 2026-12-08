@@ -18,7 +18,7 @@ export default class LukeSkywalkerAnsweringTheCall extends NonLeaderUnitCard {
                     condition: (context) => context.player.getArenaUnits().length >= 4,
                     onTrue: abilityHelper.immediateEffects.damage((context) => ({
                         amount: 3,
-                        target: context.player.opponent.getArenaUnits()
+                        target: context.player.getEnemyArenaUnits()
                     }))
                 })
         });

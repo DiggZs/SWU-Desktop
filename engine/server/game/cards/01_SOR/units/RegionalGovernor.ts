@@ -22,7 +22,7 @@ export default class RegionalGovernor extends NonLeaderUnitCard {
                 title: `While this unit is in play, opponents can't play ${thenContext.select}`,
                 immediateEffect: AbilityHelper.immediateEffects.playerLastingEffect((context) => ({
                     duration: Duration.WhileSourceInPlay,
-                    target: context.player.opponent,
+                    target: context.player.opponents,
                     effect: AbilityHelper.ongoingEffects.playerCannot({
                         cannot: AbilityRestriction.Play,
                         restrictedActionCondition: (context) => context.ability.card.title === thenContext.select,

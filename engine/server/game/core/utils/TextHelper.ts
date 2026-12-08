@@ -67,6 +67,10 @@ export namespace TextHelper {
     export function Raid(amount: number) {
         return keyword({ keyword: KeywordName.Raid, amount });
     }
+    /** The display representation of the Bolster keyword, stylized on the client side */
+    export function Bolster(amount: number) {
+        return keyword({ keyword: KeywordName.Bolster, amount });
+    }
     /** The display representation of the Restore keyword, stylized on the client side */
     export function Restore(amount: number) {
         return keyword({ keyword: KeywordName.Restore, amount });

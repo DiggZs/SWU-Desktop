@@ -26,9 +26,9 @@ export default class TalzinsShuttleMysteriousArrival extends NonLeaderUnitCard {
             targetResolver: {
                 cardTypeFilter: WildcardCardType.Unit,
                 immediateEffect: abilityHelper.immediateEffects.conditional({
-                    condition: (context) => this.cardsPlayedThisPhaseWatcher.getCardsPlayed((entry) =>
-                        entry.playedBy === context.player.opponent
-                    ).length >= 2,
+                    condition: (context) => context.player.opponents.some((opponent) =>
+                        this.cardsPlayedThisPhaseWatcher.getCardsPlayed((entry) => entry.playedBy === opponent).length >= 2
+                    ),
                     onTrue: abilityHelper.immediateEffects.giveWeakness({ amount: 2 })
                 })
             }

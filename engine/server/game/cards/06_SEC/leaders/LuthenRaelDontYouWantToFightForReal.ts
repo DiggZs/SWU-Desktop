@@ -18,7 +18,7 @@ export default class LuthenRaelDontYouWantToFightForReal extends LeaderUnitCard 
             title: 'Deal 1 damage to a unit or base',
             when: {
                 onCardDefeated: (event, context) =>
-                    event.card.controller === context.player &&
+                    context.player.isFriendlyTo(event.card.controller) &&
                     event.card.isUnit() &&
                     event.card.isInPlay() &&
                     event.card.isAttacking()
@@ -39,7 +39,7 @@ export default class LuthenRaelDontYouWantToFightForReal extends LeaderUnitCard 
             title: 'Deal 2 damage to a unit or base',
             when: {
                 onCardDefeated: (event, context) =>
-                    event.card.controller === context.player &&
+                    context.player.isFriendlyTo(event.card.controller) &&
                     event.card.isUnit() &&
                     event.card.isInPlay() &&
                     event.card.isAttacking()

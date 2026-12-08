@@ -15,6 +15,9 @@ export interface IStep {
     isComplete?(): boolean;
     postRollbackOperations?(): void;
 
+    /** Drops any triggered abilities of `player` still waiting to resolve in this step (player elimination, CR 11.3.1) */
+    dropPendingTriggersForPlayer?(player: Player): void;
+
     /**
      * Resolve the pipeline step
      * @returns {boolean} True if step has finished resolving upon return, false if it has not (typically because new steps have been queued that need to be resolved first)

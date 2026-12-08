@@ -29,7 +29,7 @@ export default class ResoluteUnderAnakinsCommand extends NonLeaderUnitCard {
                 cardTypeFilter: WildcardCardType.Unit,
                 immediateEffect: AbilityHelper.immediateEffects.damage((context) => ({
                     amount: 2,
-                    target: context.player.opponent.getArenaUnits({ condition: (card) => card.isUnit() && card.title === context.target.title })
+                    target: context.player.getEnemyArenaUnits({ condition: (card) => card.isUnit() && card.title === context.target.title })
                 })),
             }
         });

@@ -16,7 +16,7 @@ export default class LandingPad extends UpgradeCard {
             title: 'Friendly space units get +1/+0',
             gainCondition: (context) => context.source.parentCard?.isBase(),
             matchTarget: (card, context) =>
-                card.controller === context.player && card.isUnit() && card.zoneName === ZoneName.SpaceArena,
+                context.player.isFriendlyTo(card.controller) && card.isUnit() && card.zoneName === ZoneName.SpaceArena,
             ongoingEffect: abilityHelper.ongoingEffects.modifyStats({ power: 1, hp: 0 })
         });
     }

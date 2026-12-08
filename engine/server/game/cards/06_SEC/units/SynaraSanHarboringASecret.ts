@@ -13,7 +13,7 @@ export default class SynaraSanHarboringASecret extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, abilityHelper: IAbilityHelper) {
         registrar.addOnAttackAbility({
             title: 'For each friendly unit, ready a friendly resource',
-            immediateEffect: abilityHelper.immediateEffects.readyResources((context) => ({ amount: context.player.getArenaUnits().length }))
+            immediateEffect: abilityHelper.immediateEffects.readyResources((context) => ({ amount: context.player.getFriendlyArenaUnits().length }))
         });
     }
 }

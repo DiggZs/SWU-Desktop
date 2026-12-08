@@ -13,11 +13,12 @@ export default class RemnantLookouts extends NonLeaderUnitCard {
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
             title: 'Look at an opponent\'s hand',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.lookAtAndSelectCard((context) => ({
-                target: context.player.opponent.hand,
+                target: context.opponent.hand,
                 immediateEffect: AbilityHelper.immediateEffects.sequential([
                     AbilityHelper.immediateEffects.discardSpecificCard(),
-                    AbilityHelper.immediateEffects.draw((context) => ({ target: context.player.opponent }))
+                    AbilityHelper.immediateEffects.draw((context) => ({ target: context.opponent }))
                 ])
             }))
         });

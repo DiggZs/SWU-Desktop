@@ -1,8 +1,11 @@
 import type { IAbilityHelper } from '../../../AbilityHelper';
+import type { AbilityContext } from '../../../core/ability/AbilityContext';
 import type { IBasicAbilityRegistrar, ILeaderUnitAbilityRegistrar, ILeaderUnitLeaderSideAbilityRegistrar } from '../../../core/card/AbilityRegistrationInterfaces';
 import type { ILeaderUnitCard } from '../../../core/card/LeaderUnitCard';
 import { LeaderUnitCard } from '../../../core/card/LeaderUnitCard';
 import { PhaseName, TargetMode } from '../../../core/Constants';
+import type { Player } from '../../../core/Player';
+import type { IChoicesInterface } from '../../../TargetInterfaces';
 
 export default class GrandAdmiralThrawnPatientAndInsightful extends LeaderUnitCard {
     protected override getImplementationId() {
@@ -21,14 +24,7 @@ export default class GrandAdmiralThrawnPatientAndInsightful extends LeaderUnitCa
             targetResolver: {
                 mode: TargetMode.Select,
                 showUnresolvable: true,
-                choices: {
-                    ['Reveal the top card of your deck']: AbilityHelper.immediateEffects.reveal((context) => ({
-                        target: context.player.getTopCardOfDeck(),
-                    })),
-                    ['Reveal the top card of the opponent\'s deck']: AbilityHelper.immediateEffects.reveal((context) => ({
-                        target: context.player.opponent.getTopCardOfDeck(),
-                    }))
-                }
+                choices: (context) => this.buildRevealChoices(context, AbilityHelper)
             },
             ifYouDo: (ifYouDoContext) => ({
                 title: 'Exhaust a unit that costs the same as or less than the revealed card',
@@ -49,14 +45,7 @@ export default class GrandAdmiralThrawnPatientAndInsightful extends LeaderUnitCa
             targetResolver: {
                 mode: TargetMode.Select,
                 showUnresolvable: true,
-                choices: {
-                    ['Reveal the top card of your deck']: AbilityHelper.immediateEffects.reveal((context) => ({
-                        target: context.player.getTopCardOfDeck(),
-                    })),
-                    ['Reveal the top card of the opponent\'s deck']: AbilityHelper.immediateEffects.reveal((context) => ({
-                        target: context.player.opponent.getTopCardOfDeck(),
-                    }))
-                }
+                choices: (context) => this.buildRevealChoices(context, AbilityHelper)
             },
             ifYouDo: (ifYouDoContext) => ({
                 title: 'Exhaust a unit that costs the same as or less than the revealed card',
@@ -75,18 +64,37 @@ export default class GrandAdmiralThrawnPatientAndInsightful extends LeaderUnitCa
                 onPhaseStarted: (event) => event.phase === PhaseName.Action
             },
             immediateEffect: AbilityHelper.immediateEffects.lookAt((context) => {
-                const ownTopCard = context.player.getTopCardOfDeck();
-                const opponentTopCard = context.player.opponent.getTopCardOfDeck();
-
                 const target = [];
                 const displayTextByCardUuid = new Map<string, string>();
 
-                this.checkAddTopCard(ownTopCard, 'Yourself', target, displayTextByCardUuid);
-                this.checkAddTopCard(opponentTopCard, 'Opponent', target, displayTextByCardUuid);
+                this.checkAddTopCard(context.player.getTopCardOfDeck(), 'Yourself', target, displayTextByCardUuid);
+                for (const opponent of context.player.opponents) {
+                    const title = context.player.opponents.length === 1 ? 'Opponent' : opponent.name;
+                    this.checkAddTopCard(opponent.getTopCardOfDeck(), title, target, displayTextByCardUuid);
+                }
 
                 return { target, displayTextByCardUuid, useDisplayPrompt: true };
             })
         });
+    }
+
+    /** One "reveal the top card" option per player still in the game ("any player's deck") */
+    private buildRevealChoices(context: AbilityContext, AbilityHelper: IAbilityHelper): IChoicesInterface {
+        const choices: IChoicesInterface = {};
+        for (const player of [context.player, ...context.player.opponents]) {
+            choices[`Reveal the top card of ${this.deckOwnerText(player, context)} deck`] = AbilityHelper.immediateEffects.reveal(() => ({
+                target: player.getTopCardOfDeck(),
+            }));
+        }
+        return choices;
+    }
+
+    /** 'your' / 'the opponent's' with two players (unchanged prompt text), the player's name otherwise */
+    private deckOwnerText(player: Player, context: AbilityContext): string {
+        if (player === context.player) {
+            return 'your';
+        }
+        return context.player.opponents.length === 1 ? 'the opponent\'s' : `${player.name}'s`;
     }
 
     private checkAddTopCard(card, title, targetsList, displayTextByCardUuid) {

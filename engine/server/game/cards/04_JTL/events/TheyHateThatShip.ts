@@ -16,10 +16,11 @@ export default class TheyHateThatShip extends EventCard {
     public override setupCardAbilities(registrar: IEventAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.setEventAbility({
             title: 'An opponent creates 2 TIE Fighter tokens and readies them',
+            chooseOpponent: true,
             immediateEffect: AbilityHelper.immediateEffects.createTieFighter((context) => ({
                 entersReady: true,
                 amount: 2,
-                target: context.player.opponent
+                target: context.opponent
             })),
             then: {
                 title: `Play a ${TextHelper.Trait.Vehicle} unit from your hand. It costs ${TextHelper.resource(3)} less`,

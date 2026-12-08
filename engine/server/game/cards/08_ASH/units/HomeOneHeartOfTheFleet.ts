@@ -15,7 +15,7 @@ export default class HomeOneHeartOfTheFleet extends NonLeaderUnitCard {
             title: 'Heal all damage from each friendly unit',
             immediateEffect: AbilityHelper.immediateEffects.heal((context) => {
                 const healAmount = (card) => card.damage;
-                return { amount: healAmount, target: context.player.getArenaUnits() };
+                return { amount: healAmount, target: context.player.getFriendlyArenaUnits() };
             }),
         });
     }

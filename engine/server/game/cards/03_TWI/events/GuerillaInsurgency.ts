@@ -1,7 +1,7 @@
 import type { IAbilityHelper } from '../../../AbilityHelper';
 import { EventCard } from '../../../core/card/EventCard';
 import type { IEventAbilityRegistrar } from '../../../core/card/AbilityRegistrationInterfaces';
-import { GameStateChangeRequired, RelativePlayer, ZoneName } from '../../../core/Constants';
+import { GameStateChangeRequired, RelativePlayer, WildcardRelativePlayer, ZoneName } from '../../../core/Constants';
 
 export default class GuerillaInsurgency extends EventCard {
     protected override getImplementationId() {
@@ -24,15 +24,20 @@ export default class GuerillaInsurgency extends EventCard {
                     effectArgs: (context) => [context.player],
                     immediateEffect: AbilityHelper.immediateEffects.defeat()
                 }),
-                AbilityHelper.immediateEffects.selectCard({
-                    controller: RelativePlayer.Opponent,
-                    player: RelativePlayer.Opponent,
-                    zoneFilter: ZoneName.Resource,
-                    mustChangeGameState: GameStateChangeRequired.MustFullyResolve,
-                    activePromptTitle: 'Defeat a resource you control',
-                    effect: 'make {0} defeat a resource',
-                    effectArgs: (context) => [context.player.opponent],
-                    immediateEffect: AbilityHelper.immediateEffects.defeat()
+                // every other player chooses one of their own resources; while one does, they are context.opponent
+                AbilityHelper.immediateEffects.forEachOpponent({
+                    includeTeammate: true,
+                    innerSystem: AbilityHelper.immediateEffects.selectCard({
+                        controller: WildcardRelativePlayer.Any,
+                        player: RelativePlayer.Opponent,
+                        zoneFilter: ZoneName.Resource,
+                        cardCondition: (card, context) => card.controller === context.opponent,
+                        mustChangeGameState: GameStateChangeRequired.MustFullyResolve,
+                        activePromptTitle: 'Defeat a resource you control',
+                        effect: 'make {0} defeat a resource',
+                        effectArgs: (context) => [context.opponent],
+                        immediateEffect: AbilityHelper.immediateEffects.defeat()
+                    })
                 }),
                 AbilityHelper.immediateEffects.discardCardsFromOwnHand((context) => ({
                     target: context.game.getPlayers(),

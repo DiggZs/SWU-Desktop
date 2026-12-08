@@ -16,7 +16,7 @@ export default class YaddleAChanceToMakeThingsRight extends NonLeaderUnitCard {
         registrar.addOnAttackAbility({
             title: `Each other friendly ${TextHelper.Trait.Jedi} unit gains ${TextHelper.Restore(1)} for this phase`,
             immediateEffect: AbilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
-                target: context.player.getArenaUnits({ trait: Trait.Jedi, otherThan: context.source }),
+                target: context.player.getFriendlyArenaUnits({ trait: Trait.Jedi, otherThan: context.source }),
                 effect: AbilityHelper.ongoingEffects.gainKeyword({ keyword: KeywordName.Restore, amount: 1 })
             }))
         });

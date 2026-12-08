@@ -410,6 +410,13 @@ export class UserFactory {
             throw new Error(`Anonymous user id is not a valid UUID: '${String(id).substring(0, 64)}'`);
         }
 
+        // SWU Desktop: a local single-player install (LOCAL_PLAYER_NAMES=true, set by its launcher) has no accounts, so
+        // the person at the keyboard may pick the name they are shown under
+        const localName = typeof queryUser.username === 'string' ? queryUser.username.replace(/\s+/g, ' ').trim() : '';
+        if (process.env.LOCAL_PLAYER_NAMES === 'true' && localName.length > 0 && localName.length <= 20) {
+            return new AnonymousUser(id, localName, true);
+        }
+
         const username = AnonymousUser.usernameForId(id);
         if (queryUser.username !== username) {
             logger.info(`Auth Anon-creation: ignoring client-supplied username '${String(queryUser.username).substring(0, 64)}' for user ${id}`, { userId: id });

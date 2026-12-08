@@ -1,6 +1,6 @@
 import { EventCard } from '../../../core/card/EventCard';
 import type { IEventAbilityRegistrar } from '../../../core/card/AbilityRegistrationInterfaces';
-import { Trait, WildcardCardType } from '../../../core/Constants';
+import { Trait } from '../../../core/Constants';
 import type { IAbilityHelper } from '../../../AbilityHelper';
 import { TextHelper } from '../../../core/utils/TextHelper';
 import type { AbilityContext } from '../../../core/ability/AbilityContext';
@@ -25,18 +25,15 @@ export default class ExecuteOrder66 extends EventCard {
             then: (thenContext) => ({
                 title: 'For each unit defeated this way, its controller creates a Clone Trooper token.',
                 thenCondition: () => thenContext.resolvedEvents.length > 0,
-                immediateEffect: AbilityHelper.immediateEffects.simultaneous([
-                    this.createCloneTroopers(thenContext, thenContext.player, AbilityHelper),
-                    this.createCloneTroopers(thenContext, thenContext.player.opponent, AbilityHelper)
-                ])
+                immediateEffect: AbilityHelper.immediateEffects.simultaneous(
+                    [thenContext.player, ...thenContext.player.opponents].map((player) => this.createCloneTroopers(thenContext, player, AbilityHelper))
+                )
             })
         });
     }
 
-    private getJedisInPlay(context): Card[] {
-        const playerJedis = context.player.getArenaUnits({ trait: Trait.Jedi, type: WildcardCardType.Unit });
-        const opponentJedis = context.player.opponent.getArenaUnits({ trait: Trait.Jedi, type: WildcardCardType.Unit });
-        return playerJedis.concat(opponentJedis);
+    private getJedisInPlay(context: AbilityContext): Card[] {
+        return context.game.allArenas.getUnitCards({ trait: Trait.Jedi });
     }
 
     private createCloneTroopers(thenContext: AbilityContext<Card>, player: Player, AbilityHelper: IAbilityHelper) {

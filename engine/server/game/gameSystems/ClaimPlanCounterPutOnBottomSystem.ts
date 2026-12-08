@@ -1,5 +1,5 @@
 import type { AbilityContext } from '../core/ability/AbilityContext.js';
-import { DeckZoneDestination, EventName, RelativePlayer, SwuGameFormat, TargetMode, ZoneName } from '../core/Constants.js';
+import { DeckZoneDestination, EventName, RelativePlayer, TargetMode, ZoneName } from '../core/Constants.js';
 import type { IPlayerTargetSystemProperties } from '../core/gameSystem/PlayerTargetSystem.js';
 import { PlayerTargetSystem } from '../core/gameSystem/PlayerTargetSystem.js';
 import type { Player } from '../core/Player.js';
@@ -33,7 +33,7 @@ export class ClaimPlanCounterPutOnBottomSystem<TContext extends AbilityContext =
     }
 
     public override queueGenerateEventGameSteps(events: GameEvent[], context: TContext, additionalProperties: Partial<IClaimPlanCounterPutOnBottomProperties> = {}): void {
-        Contract.assertTrue(context.game.format === SwuGameFormat.FauxSuns, `${this.name} should only be created in the FauxSuns format, but this game's format is ${context.game.format}`);
+        Contract.assertTrue(context.game.isCounterFormat, `${this.name} should only be created in a Twin Suns format, but this game's format is ${context.game.format}`);
         super.queueGenerateEventGameSteps(events, context, additionalProperties);
     }
 

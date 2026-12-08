@@ -96,6 +96,8 @@ const DeckSelectionCard: React.FC<IDeckSelectionCardProps> = ({
     const [blockError, setBlockError] = useState(false);
 
     const opponentReady = opponentUser?.ready;
+    const otherUserCount = lobbyState ? lobbyState.users.filter((u: ILobbyUserProps) => u.id !== connectedPlayer).length : 0;
+    const openSeats = Math.max(0, (lobbyState?.maxPlayers ?? 2) - 1 - otherUserCount);
     const disableSettings = !owner || readyStatus || opponentReady;
 
     // ------------------------Additional functions------------------------//
@@ -550,12 +552,12 @@ const DeckSelectionCard: React.FC<IDeckSelectionCardProps> = ({
 
     return (
         <Card sx={styles.initiativeCardStyle}>
-            {!opponentUser ? (
-                // If opponent is null, show "Waiting for an opponent" UI
+            {openSeats > 0 ? (
+                // While a seat is open, show "Waiting for an opponent" UI
                 <CardContent sx={styles.setUpCard}>
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <Typography variant="h6" sx={{ marginTop: '6px' }}>
-                            Waiting for an opponent to join
+                            {openSeats > 1 ? `Waiting for ${openSeats} more players to join` : (otherUserCount > 0 ? 'Waiting for 1 more player to join' : 'Waiting for an opponent to join')}
                         </Typography>
                     </Box>
                     <Box sx={styles.boxStyle}>

@@ -14,7 +14,7 @@ export default class BoKatanKryzeRightPlaceRightTime extends NonLeaderUnitCard {
         registrar.addWhenPlayedAbility({
             title: 'Give each enemy unit -7/-0 for this phase',
             immediateEffect: abilityHelper.immediateEffects.forThisPhaseCardEffect((context) => ({
-                target: context.player.opponent.getArenaUnits(),
+                target: context.player.getEnemyArenaUnits(),
                 effect: abilityHelper.ongoingEffects.modifyStats({ power: -7, hp: -0 })
             }))
         });

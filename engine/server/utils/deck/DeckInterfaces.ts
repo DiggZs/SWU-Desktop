@@ -195,7 +195,7 @@ export interface IDeckValidationFailures {
     /** One or more cards exceed the per-card copy limit for this format. Each entry includes the card, the limit, and the actual count. */
     [DeckValidationFailureReason.TooManyCopiesOfCard]?: { card: ICardIdAndName; maxCopies: number; actualCopies: number }[];
 
-    /** SWUDB import only: a `secondleader` field was present in a deck submitted for a non-FauxSuns format. */
+    /** SWUDB import only: a `secondleader` field was present in a deck submitted for a format with a single leader. */
     [DeckValidationFailureReason.TooManyLeaders]?: boolean;
 
     /** A card's set code could not be found in the card database. Includes the unrecognized set code. */

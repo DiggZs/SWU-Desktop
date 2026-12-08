@@ -14,12 +14,13 @@ export default class ThermScissorpunchBoastfulGambler extends NonLeaderUnitCard 
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addTriggeredAbility({
             title: 'Reveal the top card of your deck and an opponent\'s deck',
+            chooseOpponent: true,
             when: {
                 onPhaseStarted: (event) => event.phase === PhaseName.Action
             },
             immediateEffect: AbilityHelper.immediateEffects.reveal((context) => {
                 const ownTopCard = context.player.getTopCardOfDeck();
-                const opponentTopCard = context.player.opponent.getTopCardOfDeck();
+                const opponentTopCard = context.opponent.getTopCardOfDeck();
                 const targets = [];
                 const displayTextByCardUuid = new Map<string, string>();
 

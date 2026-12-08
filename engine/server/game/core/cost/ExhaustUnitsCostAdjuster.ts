@@ -43,7 +43,9 @@ export class ExhaustUnitsCostAdjuster extends TargetedCostAdjuster {
                 doNotUseAdjusterButtonText: 'Pay cost normally',
                 eventName: EventName.OnExhaustUnitsToPayCost,
                 promptSuffix: 'to exhaust as if they were resources',
-                targetCondition: properties.canExhaustUnitCondition
+                targetCondition: properties.canExhaustUnitCondition,
+                // "Each friendly Droid unit": in Doubles, the teammate's too
+                targetsFriendlyUnits: true
             }
         );
 
@@ -104,7 +106,7 @@ export class ExhaustUnitsCostAdjuster extends TargetedCostAdjuster {
 
         Contract.assertNotNullLike(adjustSourceEntry, `Source card ${this.sourceCard.internalName} of ExhaustUnitsCostAdjuster not found in costAdjusterTargets`);
 
-        const maxTargetableUnits = this.sourcePlayer.getArenaUnits()
+        const maxTargetableUnits = this.sourcePlayer.getFriendlyArenaUnits()
             .filter((unit) => this.isTargetableForExhaust(unit, context))
             .length;
 

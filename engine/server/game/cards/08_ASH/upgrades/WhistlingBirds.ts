@@ -32,7 +32,7 @@ export default class WhistlingBirds extends UpgradeCard {
                     this.damageDealtThisPhaseWatcher.unitHasDealtCombatDamageToBaseThisAttack(context.source, context),
                 onTrue: AbilityHelper.immediateEffects.damage((context) => ({
                     amount: 2,
-                    target: context.player.opponent.getArenaUnits({
+                    target: context.event.attack.getDefendingPlayer().getArenaUnits({
                         // Use the attacker's LKI so we still resolve to the correct arena when
                         // the attacker has been defeated by combat damage in this same attack.
                         arena: context.event.attackerLastKnownInformation.arena

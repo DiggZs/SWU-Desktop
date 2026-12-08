@@ -11,6 +11,7 @@ import CardValueAdjuster from './CardValueAdjuster';
 import { DistributionEntry } from '@/app/_hooks/useDistributionPrompt';
 import { DamageCounterToken } from '@/app/_components/_sharedcomponents/_styledcomponents/damageCounterToken';
 import { useOngoingEffectHighlightSx } from '@/app/_contexts/OngoingEffectHighlight.context';
+import { useLastActionCardSx } from '@/app/_components/Gameboard/_subcomponents/LastAction/useActionLog';
 import UpgradeStrip from '@/app/_components/_sharedcomponents/Cards/UpgradeStrip';
 import { PopoverConfig, usePreviewCardPopover } from '@/app/_components/_sharedcomponents/Cards/GameCard/cardHooks';
 
@@ -51,6 +52,7 @@ const LeaderBaseCard: React.FC<ILeaderBaseCardProps> = ({
     const { sendGameMessage, connectedPlayer, getConnectedPlayerPrompt, distributionPromptData, gameState, hoveredChatCard } = useGame();
     const locale = useCardImageLocale();
     const highlightSx = useOngoingEffectHighlightSx(card?.uuid);
+    const lastActionSx = useLastActionCardSx(card?.uuid);
     const isMobilePortrait = useMediaQuery('(orientation: portrait) and (max-width:932px)');
     const isConnectedPlayer = !!card && card.controllerId === connectedPlayer;
     const popoverConfig: PopoverConfig = isMobilePortrait ? {
@@ -479,7 +481,7 @@ const LeaderBaseCard: React.FC<ILeaderBaseCardProps> = ({
             </Box>
 
             <Box
-                sx={isDeployed ? styles.deployedPlaceholder : [styles.card, highlightSx]}
+                sx={isDeployed ? styles.deployedPlaceholder : [styles.card, lastActionSx, highlightSx]}
                 onClick={handleClick}
                 aria-owns={previewOpen ? 'mouse-over-popover' : undefined}
                 aria-haspopup="true"

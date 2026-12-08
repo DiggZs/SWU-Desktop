@@ -26,11 +26,11 @@ export default class ItBindsAllThings extends EventCard {
                 title: `If you control a ${TextHelper.Trait.Force} unit, you may deal that much damage to another unit.`,
                 optional: true,
                 thenCondition: () => thenContext.player.isTraitInPlay(Trait.Force) &&
-                  thenContext.events[0].totalDistributed > 0,
+                  thenContext.events[0]?.totalDistributed > 0,
                 targetResolver: {
                     cardTypeFilter: WildcardCardType.Unit,
-                    cardCondition: (card) => card !== thenContext.events[0].card,
-                    immediateEffect: AbilityHelper.immediateEffects.damage({ amount: thenContext.events[0].totalDistributed }),
+                    cardCondition: (card) => card !== thenContext.events[0]?.card,
+                    immediateEffect: AbilityHelper.immediateEffects.damage({ amount: thenContext.events[0]?.totalDistributed ?? 0 }),
                 }
             })
         });
