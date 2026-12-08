@@ -19,7 +19,7 @@ local card images.
   zoom, F12 developer tools. Without `tools\app-window\node_modules\electron` the app opens in Edge as before.
 - **Stop:** close that window. The two local servers stop with it.
 - If something is left running: `tools\stop.cmd`.
-- To see what the launcher is doing: `Start SWU Desktop (with console).cmd`. Logs are in `logs\`.
+- To see what the launcher is doing: `start-with-console.cmd`. Logs are in `logs\`.
 
 ## Processor load
 
