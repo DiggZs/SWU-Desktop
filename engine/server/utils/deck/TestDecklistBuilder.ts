@@ -200,12 +200,13 @@ export function buildTestDecklist(deckValidator: DeckValidator, options: ITestDe
     }
 
     const candidates = deckValidator.getDeckbuildingCandidates(format, cardPool);
-    const leaders = options.shuffle ? shuffled(candidates.leaders) : candidates.leaders;
-    const bases = options.shuffle ? shuffled(candidates.bases) : candidates.bases;
-    const deckCards = options.shuffle ? shuffled(candidates.deckCards) : candidates.deckCards;
     if (!hasLeadersAndBase(candidates, rules)) {
         throw new Error(`No legal leader or base for ${format}/${cardPool}`);
     }
+
+    const leaders = options.shuffle ? shuffled(candidates.leaders) : candidates.leaders;
+    const bases = options.shuffle ? shuffled(candidates.bases) : candidates.bases;
+    const deckCards = options.shuffle ? shuffled(candidates.deckCards) : candidates.deckCards;
 
     const base = bases[0];
     const deckSize = deckValidator.getMinimumSideboardedDeckSize(base, format);

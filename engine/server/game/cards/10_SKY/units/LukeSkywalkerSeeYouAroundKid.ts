@@ -4,10 +4,6 @@ import { NonLeaderUnitCard } from '../../../core/card/NonLeaderUnitCard';
 import type { Arena } from '../../../core/Constants';
 import { PhaseName, TargetMode, ZoneName } from '../../../core/Constants';
 
-/**
- * Bolster 2 (the keyword is read from the card data). When Played: Choose an arena. Exhaust each other unit in that
- * arena. When the regroup phase starts: Defeat this unit.
- */
 export default class LukeSkywalkerSeeYouAroundKid extends NonLeaderUnitCard {
     protected override getImplementationId() {
         return {
@@ -18,13 +14,15 @@ export default class LukeSkywalkerSeeYouAroundKid extends NonLeaderUnitCard {
 
     public override setupCardAbilities(registrar: INonLeaderUnitAbilityRegistrar, AbilityHelper: IAbilityHelper) {
         registrar.addWhenPlayedAbility({
-            title: 'Choose an arena. Exhaust each other unit in that arena',
+            title: 'Exhaust each other unit in an arena',
             targetResolver: {
                 mode: TargetMode.Select,
                 activePromptTitle: 'Choose an arena',
+                // always offer both arenas, so the player can choose one with no units to exhaust
+                showUnresolvable: true,
                 choices: {
-                    ['Ground']: this.exhaustOthersIn(ZoneName.GroundArena, AbilityHelper),
-                    ['Space']: this.exhaustOthersIn(ZoneName.SpaceArena, AbilityHelper),
+                    ['Space']: this.exhaustOtherUnitsInArena(ZoneName.SpaceArena, AbilityHelper),
+                    ['Ground']: this.exhaustOtherUnitsInArena(ZoneName.GroundArena, AbilityHelper),
                 }
             }
         });
@@ -32,17 +30,15 @@ export default class LukeSkywalkerSeeYouAroundKid extends NonLeaderUnitCard {
         registrar.addTriggeredAbility({
             title: 'Defeat this unit',
             when: {
-                onPhaseStarted: (event) => event.phase === PhaseName.Regroup
+                onPhaseStarted: (context) => context.phase === PhaseName.Regroup
             },
-            immediateEffect: AbilityHelper.immediateEffects.defeat((context) => ({ target: context.source }))
+            immediateEffect: AbilityHelper.immediateEffects.defeat()
         });
     }
 
-    private exhaustOthersIn(arena: Arena, AbilityHelper: IAbilityHelper) {
+    private exhaustOtherUnitsInArena(arena: Arena, AbilityHelper: IAbilityHelper) {
         return AbilityHelper.immediateEffects.exhaust((context) => ({
-            target: context.game.getPlayers()
-                .flatMap((player) => player.getArenaUnits({ arena }))
-                .filter((unit) => unit !== context.source)
+            target: context.game.getPlayers().flatMap((player) => player.getArenaUnits({ arena, otherThan: context.source }))
         }));
     }
 }
