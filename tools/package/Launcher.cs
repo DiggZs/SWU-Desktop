@@ -1,5 +1,5 @@
 // "SWU Desktop.exe": starts the app from the folder this file is in, without a console window. It does what
-// "SWU Desktop.vbs" does (runs tools\launcher.js on the Node that comes with the app) as a program that can be
+// "SWU_Desktop.vbs" does (runs tools\launcher.js on the Node that comes with the app) as a program that can be
 // pinned and given a shortcut. Built by tools\package\build-package.js with the C# compiler that is part of Windows.
 // Written for that compiler (C# 5): no newer language features.
 //

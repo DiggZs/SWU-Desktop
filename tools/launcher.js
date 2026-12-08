@@ -3,7 +3,7 @@
 // Electron program, tools\app-window), and stops both again when that window is closed. Everything runs on this
 // computer; nothing is published anywhere.
 //
-//     tools\node26\node.exe tools\launcher.js            (normal start; "SWU Desktop.vbs" runs this without a console)
+//     tools\node26\node.exe tools\launcher.js            (normal start; "SWU_Desktop.vbs" runs this without a console)
 //     tools\node26\node.exe tools\launcher.js --no-window  (servers only: open http://localhost:3000 yourself)
 //     tools\node26\node.exe tools\launcher.js --dev-client (the client's development server, even when its build is current)
 //
