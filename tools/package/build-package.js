@@ -235,6 +235,16 @@ fs.writeFileSync(path.join(windowApp, 'package.json'), JSON.stringify(windowPack
 fs.rmSync(path.join(stageDir, 'tools', 'app-window', 'main.js'), { force: true });
 fs.rmSync(path.join(stageDir, 'tools', 'app-window', 'package.json'), { force: true });
 copyFile(path.join(root, 'README.md'), path.join(stageDir, 'README.md'));
+// the licences every copy must carry: SWU Desktop's, and the notices of what it is built on (Karabast's own LICENSE
+// files go with engine\ and client\ below, Node's and Electron's with their runtimes)
+for (const file of ['LICENSE', 'THIRD-PARTY-NOTICES.md']) {
+    copyFile(path.join(root, file), path.join(stageDir, file));
+}
+for (const required of [path.join(root, 'engine', 'LICENSE'), path.join(root, 'client', 'LICENSE')]) {
+    if (!fs.existsSync(required)) {
+        fail(`${path.relative(root, required)} is missing: Karabast's licence must ship with every copy`);
+    }
+}
 copyFolder(path.join(root, 'rules'), path.join(stageDir, 'rules'));
 
 console.log('  the game server');

@@ -5,8 +5,8 @@ Star Wars: Unlimited on this computer, against local AI players. Formats: Premie
 nothing is published anywhere.
 
 It is built on the open-source Karabast simulator (engine `forceteki`, client `forceteki-client`, both MIT),
-extended here with AI players, 3-4 player Twin Suns and 2 v 2 Doubles in the rules engine, a multiplayer table, and
-local card images.
+extended here with AI players, 3-4 player Twin Suns and 2 v 2 Doubles in the rules engine, a multiplayer table, a
+deck simulator and game history. See *Licence* at the end.
 
 ## Start and stop
 
@@ -386,4 +386,15 @@ Limits for hosting (`engine\simulator-settings.json`, read again on every reques
 - Card images: none that the app shows is missing. The image host has no in-play (cropped) picture for bases,
   leader fronts, upgrades and most tokens, but the app only uses that picture for units in an arena, and
   `tools/download-assets.js` no longer reports them as missing. The Force token is drawn from the client's own art.
-- The engine and client folders are git clones of the upstream projects with local changes. Do not push them.
+- The engine and client folders are Karabast's projects with SWU Desktop's changes, kept in this repository (its
+  first commit is Karabast's original code). `tools\karabast-update.cmd` takes Karabast's latest: it adds their files
+  unchanged to the branch `karabast` and merges them into the branch `karabast-update`, in a folder of its own
+  (`%USERPROFILE%\.swu-desktop\karabast-merge`); main is merged from there once it builds and its tests pass.
+
+## Licence
+
+SWU Desktop is licensed under the MIT License: see [LICENSE](LICENSE). It is built on Karabast's engine and client,
+also MIT licensed, whose licences stay in [engine/LICENSE](engine/LICENSE) and [client/LICENSE](client/LICENSE) and
+ship with every copy. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists everything the app is built on and
+ships with. Star Wars: Unlimited and its cards belong to Lucasfilm Ltd. and Fantasy Flight Games; this is an
+unofficial fan project.
