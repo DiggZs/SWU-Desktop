@@ -1,7 +1,7 @@
 'use client';
 import { Box, MenuItem, Typography, useMediaQuery, useTheme } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import React, { ChangeEvent, useState, useEffect } from 'react';
+import React, { ChangeEvent, useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation'
 import Grid from '@mui/material/Grid';
 import StyledTextField from '@/app/_components/_sharedcomponents/_styledcomponents/StyledTextField';
@@ -15,6 +15,7 @@ import { CardImageMissingOverlay, cardImageFillContainSx } from '@/app/_componen
 import AddDeckDialog from '@/app/_components/_sharedcomponents/DeckPage/AddDeckDialog';
 import ConfirmationDialog from '@/app/_components/_sharedcomponents/DeckPage/ConfirmationDialog';
 import { CardStyle, DisplayDeck } from '@/app/_components/_sharedcomponents/Cards/CardTypes';
+import { DeckRules, deckNameMatches, groupDecksByRules, useDeckRules } from '@/app/_hooks/useDeckRules';
 import {
     deleteDecks,
     removeDeckFromLocalStorage,
@@ -63,6 +64,15 @@ const sortByOptions: string[] = [
 const DeckPage: React.FC = () => {
     const [sortBy, setSortBy] = useState<string>('Favourites');
     const [decks, setDecks] = useState<DisplayDeck[]>([]);
+    const [deckSearch, setDeckSearch] = useState<string>('');
+
+    // the decks under a heading for each deck rules (normal first), narrowed to the names that match the search
+    const deckLinks = useMemo(() => decks.map((deck) => deck.deckLink), [decks]);
+    const deckRules = useDeckRules(deckLinks);
+    const deckGroups = useMemo(() => groupDecksByRules(
+        decks.filter((deck) => deckNameMatches(deck.metadata.name, deckSearch)),
+        (deck) => deck.deckLink, deckRules.rules, DeckRules.Normal, deckRules.checking
+    ), [decks, deckSearch, deckRules]);
     const [addDeckDialogOpen, setAddDeckDialogOpen] = useState<boolean>(false);
     const [selectedDecks, setSelectedDecks] = useState<string[]>([]); // Track selected decks
     const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false);
@@ -397,6 +407,24 @@ const DeckPage: React.FC = () => {
             marginTop: '2rem',
             fontSize: { xs: '1rem', md: 'inherit' },
         },
+        search:{
+            maxWidth: { xs: '9rem', md: '14rem' },
+            ml: { xs: '0px', md: '20px' },
+        },
+        groupTitle:{
+            width: '100%',
+            mt: '0.8rem',
+            mb: '0.2rem',
+            fontSize: '1rem',
+            fontWeight: 700,
+            textTransform: 'uppercase',
+            letterSpacing: '0.04em',
+            color: '#C0D5E5',
+        },
+        groupCount:{
+            fontWeight: 400,
+            ml: '0.3rem',
+        },
         addNewDeck:{
             width: { xs: 'auto', md: '350px' },
             ml: { xs: '0px', md: '40px' },
@@ -473,6 +501,14 @@ const DeckPage: React.FC = () => {
                             </MenuItem>
                         ))}
                     </StyledTextField>
+                    <StyledTextField
+                        sx={styles.search}
+                        type="search"
+                        value={deckSearch}
+                        placeholder="Search by name"
+                        onChange={(event: ChangeEvent<HTMLInputElement>) => setDeckSearch(event.target.value)}
+                        inputProps={{ 'aria-label': 'Search decks by name' }}
+                    />
                     <Box sx={styles.addNewDeck}>
                         <PreferenceButton variant={'standard'} sx={isMobile ? { fontSize: '14px', pt: '6px', pb: '6px', minWidth: '36px' } : {}} text={isMobile ? '+' : 'Add New Deck'} buttonFnc={() => setAddDeckDialogOpen(true)}/>
                     </Box>
@@ -488,73 +524,83 @@ const DeckPage: React.FC = () => {
                 </Box>
             </Box>
             <Grid container alignItems="center" spacing={1} sx={styles.gridContainer}>
-                {decks.length > 0 ? (
-                    decks.map((deck) => {
-                        const isSelected = selectedDecks.includes(deck.deckID);
-                        return (
-                            <Box
-                                key={deck.deckID}
-                                sx={styles.deckContainer(isSelected)}
-                                onClick={() => toggleDeckSelection(deck.deckID)}
-                            >
-                                {/* Favorite Icon */}
+                {decks.length > 0 && deckGroups.length === 0 && (
+                    <Typography variant="h3" sx={styles.noDecksMessage}>
+                        No deck name matches &quot;{deckSearch.trim()}&quot;.
+                    </Typography>
+                )}
+                {decks.length > 0 ? deckGroups.map((group) => (
+                    <React.Fragment key={group.key}>
+                        <Typography variant="h3" component="h2" sx={styles.groupTitle}>
+                            {group.label} <Box component="span" sx={styles.groupCount}>{group.decks.length}</Box>
+                        </Typography>
+                        {group.decks.map((deck) => {
+                            const isSelected = selectedDecks.includes(deck.deckID);
+                            return (
                                 <Box
-                                    component="span"
-                                    sx={styles.favoriteIcon}
-                                    onClick={(e) => toggleFavorite(deck.deckID, e)}
+                                    key={deck.deckID}
+                                    sx={styles.deckContainer(isSelected)}
+                                    onClick={() => toggleDeckSelection(deck.deckID)}
                                 >
-                                    {deck.favourite ? '★' : '☆'}
-                                </Box>
-                                {isSelected && (
-                                    <Box sx={styles.selectionCheckmark}>
-                                        <Typography sx={styles.checkmarkSymbol}>✓</Typography>
+                                    {/* Favorite Icon */}
+                                    <Box
+                                        component="span"
+                                        sx={styles.favoriteIcon}
+                                        onClick={(e) => toggleFavorite(deck.deckID, e)}
+                                    >
+                                        {deck.favourite ? '★' : '☆'}
                                     </Box>
-                                )}
-                                <Box sx={styles.leaderBaseHolder}>
-                                    <Box sx={styles.CardSetContainerStyle}>
-                                        <Box>
-                                            <DeckSummaryCardTile
-                                                cardId={deck.base.id}
-                                                boxGeneralStyling={styles.boxGeneralStyling}
-                                            />
+                                    {isSelected && (
+                                        <Box sx={styles.selectionCheckmark}>
+                                            <Typography sx={styles.checkmarkSymbol}>✓</Typography>
                                         </Box>
-                                        <Box sx={{ ...styles.parentBoxStyling, left: '-15px', top: '26px' }}>
-                                            <DeckSummaryCardTile
-                                                cardId={deck.leader.id}
-                                                cardStyle={CardStyle.PlainLeader}
-                                                boxGeneralStyling={styles.boxGeneralStyling}
-                                            />
-                                        </Box>
-                                    </Box>
-                                </Box>
-                                <Box sx={styles.deckMetaContainer}>
-                                    <Typography sx={styles.deckTitle} variant="h3">
-                                        {deck.metadata.name}
-                                    </Typography>
-                                    {deck.source && (
-                                        <Typography
-                                            sx={{
-                                                ...styles.sourceTag,
-                                                ...getDeckSourceStyle(deck.source)
-                                            }}
-                                            onClick={(e) => handleRedirect(deck.deckLink, e)}
-                                        >
-                                            {deck.source.toUpperCase()}
-                                        </Typography>
                                     )}
-                                    <Box sx={styles.viewDeckButton} onClick={(e) => e.stopPropagation()}>
-                                        <PreferenceButton
-                                            variant="standard"
-                                            text="View Deck"
-                                            sx={{ fontSize: '1rem', padding:'0.5rem' }}
-                                            buttonFnc={() => handleViewDeck(deck.deckID)}
-                                        />
+                                    <Box sx={styles.leaderBaseHolder}>
+                                        <Box sx={styles.CardSetContainerStyle}>
+                                            <Box>
+                                                <DeckSummaryCardTile
+                                                    cardId={deck.base.id}
+                                                    boxGeneralStyling={styles.boxGeneralStyling}
+                                                />
+                                            </Box>
+                                            <Box sx={{ ...styles.parentBoxStyling, left: '-15px', top: '26px' }}>
+                                                <DeckSummaryCardTile
+                                                    cardId={deck.leader.id}
+                                                    cardStyle={CardStyle.PlainLeader}
+                                                    boxGeneralStyling={styles.boxGeneralStyling}
+                                                />
+                                            </Box>
+                                        </Box>
+                                    </Box>
+                                    <Box sx={styles.deckMetaContainer}>
+                                        <Typography sx={styles.deckTitle} variant="h3">
+                                            {deck.metadata.name}
+                                        </Typography>
+                                        {deck.source && (
+                                            <Typography
+                                                sx={{
+                                                    ...styles.sourceTag,
+                                                    ...getDeckSourceStyle(deck.source)
+                                                }}
+                                                onClick={(e) => handleRedirect(deck.deckLink, e)}
+                                            >
+                                                {deck.source.toUpperCase()}
+                                            </Typography>
+                                        )}
+                                        <Box sx={styles.viewDeckButton} onClick={(e) => e.stopPropagation()}>
+                                            <PreferenceButton
+                                                variant="standard"
+                                                text="View Deck"
+                                                sx={{ fontSize: '1rem', padding:'0.5rem' }}
+                                                buttonFnc={() => handleViewDeck(deck.deckID)}
+                                            />
+                                        </Box>
                                     </Box>
                                 </Box>
-                            </Box>
-                        );
-                    })
-                ) : (
+                            );
+                        })}
+                    </React.Fragment>
+                )) : (
                     <Typography variant="h3" sx={styles.noDecksMessage}>
                         No decks found. Add a deck to get started!
                     </Typography>

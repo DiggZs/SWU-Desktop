@@ -5,6 +5,7 @@ import { parseInputAsDeckData } from '@/app/_utils/checkJson';
 import { getUserPayload } from '@/app/_utils/ServerAndLocalStorageUtils';
 import { IUser } from '@/app/_contexts/UserTypes';
 import { IErrorFooterLink } from '@/app/_hooks/useDeckErrors';
+import { rememberDeckRules } from '@/app/_hooks/useDeckRules';
 import { IDeckValidationFailures } from '@/app/_validators/DeckValidation/DeckValidationTypes';
 import { autoStartKey } from './localHomeTheme';
 
@@ -134,6 +135,7 @@ export const resolveDeckInputAsync = async (input: string, who: string): Promise
         if (!deckData) {
             throw new Error('No deck data');
         }
+        rememberDeckRules(input, deckData);
         return deckData;
     } catch (error) {
         throw deckProblem(error, who);

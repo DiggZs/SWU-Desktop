@@ -10,7 +10,8 @@ import { useDeckManagement } from '@/app/_hooks/useDeckManagement';
 import { useDeckErrors } from '@/app/_hooks/useDeckErrors';
 import { ErrorModal } from '@/app/_components/_sharedcomponents/Error/ErrorModal';
 import { CardStyle, IServerCardData, StoredDeck } from '@/app/_components/_sharedcomponents/Cards/CardTypes';
-import { AiDifficultyLabels, GamesToWinMode } from '@/app/_constants/constants';
+import { AiDifficultyLabels, GamesToWinMode, SwuGameFormat } from '@/app/_constants/constants';
+import { DeckRules, deckNameMatches, groupDecksByRules, useDeckRules } from '@/app/_hooks/useDeckRules';
 import { IDeckCard } from '@/app/_utils/fetchDeckData';
 import { saveDeckToLocalStorage, saveDeckToServer } from '@/app/_utils/ServerAndLocalStorageUtils';
 import { s3CardImageURL } from '@/app/_utils/s3Utils';
@@ -115,6 +116,7 @@ const DeckScreen: React.FC = () => {
     const [linkDrafts, setLinkDrafts] = useState<Record<string, string>>({});
     const [keptLinks, setKeptLinks] = useState<string[]>([]);
     const [isStarting, setIsStarting] = useState(false);
+    const [deckSearch, setDeckSearch] = useState('');
     const [zoom, setZoom] = useState<{ anchor: HTMLElement; url: string } | null>(null);
     const zoomTimer = useRef<number | undefined>(undefined);
     const reading = useRef(new Set<string>());
@@ -156,6 +158,15 @@ const DeckScreen: React.FC = () => {
         }
         return setup?.seats[id]?.deck ?? { source: SeatDeckSource.Mirror };
     }, [setup, yourChoice]);
+
+    // My decks under a heading for each deck rules, the table's own first, narrowed to the names that match the search
+    const savedDeckLinks = useMemo(() => savedDecks.map((deck) => deck.deckLink), [savedDecks]);
+    const deckRules = useDeckRules(savedDeckLinks);
+    const savedDeckGroups = useMemo(() => {
+        const tableRules = setup?.format === SwuGameFormat.TwinSuns || setup?.format === SwuGameFormat.FauxSuns ? DeckRules.TwinSuns : DeckRules.Normal;
+        const matching = savedDecks.filter((deck) => deckNameMatches(deck.name, deckSearch));
+        return groupDecksByRules(matching, (deck) => deck.deckLink, deckRules.rules, tableRules, deckRules.checking);
+    }, [savedDecks, deckSearch, deckRules, setup?.format]);
 
     const savedDeckOf = useCallback((choice: ISeatDeckChoice): StoredDeck | undefined => (
         choice.source === SeatDeckSource.Saved ? savedDecks.find((deck) => deck.deckID === choice.savedDeckID) : undefined
@@ -591,24 +602,43 @@ const DeckScreen: React.FC = () => {
                                     No decks kept yet. Use Deck link to paste one from swudb.com or swustats.net, then keep it.
                                 </Typography>
                             )}
+                            {savedDecks.length > 0 && (
+                                <InputBase
+                                    sx={{ ...homeStyles.input, marginBottom: '0.6rem' }}
+                                    value={deckSearch}
+                                    onChange={(event) => setDeckSearch(event.target.value)}
+                                    placeholder="Search my decks by name"
+                                    inputProps={{ 'aria-label': 'Search my decks by name', type: 'search' }}
+                                />
+                            )}
+                            {savedDecks.length > 0 && savedDeckGroups.length === 0 && (
+                                <Typography sx={{ ...homeStyles.hint, marginTop: 0 }}>No deck name matches &quot;{deckSearch.trim()}&quot;.</Typography>
+                            )}
                             <Box sx={styles.deckList}>
-                                {savedDecks.map((deck) => {
-                                    const isChosen = deck.deckID === choice.savedDeckID;
-                                    return (
-                                        <ButtonBase
-                                            key={deck.deckID}
-                                            sx={homeStyles.deckRow(isChosen)}
-                                            onClick={() => setChoice(seat.id, { source: SeatDeckSource.Saved, savedDeckID: deck.deckID })}
-                                            aria-pressed={isChosen}
-                                        >
-                                            <Box sx={homeStyles.deckArt} aria-hidden="true">
-                                                <Box sx={{ ...homeStyles.deckArtCard, left: '1.1rem', backgroundImage: `url(${imageUrl(deck.base.id)})` }} />
-                                                <Box sx={{ ...homeStyles.deckArtCard, left: 0, backgroundImage: `url(${imageUrl(deck.leader.id, CardStyle.PlainLeader)})` }} />
-                                            </Box>
-                                            <Typography sx={homeStyles.deckName}>{deck.name}</Typography>
-                                        </ButtonBase>
-                                    );
-                                })}
+                                {savedDeckGroups.map((group) => (
+                                    <Box key={group.key} component="section" aria-label={group.label} sx={styles.deckGroup}>
+                                        <Typography component="h3" sx={styles.deckGroupTitle}>
+                                            {group.label} <Box component="span" sx={styles.deckGroupCount}>{group.decks.length}</Box>
+                                        </Typography>
+                                        {group.decks.map((deck) => {
+                                            const isChosen = deck.deckID === choice.savedDeckID;
+                                            return (
+                                                <ButtonBase
+                                                    key={deck.deckID}
+                                                    sx={homeStyles.deckRow(isChosen)}
+                                                    onClick={() => setChoice(seat.id, { source: SeatDeckSource.Saved, savedDeckID: deck.deckID })}
+                                                    aria-pressed={isChosen}
+                                                >
+                                                    <Box sx={homeStyles.deckArt} aria-hidden="true">
+                                                        <Box sx={{ ...homeStyles.deckArtCard, left: '1.1rem', backgroundImage: `url(${imageUrl(deck.base.id)})` }} />
+                                                        <Box sx={{ ...homeStyles.deckArtCard, left: 0, backgroundImage: `url(${imageUrl(deck.leader.id, CardStyle.PlainLeader)})` }} />
+                                                    </Box>
+                                                    <Typography sx={homeStyles.deckName}>{deck.name}</Typography>
+                                                </ButtonBase>
+                                            );
+                                        })}
+                                    </Box>
+                                ))}
                             </Box>
                         </>
                     )}
@@ -855,11 +885,27 @@ const styles = {
     deckList: {
         display: 'flex',
         flexDirection: 'column',
-        gap: '0.45rem',
+        gap: '0.9rem',
         maxHeight: '26rem',
         overflowY: 'auto',
         paddingRight: '0.25rem',
         scrollbarWidth: 'thin',
+    },
+    deckGroup: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '0.45rem',
+    },
+    deckGroupTitle: {
+        fontSize: '0.85rem',
+        fontWeight: 700,
+        textTransform: 'uppercase',
+        letterSpacing: '0.04em',
+        color: homeColors.textDim,
+    },
+    deckGroupCount: {
+        fontWeight: 400,
+        marginLeft: '0.3rem',
     },
     iconButton: {
         display: 'inline-flex',

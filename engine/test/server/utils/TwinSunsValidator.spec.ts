@@ -242,3 +242,22 @@ describe('FauxSuns deck validation', function () {
         });
     });
 });
+
+// Twin Suns itself (3-4 players) keeps the same deck rules as Faux Suns: 80 cards at least, one copy of each card,
+// two leaders. Checked for both card pools, since a Twin Suns game is usually set up with the Unlimited pool.
+for (const cardPool of [CardPool.Current, CardPool.Unlimited]) {
+    describe(`TwinSuns deck validation (${cardPool} card pool)`, function () {
+        let validator: DeckValidator;
+        let cardDataGetter: UnitTestCardDataGetter;
+
+        beforeAll(async function () {
+            ({ validator, cardDataGetter } = await createPreviewValidatorSetup());
+        });
+
+        registerCommonDeckRuleTests(() => ({ validator, cardDataGetter, leader: HEROISM_LEADER_1, base: BASE, secondLeader: HEROISM_LEADER_2 }), {
+            format: SwuGameFormat.TwinSuns,
+            cardPool,
+            legalSets: getLegalSetCodes(SwuGameFormat.TwinSuns, CardPool.Current),
+        });
+    });
+}
