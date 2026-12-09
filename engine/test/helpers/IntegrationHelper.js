@@ -280,6 +280,8 @@ global.undoIt = function(expectation, assertion, timeout) {
         // Chat isn't part of the rollback snapshot, so restore it to the start-of-test state captured
         // alongside the snapshot (see the buildStartOfTestSnapshot call sites).
         context.game.gameChat.messages = (snapshotUtils.startOfTestChatMessages ?? []).slice();
+        // SWU Desktop: the action log points into the chat log, which is shorter again now: start it afresh from here
+        context.game.actionLog.resetForRollback();
 
         context.undoReplayInProgress = true;
         await assertion();
@@ -319,6 +321,8 @@ global.undoFit = function(expectation, assertion, timeout) {
         }
 
         context.game.gameChat.messages = (snapshotUtils.startOfTestChatMessages ?? []).slice();
+        // SWU Desktop: the action log points into the chat log, which is shorter again now: start it afresh from here
+        context.game.actionLog.resetForRollback();
 
         context.undoReplayInProgress = true;
         await assertion();
