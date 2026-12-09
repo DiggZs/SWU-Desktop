@@ -6,6 +6,7 @@ const Settings = require('../../server/Settings.js');
 const TestSetupError = require('./TestSetupError.js');
 // SWU Desktop: the app reads the card data it downloaded from FFG (tools/card-data.js); tests read test/json
 const cardDataDir = process.env.SWU_CARD_DATA_DIR ? require('path').resolve(process.env.SWU_CARD_DATA_DIR) : '../json';
+
 const allNonLeaderCardTitles = require(`${cardDataDir}/_allNonLeaderCardTitles.json`);
 const playableCardTitles = require(`${cardDataDir}/_playableCardTitles.json`);
 const Util = require('./Util.js');
