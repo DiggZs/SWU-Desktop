@@ -182,14 +182,22 @@ cannot see.
   about 6 two-player games in 10 (39 of 64), about 3 Doubles games in 4 for a Hard team (16 of 21), and in
   four-player Twin Suns, where an equal player wins 1 game in 4, a lone Hard among three Normal players won
   14 of 32 and a lone Normal among three Hard players 2 of 24. Looking further ahead is worth less than it
-  sounds in a two-player game, because neither level can plan against the cards you have not shown.
-- **What it knows about your cards.** Neither level is told your deck list, and neither sees your hand, your
-  deck or your face-down resources: in its private copy those are blank stand-in cards that you are never
-  assumed to play. **Normal** therefore plans only against what is on the table: your units, upgrades, leader
-  and base. **Hard** also remembers every card of yours it has seen (played, discarded, revealed, or shown to
-  it by an effect). A card it watched go back to your hand it expects you to still hold, and since a deck runs
-  up to three copies of a card it expects further copies of the cards you have already shown to be somewhere
-  in your hand, deck or resources. It never learns anything you have not shown.
+  sounds in a two-player game, because the cards you have not shown cannot be planned against for certain.
+- **What it knows about your cards.** Like a player who knows the decks of the format, the AI knows your deck
+  list (which cards, how many copies), but neither level sees your hand, your deck order or your face-down
+  resources, unless a card's ability shows them. In its private copy those places hold blank stand-in cards
+  that you are never assumed to play. **Normal** therefore plans only against what is on the table: your
+  units, upgrades, leader and base. **Hard** also remembers every card of yours it has seen (played,
+  discarded, revealed, or shown to it by an effect). A card it watched go back to your hand it expects you to
+  still hold, and it expects further copies of the cards you have already shown to be somewhere in your hand,
+  deck or resources. It then checks its 3 best moves again (with a quarter of its thinking time) against the
+  hand you likely hold: of the cards of your list it cannot see, a random handful left your deck, and of
+  those you put down as resources, round by round, the ones you would miss least with the resources you had
+  then (expensive cards and spare copies early); the rest is your hand, which so leans to the cards that fit
+  your curve. In that check you play those cards as you see fit, and it takes the move that does best across
+  both looks. It changed Hard's pick in about 1 decision in 7, and in Hard against Hard without it (copies of
+  the same deck on the Premier bench lists, both seat orders) it won 43 of 80 games: too few to call it
+  stronger, though it costs no extra time. `BOT_HAND_GUESSES=false` switches it off.
 - **Its own deck.** Both levels know their own deck list and use it for odds: they mulligan a hand in the bottom
   third of the hands their deck deals, and when choosing a resource they weigh the chance of drawing a cheaper
   play against keeping the card. A hand is rated by what it can play in each of the first rounds, units first:
@@ -212,6 +220,19 @@ cannot see.
   of 24 games (too few games to call it stronger).
   `BOT_ENTRY_VALUE=false` switches it off (`BOT_AUTOPLAY_ENTRY_VALUE` sets it for the client's seat alone in
   self-play).
+- **Attacking before an attack can be taken away.** An attack left until later is one the opponent can take away
+  first, by defeating or bouncing the unit before it attacks. Each move the AI considers is charged for the base
+  damage its still-ready units put at risk until their attacks, by the chance each is taken off first: from the
+  board at both levels (an enemy ready unit in the same arena that would defeat it in an attack; a Shield or a
+  friendly Sentinel in the way keeps it safe), and at Hard also from your deck list (the chance your hand holds
+  removal that would take it off and that your ready resources pay for, read from each event's own words: defeat,
+  return to hand, or deal enough damage). Once every opponent has ended their round (taking the initiative ends it,
+  a plain pass does not), nothing is at risk and the order is free. By rule of thumb, which Normal falls back on
+  and which plays out the rest of the round in Hard's look-ahead, a unit that changes nothing as it arrives (no
+  When Played ability, Sentinel, Ambush or other text but When Defeated) waits for an attack worth making;
+  Sentinels, Ambush units, upgrades and events may still go first. Hard with it against Hard without it, copies of
+  the same deck on the Premier bench lists, both seat orders, won 43 of 80 games (no worse; too few games to call
+  it stronger).
 - **Twin Suns (3 or 4 players).** The same planning, with every seat in the line playing for itself: each
   player is assumed to pick the action that is best for *them*, not the one that is worst for the AI. A position
   is scored by how the AI's base stands against the healthiest other base and against the table as a whole, and
@@ -241,7 +262,7 @@ lines out to the end of the round in every mode or in none.
 **Simulator** on the home screen plays two decks against each other, both run by the AI, as many times as you ask
 (Premier, Eternal or Open; 1 v 1 only). Each deck can be played by Normal or Hard (Hard takes about a minute a
 game against Normal's 7 seconds, so the page warns before a long Hard run and gives an estimate). Each AI knows
-its own deck and not the other's list, as in a real game, and the first player alternates game by game. The
+both decks' lists but not the other's hand, as in the rest of the app, and the first player alternates game by game. The
 games run on the game server in processes of their own, one processor core per game at once (2 at once unless
 you choose otherwise), so a run does not slow down a game you are playing.
 

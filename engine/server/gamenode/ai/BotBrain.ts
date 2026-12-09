@@ -16,6 +16,9 @@ import { BotMemory } from './BotMemory';
 import { BotSearch } from './BotSearch';
 import type { IBotSearchSettings, IPlanStep, ISearchResult } from './BotSearch';
 import { DeckKnowledge } from './DeckKnowledge';
+import { BotRemoval } from './BotRemoval';
+import type { IRemovalProfile } from './BotRemoval';
+import { BotEntryAbilities } from './BotEntryAbilities';
 
 /**
  * How strong an AI player is. The two play by the same rules of thumb and know the same things about their own deck;
@@ -58,6 +61,9 @@ interface IActionCandidate {
 
     /** For an attack, the target the score was worked out for. */
     attackTarget?: Card;
+
+    /** Whether it plays a unit that changes nothing on the table as it arrives (see {@link BotEntryAbilities.arrivesQuietly}). */
+    playsQuietly?: boolean;
 }
 
 /** What an AI teammate would do with its team's action, for telling the human who holds it. */
@@ -92,8 +98,8 @@ export interface IBotBrainOptions {
     entryValue?: boolean;
 
     /**
-     * True has a Hard bot check its best lines against hands dealt to its opponents from their deck lists (see
-     * `BotBrain.handGuesses`). Off unless `BOT_HAND_GUESSES` is true, while it is being measured.
+     * Whether a Hard bot checks its best lines against the hands its opponents likely hold, pictured from their deck
+     * lists (see `BotBrain.handGuesses`). On unless `BOT_HAND_GUESSES` is false; false is for experiments.
      */
     handGuesses?: boolean;
 }
@@ -216,7 +222,7 @@ export class BotBrain {
         this.random = random;
         this.searches = options.search ?? process.env.BOT_SEARCH !== 'false';
         this.countsEntries = options.entryValue ?? process.env.BOT_ENTRY_VALUE !== 'false';
-        this.guessesHands = options.handGuesses ?? process.env.BOT_HAND_GUESSES === 'true';
+        this.guessesHands = options.handGuesses ?? process.env.BOT_HAND_GUESSES !== 'false';
         this.memory = difficulty === BotDifficulty.Hard ? new BotMemory() : null;
     }
 
@@ -248,6 +254,11 @@ export class BotBrain {
         const maxDepth = Number(process.env.BOT_SEARCH_DEPTH);
         if (Number.isInteger(maxDepth) && maxDepth > 0) {
             settings.maxDepth = maxDepth;
+        }
+
+        // Hard knows the opponents' deck lists, and so what removal they may hold; Normal reads only the board
+        if (this.difficulty === BotDifficulty.Hard) {
+            settings.removalThreats = this.removalThreats(player);
         }
 
         if (game.isDoubles) {
@@ -444,13 +455,36 @@ export class BotBrain {
                 continue;
             }
             const resourcesChosen = Math.max(0, (hand.length + resources.length) - seenAway - handSize);
-            const unseen = [...hand, ...resources, ...(opponent.deckZone.cards as Card[])].filter((card) => !seen(card));
-            const likely = DeckKnowledge.likelyHand(unseen, handSize, resourcesChosen, this.random);
+            const likely = DeckKnowledge.likelyHand(this.unseenCardsOf(opponent), handSize, resourcesChosen, this.random);
             if (likely.length > 0) {
                 dealt.set(opponent.id, likely.map((card) => card.internalName));
             }
         }
         return dealt.size > 0 ? dealt : null;
+    }
+
+    /**
+     * The cards of `opponent`'s deck list whose whereabouts the bot cannot see: in their hand, deck or face-down
+     * resources, less any it has seen go there. Read only as a list of cards, as anyone who knows the deck list could.
+     */
+    private unseenCardsOf(opponent: Player): Card[] {
+        const seen = (card: Card) => this.memory?.hasSeen(card) === true;
+        return [...opponent.handZone.cards, ...opponent.resourceZone.cards, ...opponent.deckZone.cards]
+            .filter((card) => !seen(card as Card)) as Card[];
+    }
+
+    /**
+     * Hard: the removal each opponent may be holding, from their deck list (see {@link BotRemoval}), for weighing the
+     * risk of leaving an attack until later (see {@link BotEvaluator.exposedAttackValue}). By opponent id.
+     */
+    private removalThreats(player: Player): Map<string, IRemovalProfile> {
+        const threats = new Map<string, IRemovalProfile>();
+        for (const opponent of player.opponents as Player[]) {
+            if (!opponent.eliminated) {
+                threats.set(opponent.id, BotRemoval.profileOf(this.unseenCardsOf(opponent)));
+            }
+        }
+        return threats;
     }
 
     /**
@@ -823,7 +857,12 @@ export class BotBrain {
         const worthwhile = candidates.filter((candidate) => candidate.score > 0);
         if (worthwhile.length > 0) {
             worthwhile.sort((a, b) => b.score - a.score);
-            const choice = worthwhile[0];
+
+            // a unit that changes nothing as it arrives waits for the attacks worth making: an attack put off is one the
+            // opponents can take away first, by defeating or bouncing the unit, and the new unit would come in exhausted
+            // anyway. A Sentinel, an Ambush, an upgrade or an event may still go first, as they can make the attack better.
+            const attack = worthwhile[0].playsQuietly ? worthwhile.find((candidate) => candidate.attackTarget != null) : undefined;
+            const choice = attack ?? worthwhile[0];
 
             // a hard bot takes the initiative rather than spend its turn on something marginal
             if (this.difficulty === BotDifficulty.Hard && choice.score < 2.5 && !game.isInitiativeClaimed && !game.isCounterFormat && this.mayStopEarly(game, player)) {
@@ -892,19 +931,21 @@ export class BotBrain {
 
             let score: number;
             let attackTarget: Card | undefined;
+            let playsQuietly = false;
             if (action.isAttackAction()) {
                 const estimate = this.estimateAttack(game, player, card);
                 score = estimate?.score ?? -1;
                 attackTarget = estimate?.target;
             } else if (action.isPlayCardAbility()) {
                 score = this.playScore(game, player, card);
+                playsQuietly = BotEntryAbilities.arrivesQuietly(card);
             } else if ((/^deploy/i).test(title)) {
                 score = 14;
             } else {
                 score = this.abilityScore(game, player, card, action, title);
             }
 
-            results.push({ card, title, score, key: `${card.uuid}:${title}`, attackTarget });
+            results.push({ card, title, score, key: `${card.uuid}:${title}`, attackTarget, playsQuietly });
         }
 
         return results;
@@ -933,7 +974,7 @@ export class BotBrain {
         }
 
         // one that only helps a unit is wasted (or worse) with none of ours in play, one that only hurts with no enemy
-        const text = this.eventTextOf(card);
+        const text = BotRemoval.eventTextOf(card);
         const harmful = harmfulWords.test(text);
         const beneficial = beneficialWords.test(text);
         const mentionsBaseOrPlayer = (/base|player|opponent|draw|resource|create|token unit/i).test(text);
@@ -946,16 +987,6 @@ export class BotBrain {
             }
         }
         return 3 + cost;
-    }
-
-    /** What an event says it does, as far as the engine's ability title tells us ('' when it does not). */
-    private eventTextOf(card: Card): string {
-        try {
-            const ability = (card as any).getEventAbility?.();
-            return String(ability?.title ?? '');
-        } catch {
-            return '';
-        }
     }
 
     private abilityScore(game: Game, player: Player, card: Card, action: any, title: string): number {

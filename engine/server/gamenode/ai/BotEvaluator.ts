@@ -6,6 +6,8 @@ import { BotCredits } from './BotCredits';
 import { BotDiscard } from './BotDiscard';
 import { BotCounters } from './BotCounters';
 import { BotUpgrades } from './BotUpgrades';
+import { BotRemoval } from './BotRemoval';
+import type { IRemovalProfile } from './BotRemoval';
 
 /**
  * Scores a position for one player: how much better off they are than their opponents, in rough "points" where one
@@ -359,6 +361,74 @@ export class BotEvaluator {
         const target = enemies.reduce((weakest, enemy) => (this.remainingHpOf(enemy.base as unknown as Card) < this.remainingHpOf(weakest.base as unknown as Card) ? enemy : weakest));
         const remaining = Math.max(0, this.remainingHpOf(target.base as unknown as Card));
         return 0.85 * (this.baseHpValue(remaining) - this.baseHpValue(Math.max(0, remaining - damage)));
+    }
+
+    /**
+     * What `me` stands to lose by leaving its attacks until later, in the position at the end of its action: each of its
+     * ready units may be taken off the table by an opponent who still has an action to come, before it gets to attack.
+     * Nothing, once every opponent has ended their round: then the attacks are certain, and the order they are made in
+     * is free. The risk to a unit comes from:
+     * - the board: an enemy ready unit in its arena that would defeat it in an attack (a Shield stops that, and so does
+     *   a friendly Sentinel in the way);
+     * - with `removal` (Hard, which knows the deck lists): the chance that the opponent's hand holds removal that would
+     *   take it off and that they have the resources ready to play (see {@link BotRemoval.chanceOfRemoval}).
+     * What is at stake is the damage the unit's attack would do to the enemy base: the unit itself may be lost either
+     * way, but an attack made now is damage done.
+     */
+    public exposedAttackValue(game: Game, me: Player, removal: ReadonlyMap<string, IRemovalProfile> | null): number {
+        if (!this.isStillActing(game, me)) {
+            return 0;
+        }
+        const threats = (me.opponents as Player[]).filter((opponent) => this.isStillActing(game, opponent));
+        if (threats.length === 0) {
+            return 0;
+        }
+        const enemies = (me.opponents as Player[]).filter((opponent) => !opponent.eliminated);
+        const remaining = Math.max(0, Math.min(...enemies.map((enemy) => this.remainingHpOf(enemy.base as unknown as Card))));
+
+        let exposed = 0;
+        for (const unit of me.getArenaUnits() as unknown as Card[]) {
+            const power = this.powerOf(unit);
+            if (this.isExhausted(unit) || power <= 0) {
+                continue;
+            }
+            let survives = 1;
+            for (const opponent of threats) {
+                survives *= 1 - this.boardThreatTo(unit, me, opponent);
+                const profile = removal?.get(opponent.id);
+                if (profile) {
+                    const chance = BotRemoval.chanceOfRemoval(
+                        profile, this.remainingHpOf(unit), this.isLeaderUnit(unit), this.shieldCount(unit) > 0,
+                        this.numberFrom(() => opponent.readyResourceCount, 0), this.numberFrom(() => opponent.handZone.cards.length, 0)
+                    );
+                    survives *= 1 - (BotEvaluator.removalUseChance * chance);
+                }
+            }
+            exposed += (1 - survives) * (this.baseHpValue(remaining) - this.baseHpValue(Math.max(0, remaining - power)));
+        }
+        return exposed;
+    }
+
+    /** How likely an opponent who can defeat a unit in an attack is to do so before it attacks: they have other targets too. */
+    private static readonly boardKillChance = 0.5;
+
+    /** How likely an opponent holding removal that fits a unit is to spend it on that unit before it attacks. */
+    private static readonly removalUseChance = 0.7;
+
+    /** The chance that `opponent` defeats `unit` with an attack of one of their ready units before it attacks (see {@link exposedAttackValue}). */
+    private boardThreatTo(unit: Card, me: Player, opponent: Player): number {
+        if (this.shieldCount(unit) > 0) {
+            return 0;
+        }
+        const arena = unit.zoneName;
+        const guarded = (me.team as Player[]).some((member) => (member.getArenaUnits() as unknown as Card[])
+            .some((other) => other !== unit && other.zoneName === arena && this.hasKeyword(other, KeywordName.Sentinel)));
+        const hpLeft = this.remainingHpOf(unit);
+        const canDefeat = (opponent.getArenaUnits() as unknown as Card[]).some((enemy) => enemy.zoneName === arena &&
+          !this.isExhausted(enemy) &&
+          (!guarded || this.hasKeyword(enemy, KeywordName.Saboteur)) &&
+          this.powerOf(enemy) >= hpLeft);
+        return canDefeat ? BotEvaluator.boardKillChance : 0;
     }
 
     /**

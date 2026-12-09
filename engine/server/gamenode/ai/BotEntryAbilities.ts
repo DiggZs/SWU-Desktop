@@ -1,5 +1,5 @@
 import type { Card } from '../../game/core/card/Card';
-import { CardType } from '../../game/core/Constants';
+import { CardType, KeywordName } from '../../game/core/Constants';
 
 /**
  * What a card does only as it comes into play (its When Played abilities), and how much of the card that is.
@@ -25,6 +25,7 @@ const leastEntryWorth = 0.25;
 
 interface IAbilityLike {
     isWhenPlayed?: boolean;
+    isWhenDefeated?: boolean;
     when?: Record<string, unknown>;
     isKeywordAbility?: () => boolean;
 }
@@ -122,6 +123,29 @@ export const BotEntryAbilities = {
     isEntryAbility(ability: unknown): boolean {
         const candidate = ability as IAbilityLike | null | undefined;
         return candidate != null && entryShareOf(candidate) > 0 && !isFromKeyword(candidate);
+    },
+
+    /**
+     * Whether playing `card` changes nothing on the table this action: a non-leader unit (which comes in exhausted)
+     * with no When Played ability, no Sentinel to protect the others, no Ambush, and no other text of its own that
+     * could act on the units already there (only When Defeated). Read from the card in hand.
+     */
+    arrivesQuietly(card: Card): boolean {
+        if (!isNonLeaderUnit(card)) {
+            return false;
+        }
+        try {
+            if (card.hasSomeKeyword([KeywordName.Sentinel, KeywordName.Ambush])) {
+                return false;
+            }
+        } catch {
+            return false;
+        }
+        const anyCard = card as unknown as Record<string, (() => unknown) | undefined>;
+        const ownText = (ability: IAbilityLike) => !isFromKeyword(ability);
+        const triggered = listFrom(() => anyCard.getTriggeredAbilities?.call(card)).filter(ownText);
+        const constant = listFrom(() => anyCard.getConstantAbilities?.call(card)).filter(ownText);
+        return constant.length === 0 && triggered.every((ability) => ability.isWhenDefeated === true && entryShareOf(ability) === 0);
     },
 
     /**

@@ -8,6 +8,7 @@ import { GameCommand } from '../SocketCommands';
 import type { BotCommand } from './BotBrain';
 import { BotEvaluator } from './BotEvaluator';
 import type { BotSandbox } from './BotSandbox';
+import type { IRemovalProfile } from './BotRemoval';
 
 /** How hard a search looks. */
 export interface IBotSearchSettings {
@@ -48,6 +49,13 @@ export interface IBotSearchSettings {
      * then. Needs a policy to play by.
      */
     playsRoundOut?: boolean;
+
+    /**
+     * The removal each opponent may be holding, by opponent id, from what the AI player knows of their deck list. Each
+     * first action is charged for the attacks it leaves to be made later, at the risk this and the board put them at
+     * (see {@link BotEvaluator.exposedAttackValue}). Without it, only the board's risk is counted.
+     */
+    removalThreats?: ReadonlyMap<string, IRemovalProfile>;
 
 }
 
@@ -132,6 +140,13 @@ interface ILeaf {
 
     /** What the round comes to when it is played out from the end of the line, by seat, once that has been done. */
     playedOutScores?: number[];
+
+    /**
+     * For a first action of the AI player's: what it stands to lose by the attacks it leaves to be made later, which a
+     * position further on, where they have been made, does not show (see {@link BotEvaluator.exposedAttackValue}).
+     * Taken off its score for the AI player, wherever the line ends up being judged. 0 for any other line.
+     */
+    exposure: number;
 }
 
 interface INodeResult {
@@ -443,7 +458,7 @@ export class BotSearch {
                 if (!this.sandbox.rewind(mark) || !this.replayToLookFurther(leaf.steps)) {
                     continue;
                 }
-                scores = this.searchNode(this.sandbox.mark(), leaf.nextActorId, depth + 1, `${path}/${leaf.id}`).scores;
+                scores = this.lessExposure(leaf, this.searchNode(this.sandbox.mark(), leaf.nextActorId, depth + 1, `${path}/${leaf.id}`).scores);
             } else if (leaf.playedOutScores) {
                 scores = leaf.playedOutScores;
             }
@@ -455,6 +470,19 @@ export class BotSearch {
             }
         }
         return best ?? { scores: leaves[0].staticScores, steps: leaves[0].steps };
+    }
+
+    /**
+     * What a line comes to further on, less what its first action left exposed (see {@link ILeaf.exposure}), which
+     * the position further on no longer shows. Its own scores already have it taken off.
+     */
+    private lessExposure(leaf: ILeaf, scores: number[]): number[] {
+        if (leaf.exposure === 0 || scores === leaf.staticScores) {
+            return scores;
+        }
+        const charged = [...scores];
+        charged[this.meIndex] -= leaf.exposure;
+        return charged;
     }
 
     /**
@@ -480,7 +508,7 @@ export class BotSearch {
             if (!scores) {
                 break;
             }
-            leaf.playedOutScores = scores;
+            leaf.playedOutScores = this.lessExposure(leaf, scores);
         }
 
         const valueOf = (leaf: ILeaf) => this.valueFor(leaf.playedOutScores ?? leaf.staticScores, actorId);
@@ -595,12 +623,16 @@ export class BotSearch {
                     const calledOff = atActionWindow && waitingOn.id === actorId && this.signatureOf(game) === startSignature;
                     if (!calledOff) {
                         this.linesTried++;
+                        const exposure = depth === 0 && !game.isEnded ? this.evaluator.exposedAttackValue(game, this.sandbox.me, this.settings.removalThreats ?? null) : 0;
+                        const staticScores = this.scoresOf(game);
+                        staticScores[this.meIndex] -= exposure;
                         leaves.push({
                             id: this.nextLeafId++,
                             steps,
                             kind: game.isEnded ? LeafKind.GameOver : (atActionWindow ? LeafKind.NextAction : LeafKind.RoundOver),
                             nextActorId: atActionWindow ? waitingOn.id : null,
-                            staticScores: this.scoresOf(game),
+                            staticScores,
+                            exposure,
                         });
                     }
                     break;

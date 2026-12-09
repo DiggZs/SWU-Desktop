@@ -35,6 +35,7 @@ import {
 import { UndoMode } from '../game/core/snapshot/SnapshotManager';
 import type { DiscordDispatcher } from './DiscordDispatcher';
 import type { Player } from '../game/core/Player';
+import { PromptType } from '../game/core/gameSteps/PromptInterfaces';
 import type { IQueueFormatKey } from './QueueHandler';
 import type { IMatchmakingSearchContext } from './MatchmakingRules';
 import { SimpleActionTimer } from '../game/core/actionTimer/SimpleActionTimer';
@@ -734,7 +735,7 @@ export class Lobby {
      * Self-play experiments: how the AI playing a client's seat plays, apart from its level (`BOT_AUTOPLAY_SEARCH=false`
      * turns its look-ahead off, `BOT_AUTOPLAY_ENTRY_VALUE=false` has it not count When Played abilities that a play
      * leaves unused,
-     * `BOT_AUTOPLAY_HAND_GUESSES=true` has a Hard one guess at its opponents' hands).
+     * `BOT_AUTOPLAY_HAND_GUESSES=false` has a Hard one not picture its opponents' likely hands).
      */
     private static autoplayBrainOptions(): IBotBrainOptions {
         return {
@@ -989,10 +990,21 @@ export class Lobby {
         const [commandName, ...args] = command;
         if (process.env.BOT_TRACE === 'true') {
             const promptState = game.getPlayerById(botId).promptState;
-            const named = args.map((arg) => (typeof arg === 'string' ? (game.allCards.find((card) => card.uuid === arg)?.internalName ?? arg) : JSON.stringify(arg)));
+            // a card by its name and where it is, so that a play from hand reads apart from an attack or an ability
+            const named = args.map((arg) => {
+                if (typeof arg !== 'string') {
+                    return JSON.stringify(arg);
+                }
+                const card = game.allCards.find((candidate) => candidate.uuid === arg);
+                return card ? `${card.internalName}(${card.zoneName})` : arg;
+            });
+            const bot = game.getPlayerById(botId);
+            const readyUnits = promptState?.promptType === PromptType.ActionWindow
+                ? ` ready=${bot.getArenaUnits().filter((unit) => !unit.exhausted).length} round=${game.roundNumber}`
+                : '';
             const searched = user.botBrain.lastSearchSummary ? ` [search: ${user.botBrain.lastSearchSummary}]` : '';
             user.botBrain.lastSearchSummary = null;
-            logger.info(`BOT ${user.username} @ '${promptState?.menuTitle}' / '${promptState?.promptTitle}' -> ${commandName} ${named.join(' ')}${searched}`, { lobbyId: this.id });
+            logger.info(`BOT ${user.username} @ '${promptState?.menuTitle}' / '${promptState?.promptTitle}' -> ${commandName} ${named.join(' ')}${readyUnits}${searched}`, { lobbyId: this.id });
         }
         const errorsBefore = this.botCommandErrorCount;
         await this.onGameMessage(user.socket, commandName, ...args);
