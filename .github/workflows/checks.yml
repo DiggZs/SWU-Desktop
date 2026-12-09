@@ -1,0 +1,147 @@
+# SWU Desktop's checks, run by GitHub on every push to main, karabast and karabast-update (and by hand from the
+# Actions tab). Karabast's own workflows in engine/.github and client/.github never run here: GitHub only reads
+# workflows from the top of a repository.
+#
+#   karabast branch   the branch still holds Karabast's files only, the same as Karabast's own commits
+#                     (tools/check-karabast-branch.js), and how far SWU Desktop has moved away from them
+#   engine            lint, card and spec validation, the whole test suite, the captured game states
+#   engine undo       the game tests again with undo on every step, as Karabast runs them
+#   client            type check and lint, the production build the app uses, the tests against the game states the
+#                     engine job has just checked
+#
+# The rule for main: a Karabast update reaches main only through `tools\karabast-update.cmd --finish`, which merges
+# karabast-update only when these checks passed on that very commit. Pushes to the karabast branch run only the first
+# job: its files are Karabast's, tested by Karabast.
+name: SWU Desktop checks
+
+on:
+  push:
+    branches: [main, karabast, karabast-update]
+  workflow_dispatch:
+
+# a newer push to the same branch makes the older run pointless
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  karabast-branch:
+    name: karabast branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: engine/.tool-versions
+      - name: check the karabast branch and measure the divergence
+        run: node tools/check-karabast-branch.js --upstream --summary "$GITHUB_STEP_SUMMARY"
+
+  engine:
+    if: github.ref_name != 'karabast'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: engine/.tool-versions
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - run: npm ci
+      - name: cache the card data
+        id: card-data
+        uses: actions/cache@v5
+        with:
+          path: engine/test/json
+          key: card-data-${{ hashFiles('engine/card-data-version.txt', 'engine/scripts/fetchdata.js', 'engine/scripts/mockdata.js') }}
+      - if: steps.card-data.outputs.cache-hit != 'true'
+        run: npm run get-cards
+      - id: ready
+        run: echo ready
+      # each check runs even when one before it failed, so one run shows everything that is wrong
+      - name: lint
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npm run lint
+      - name: validate cards
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npm run validate-cards
+      - name: validate specs
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npm run validate-specs
+      - name: tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npm run test-parallel
+      - name: captured game states match the engine
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npm run capture-states -- --check
+
+  engine-undo:
+    name: engine undo
+    if: github.ref_name != 'karabast'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: engine/.tool-versions
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - run: npm ci
+      - name: cache the card data
+        id: card-data
+        uses: actions/cache@v5
+        with:
+          path: engine/test/json
+          key: card-data-${{ hashFiles('engine/card-data-version.txt', 'engine/scripts/fetchdata.js', 'engine/scripts/mockdata.js') }}
+      - if: steps.card-data.outputs.cache-hit != 'true'
+        run: npm run get-cards
+      - name: game tests with undo
+        run: npm run test-parallel-undo
+
+  client:
+    if: github.ref_name != 'karabast'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: client
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: engine/.tool-versions
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - id: ready
+        run: echo ready
+      - name: type check and lint
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npm run lint
+      - name: build as the app does (tools/build-client.cmd)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          SWU_LOCAL_BUILD: 'true'
+          SWU_BUILD_CPUS: 2
+        run: npm run build
+      # the game states SWU Desktop's own engine commits (checked against the engine in the engine job), not Karabast's
+      - name: tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          npm run states -- --local ../engine
+          npm run test:run

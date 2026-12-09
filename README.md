@@ -389,7 +389,13 @@ Limits for hosting (`engine\simulator-settings.json`, read again on every reques
 - The engine and client folders are Karabast's projects with SWU Desktop's changes, kept in this repository (its
   first commit is Karabast's original code). `tools\karabast-update.cmd` takes Karabast's latest: it adds their files
   unchanged to the branch `karabast` and merges them into the branch `karabast-update`, in a folder of its own
-  (`%USERPROFILE%\.swu-desktop\karabast-merge`); main is merged from there once it builds and its tests pass.
+  (`%USERPROFILE%\.swu-desktop\karabast-merge`). Push `karabast` and `karabast-update` and GitHub runs the checks
+  (`.github\workflows\checks.yml`): that the `karabast` branch is still exactly Karabast's commits
+  (`tools\check-karabast-branch.js`), the engine's lint, validation and tests, with and without undo, and the
+  client's type check, build and tests. `tools\karabast-update.cmd --finish` then merges `karabast-update` into main,
+  and only when those checks passed on that very commit. Each report also says how many of Karabast's files SWU
+  Desktop changes (593 at the 2026-12-08 update, 426 of them card files) and which files an update touches on both
+  sides: each is a place where an update can clash, so changes general enough for Karabast are best offered to them.
 
 ## Licence
 

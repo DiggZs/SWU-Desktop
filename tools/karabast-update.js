@@ -3,25 +3,36 @@
 //
 //     tools\karabast-update.cmd             take Karabast's latest and merge it, in a folder of its own
 //     tools\karabast-update.cmd --status    only say how far Karabast is ahead
+//     tools\karabast-update.cmd --finish    merge karabast-update into main, once GitHub's checks have passed on it
 //
 // 1. The branch `karabast` holds Karabast's files and nothing else; nothing is ever changed on it here. Each update
 //    adds one commit "Karabast @ <date>" with their latest engine (SWU-Karabast/forceteki) and client
 //    (SWU-Karabast/forceteki-client), naming the commits they came from. Its first commit is the repository's first
-//    commit (Karabast as SWU Desktop started from it).
+//    commit (Karabast as SWU Desktop started from it). Before anything is added, tools\check-karabast-branch.js checks
+//    that the branch is still exactly Karabast's commits; if it is not, nothing is done.
 // 2. That commit is merged into the branch `karabast-update` (made from main) in a folder of its own,
 //    %USERPROFILE%\.swu-desktop\karabast-merge. This project folder, the work in it and the running app are never
 //    touched. git compares three versions of each file: Karabast's previous one, Karabast's new one and ours. What only
 //    one side changed is taken as it is; what both changed is merged, and lines that clash are left marked in that
 //    folder ("conflicts") to be resolved there.
-// 3. The outcome goes to %USERPROFILE%\.swu-desktop\karabast-update-report.md.
+// 3. The outcome goes to %USERPROFILE%\.swu-desktop\karabast-update-report.md, with how far SWU Desktop has moved away
+//    from Karabast and which of the files Karabast changed SWU Desktop has changed too (where an update can clash).
 //
-// main is never changed here: karabast-update is merged into main once it is built and tested. Nothing is pushed.
-// Exit code: 0 up to date or merged cleanly, 2 merged with conflicts (or earlier conflicts still open), 1 failed.
+// The rule for main: an update reaches main only through --finish, which merges karabast-update into main only when
+//   - the karabast branch is still exactly Karabast's commits,
+//   - the merge folder has no open conflicts or uncommitted changes,
+//   - karabast-update already holds main (so merging it changes nothing SWU Desktop did since),
+//   - karabast and karabast-update are pushed, and
+//   - the GitHub checks (.github\workflows\checks.yml) passed on that very commit of karabast-update.
+// GitHub cannot enforce this itself for a private repository on the free plan, so this command does. It merges in
+// this folder (git refuses if that would overwrite uncommitted work here) and pushes nothing.
+// Exit code: 0 up to date, merged cleanly or finished; 2 waiting on something (conflicts, a push, the checks); 1 failed.
 
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const check = require('./check-karabast-branch');
 
 const root = path.resolve(__dirname, '..');
 const home = path.join(os.homedir(), '.swu-desktop');
@@ -29,11 +40,10 @@ const mergeDir = path.join(home, 'karabast-merge');
 const reportFile = path.join(home, 'karabast-update-report.md');
 const vendorBranch = 'karabast';
 const updateBranch = 'karabast-update';
-const parts = [
-    { folder: 'engine', repo: 'SWU-Karabast/forceteki', branch: 'main' },
-    { folder: 'client', repo: 'SWU-Karabast/forceteki-client', branch: 'main' },
-];
+const checksWorkflow = 'checks.yml';
+const { parts } = check;
 const statusOnly = process.argv.includes('--status');
+const finishOnly = process.argv.includes('--finish');
 
 function git(args, { cwd = root, env = {}, allowFail = false } = {}) {
     const result = spawnSync('git', args, {
@@ -55,12 +65,7 @@ const localDate = () => { const now = new Date(); return `${now.getFullYear()}-$
 
 /** The Karabast commits a commit on the vendor branch holds: { engine: sha, client: sha }. */
 function recordedCommits(commit) {
-    const message = git(['log', '-1', '--format=%B', commit]);
-    const found = {};
-    for (const match of message.matchAll(/^(engine|client)\/?: \S+ @ ([0-9a-f]{40})$/gm)) {
-        found[match[1]] = match[2];
-    }
-    return found;
+    return Object.fromEntries(Object.entries(check.recordedCommits(commit)).map(([folder, { sha }]) => [folder, sha]));
 }
 
 /** The commit Karabast's branch is at now. */
@@ -143,9 +148,116 @@ function writeReport(lines) {
     console.log(`\n${text}\nReport: ${reportFile}`);
 }
 
+const nextSteps = [
+    `Next: build the engine and the interface in ${mergeDir} and try them, then push both branches`,
+    `(\`git push origin ${vendorBranch} ${updateBranch}\`). GitHub's checks run on ${updateBranch}; once they have passed,`,
+    '`tools\\karabast-update.cmd --finish` merges it into main.',
+];
+
+/** The branch karabast checked against Karabast's own commits; the report's lines when it fails, else null. */
+function vendorBranchProblems() {
+    const problems = check.checkBranch({ upstream: 'tip', head: 'main' });
+    return problems.length === 0 ? null : [`The branch ${vendorBranch} is not only Karabast's files, so nothing was done:`, '',
+        ...problems.map((problem) => `- ${problem}`), '',
+        `Put it back on the last commit that is Karabast's own (\`git branch -f ${vendorBranch} <commit>\`) and run this again.`];
+}
+
+function divergenceSection() {
+    return ['## Divergence from Karabast (main)', '', ...check.divergenceLines(check.divergence('main')), ''];
+}
+
+/** owner/name of the repository on GitHub that origin points to. */
+function githubRepository() {
+    const match = git(['remote', 'get-url', 'origin']).match(/github\.com[/:]([^/]+\/[^/]+?)(\.git)?$/);
+    if (!match) {
+        throw new Error('origin is not a GitHub repository');
+    }
+    return match[1];
+}
+
+/** The GitHub checks on `commit`: { state: 'passed' | 'failed' | 'running' | 'none', url }. */
+function checksOn(commit) {
+    const result = spawnSync('gh', ['run', 'list', '--repo', githubRepository(), '--workflow', checksWorkflow, '--commit', commit,
+        '--json', 'status,conclusion,url,createdAt', '--limit', '20'], { encoding: 'utf8', windowsHide: true });
+    if (result.error || result.status !== 0) {
+        throw new Error(`the GitHub command line (gh) could not list the checks: ${(result.stderr || result.error?.message || '').trim()}`);
+    }
+    const runs = JSON.parse(result.stdout).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const passed = runs.find((run) => run.status === 'completed' && run.conclusion === 'success');
+    if (passed) {
+        return { state: 'passed', url: passed.url };
+    }
+    if (runs.length === 0) {
+        return { state: 'none' };
+    }
+    return runs[0].status === 'completed' ? { state: 'failed', url: runs[0].url } : { state: 'running', url: runs[0].url };
+}
+
+/** --finish: merges karabast-update into main, only when everything the rule for main asks has been met. */
+function finish() {
+    const problems = vendorBranchProblems();
+    if (problems) {
+        writeReport(problems);
+        return 1;
+    }
+    if (!succeeds(['rev-parse', '--verify', '-q', `refs/heads/${updateBranch}`])
+        || succeeds(['merge-base', '--is-ancestor', updateBranch, 'main'])) {
+        writeReport([`main already has everything on ${updateBranch}: nothing to finish.`, '', ...divergenceSection()]);
+        return 0;
+    }
+    if (fs.existsSync(path.join(mergeDir, '.git'))) {
+        if (fs.existsSync(path.join(path.resolve(mergeDir, git(['rev-parse', '--git-dir'], { cwd: mergeDir })), 'MERGE_HEAD'))
+            || git(['status', '--porcelain', '--untracked-files=no'], { cwd: mergeDir }) !== '') {
+            writeReport([`Not finished: ${mergeDir} has a merge in progress or changes that are not committed. Finish those first.`]);
+            return 2;
+        }
+    }
+    if (!succeeds(['merge-base', '--is-ancestor', 'main', updateBranch])) {
+        writeReport([`Not finished: main has moved on since ${updateBranch} was made. In ${mergeDir} run \`git merge main\`,`,
+            `push ${updateBranch} and let its checks run, then --finish again.`]);
+        return 2;
+    }
+    const tip = git(['rev-parse', `refs/heads/${updateBranch}`]);
+    const unpushed = [vendorBranch, updateBranch].filter((branch) =>
+        git(['ls-remote', 'origin', `refs/heads/${branch}`]).split(/\s+/)[0] !== git(['rev-parse', `refs/heads/${branch}`]));
+    if (unpushed.length > 0) {
+        writeReport([`Not finished: ${unpushed.join(' and ')} ${unpushed.length === 1 ? 'is not on GitHub as it is' : 'are not on GitHub as they are'} here.`,
+            `Push (\`git push origin ${unpushed.join(' ')}\`), let the checks run on ${updateBranch}, then --finish again.`]);
+        return 2;
+    }
+    const checks = checksOn(tip);
+    if (checks.state !== 'passed') {
+        writeReport([{
+            none: `Not finished: the checks have not run on ${updateBranch} @ ${short(tip)} yet.`,
+            running: `Not finished: the checks on ${updateBranch} @ ${short(tip)} are still running: ${checks.url}`,
+            failed: `Not finished: the checks on ${updateBranch} @ ${short(tip)} failed: ${checks.url}`,
+        }[checks.state], '', 'Fix what failed in the merge folder, commit, push, and --finish once they pass.']);
+        return checks.state === 'failed' ? 1 : 2;
+    }
+    if (git(['symbolic-ref', '--short', '-q', 'HEAD'], { allowFail: true }).stdout.trim() !== 'main') {
+        writeReport([`Not finished: this folder (${root}) is not on main. Switch to main and --finish again.`]);
+        return 2;
+    }
+    const title = git(['log', '-1', '--format=%s', check.karabastBase(updateBranch)]);
+    const merged = git(['merge', '--no-ff', '--no-edit', '-m', `Merge ${title} (${updateBranch})`, updateBranch], { allowFail: true });
+    if (merged.status !== 0) {
+        git(['merge', '--abort'], { allowFail: true });
+        writeReport([`Not finished: git would not merge ${updateBranch} into main here:`, '', (merged.stderr || merged.stdout).trim(), '',
+            'Usually uncommitted work in a file the update changes: commit or put it aside, then --finish again.']);
+        return 1;
+    }
+    writeReport([`Merged ${updateBranch} (${short(tip)}, its checks passed: ${checks.url}) into main.`, '',
+        'Push main when you are ready (`git push origin main`). Rebuild the engine and the interface before the next start.', '',
+        ...divergenceSection()]);
+    return 0;
+}
+
 function main() {
     if (!succeeds(['rev-parse', '--verify', '-q', 'refs/heads/main'])) {
         throw new Error('this folder has no main branch');
+    }
+    if (finishOnly) {
+        return finish();
     }
     if (!succeeds(['rev-parse', '--verify', '-q', `refs/heads/${vendorBranch}`])) {
         const first = git(['rev-list', '--max-parents=0', 'main']).split('\n');
@@ -154,6 +266,12 @@ function main() {
         }
         git(['branch', vendorBranch, first[0]]);
         console.log(`Started the branch ${vendorBranch} at the repository's first commit (${short(first[0])})`);
+    }
+
+    const problems = vendorBranchProblems();
+    if (problems) {
+        writeReport(problems);
+        return 1;
     }
 
     const tip = git(['rev-parse', `refs/heads/${vendorBranch}`]);
@@ -172,6 +290,7 @@ function main() {
         }
         lines.push('');
     }
+    lines.push(...divergenceSection());
     if (statusOnly) {
         writeReport([...lines, changed.length ? 'Not merged (--status).' : 'Nothing to take.']);
         return 0;
@@ -186,6 +305,10 @@ function main() {
         writeReport([...lines, 'SWU Desktop already has these: nothing to merge.']);
         return 0;
     }
+    const shared = check.sharedChanges(check.karabastBase('main'), vendorTip, 'main');
+    lines.push(`## Files Karabast changed that SWU Desktop changes too (${shared.length})`, '',
+        shared.length === 0 ? 'None: this update cannot clash.' : 'git merges these line by line; where both changed the same lines it stops.',
+        ...shared.slice(0, 60).map((file) => `- ${file}`), ...(shared.length > 60 ? [`- and ${shared.length - 60} more`] : []), '');
 
     const state = prepareMergeFolder();
     if (state === 'conflicts' || state === 'changed') {
@@ -196,7 +319,7 @@ function main() {
         return 2;
     }
     if (succeeds(['merge-base', '--is-ancestor', vendorTip, updateBranch])) {
-        writeReport([...lines, `Already merged on ${updateBranch}, waiting to be built, tested and merged into main.`]);
+        writeReport([...lines, `Already merged on ${updateBranch}, waiting to be tested and merged into main.`, '', ...nextSteps]);
         return 0;
     }
 
@@ -205,8 +328,9 @@ function main() {
     const conflicts = git(['diff', '--name-only', '--diff-filter=U'], { cwd: mergeDir }).split('\n').filter(Boolean);
     if (merged.status === 0) {
         const stat = git(['diff', '--shortstat', 'HEAD~1', 'HEAD'], { cwd: mergeDir });
-        writeReport([...lines, `Merged cleanly on ${updateBranch} in ${mergeDir} (${stat}).`,
-            'Next: build the engine and the interface there, run the tests, then merge karabast-update into main.']);
+        writeReport([...lines, `Merged cleanly on ${updateBranch} in ${mergeDir} (${stat}).`, '',
+            'A clean merge can still be wrong (both sides adding the same thing, for one): that is what the checks are for.', '',
+            ...nextSteps]);
         return 0;
     }
     if (conflicts.length === 0) {
@@ -214,7 +338,8 @@ function main() {
     }
     writeReport([...lines, `Merged on ${updateBranch} in ${mergeDir} with ${conflicts.length} files to resolve (both sides changed the same lines):`,
         ...conflicts.map((file) => `- ${file}`), '',
-        'Resolve them there (keep SWU Desktop\'s changes and take Karabast\'s), `git add` each, then `git commit`.']);
+        'Resolve them there (keep SWU Desktop\'s changes and take Karabast\'s), `git add` each, then `git commit`.', '',
+        ...nextSteps]);
     return 2;
 }
 
