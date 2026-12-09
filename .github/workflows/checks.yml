@@ -1,6 +1,6 @@
-# SWU Desktop's checks, run by GitHub on every push to main, karabast and karabast-update (and by hand from the
-# Actions tab). Karabast's own workflows in engine/.github and client/.github never run here: GitHub only reads
-# workflows from the top of a repository.
+# SWU Desktop's checks: the one workflow of this repository. GitHub runs it on every push to any branch, on pull
+# requests from other people's copies (forks), and by hand from the Actions tab. Karabast's own workflows in
+# engine/.github and client/.github never run here: GitHub only reads workflows from the top of a repository.
 #
 #   karabast branch   the branch still holds Karabast's files only, the same as Karabast's own commits
 #                     (tools/check-karabast-branch.js), and how far SWU Desktop has moved away from them
@@ -10,13 +10,18 @@
 #                     engine job has just checked
 #
 # The rule for main: a Karabast update reaches main only through `tools\karabast-update.cmd --finish`, which merges
-# karabast-update only when these checks passed on that very commit. Pushes to the karabast branch run only the first
-# job: its files are Karabast's, tested by Karabast.
+# karabast-update only when these checks passed on that very commit (it looks this workflow up by its file name,
+# checks.yml). Pushes to the karabast branch run only the first job: its files are Karabast's, tested by Karabast.
+#
+# It signs and publishes nothing. Releases are made and signed on the maintainer's computer
+# (tools\update\release.js --publish), and the signing keys are never given to GitHub. The card data the tests need
+# is downloaded from FFG's card database and kept in GitHub's cache between runs, only for the checks.
 name: SWU Desktop checks
 
 on:
   push:
-    branches: [main, karabast, karabast-update]
+  # a branch of this repository is already checked by its pushes; only other people's copies need the pull request run
+  pull_request:
   workflow_dispatch:
 
 # a newer push to the same branch makes the older run pointless
@@ -30,12 +35,14 @@ permissions:
 jobs:
   karabast-branch:
     name: karabast branch
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version-file: engine/.tool-versions
@@ -43,7 +50,7 @@ jobs:
         run: node tools/check-karabast-branch.js --upstream --summary "$GITHUB_STEP_SUMMARY"
 
   engine:
-    if: github.ref_name != 'karabast'
+    if: github.ref_name != 'karabast' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -51,6 +58,8 @@ jobs:
         working-directory: engine
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version-file: engine/.tool-versions
@@ -86,7 +95,7 @@ jobs:
 
   engine-undo:
     name: engine undo
-    if: github.ref_name != 'karabast'
+    if: github.ref_name != 'karabast' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -94,6 +103,8 @@ jobs:
         working-directory: engine
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version-file: engine/.tool-versions
@@ -112,7 +123,7 @@ jobs:
         run: npm run test-parallel-undo
 
   client:
-    if: github.ref_name != 'karabast'
+    if: github.ref_name != 'karabast' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -122,6 +133,8 @@ jobs:
       NEXT_TELEMETRY_DISABLED: 1
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version-file: engine/.tool-versions
