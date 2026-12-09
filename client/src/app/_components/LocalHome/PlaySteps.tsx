@@ -1,6 +1,7 @@
 'use client';
 import React from 'react';
 import { Box, ButtonBase, Typography } from '@mui/material';
+import { visuallyHidden } from '@mui/utils';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { useRouter } from 'next/navigation';
 import { homeColors } from './localHomeTheme';
@@ -13,8 +14,8 @@ interface IPlayStepsProps {
 }
 
 const steps = [
-    { number: 1, label: 'Game', href: '/' },
-    { number: 2, label: 'Decks', href: '/play' },
+    { number: 1, label: 'Game', title: 'New game', href: '/' },
+    { number: 2, label: 'Decks', title: 'Deck selection', href: '/play' },
 ];
 
 /**
@@ -31,7 +32,8 @@ const PlaySteps: React.FC<IPlayStepsProps> = ({ current }) => {
                     Back
                 </ButtonBase>
             )}
-            <Typography component="h1" sx={homeStyles.pageTitle}>New game</Typography>
+            {/* the deck screen is named by its step, so its title is for screen readers only */}
+            <Typography component="h1" sx={current > 1 ? visuallyHidden : homeStyles.pageTitle}>{steps[current - 1].title}</Typography>
             <Box component="ol" sx={styles.steps} aria-label="Steps into a game">
                 {steps.map((step, index) => {
                     const isCurrent = step.number === current;
