@@ -8,7 +8,7 @@
 //     tools\node26\node.exe tools\update\release.js --to <folder>        (release somewhere else than dist\updates)
 //     tools\node26\node.exe tools\update\release.js --install <folder>   (point that installed copy at the release, not the registered one)
 //     tools\node26\node.exe tools\update\release.js --no-install         (leave every installed copy alone)
-//     tools\node26\node.exe tools\update\release.js --publish [--notes "<text>"]   (also publish it on GitHub, for everyone)
+//     tools\node26\node.exe tools\update\release.js --publish --notes "<one sentence>" [--point "<detail>" ...]   (also publish it on GitHub, for everyone)
 //
 // Without --publish a release stays on this computer: only the installed copies pointed at dist\updates take it.
 // --publish also makes SWU-Desktop-Setup.exe and puts the release on GitHub (githubRepo below), where every copy
@@ -43,6 +43,11 @@ const tar = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.
 function argumentAfter(flag) {
     const at = process.argv.indexOf(flag);
     return at >= 0 ? process.argv[at + 1] : undefined;
+}
+
+/** Every value given after a flag that may be given more than once. */
+function argumentsAfter(flag) {
+    return process.argv.flatMap((arg, at) => (arg === flag && at + 1 < process.argv.length ? [process.argv[at + 1]] : []));
 }
 
 function fail(message) {
@@ -116,8 +121,14 @@ async function stillPublished(url) {
 
 /** The line each release on GitHub opens with: which of its files a person downloads (the others are for updates). */
 function downloadLine(tag) {
-    return `**Windows: download [SWU-Desktop-Setup.exe](https://github.com/${githubRepo}/releases/download/${tag}/SWU-Desktop-Setup.exe)** and run it to install. `
-        + 'The other files are used by the app\'s automatic updates; you do not need them.';
+    return `**Windows:** download [SWU-Desktop-Setup.exe](https://github.com/${githubRepo}/releases/download/${tag}/SWU-Desktop-Setup.exe) and run it to install.`;
+}
+
+/** A release's notes on GitHub: a one-sentence summary (--notes), then every detail as a bullet (--point), the download first. */
+function releaseNotes(tag, version) {
+    const summary = argumentAfter('--notes') ?? `SWU Desktop ${version}.`;
+    const points = [downloadLine(tag), ...argumentsAfter('--point')];
+    return [summary, '', ...points.map((point) => `- ${point.replace(/^-\s*/, '')}`)].join('\n');
 }
 
 /** The installed copy registered with Windows, if there is one. */
@@ -232,7 +243,7 @@ async function main() {
 
     // ------------------------------------------------------------ on GitHub: a draft with every file, then the latest
     if (publish) {
-        const notes = `${downloadLine(tag)}\n\n${argumentAfter('--notes') ?? `SWU Desktop ${version}.`}`;
+        const notes = releaseNotes(tag, version);
         const files = [...uploads, latestFile, stagedSetup];
         const total = files.reduce((sum, file) => sum + fs.statSync(file).size, 0);
         console.log(`\nPublishing ${tag} on GitHub: ${files.length} files, ${megabytes(total)} (this takes a while)`);
