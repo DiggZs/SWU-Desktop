@@ -87,6 +87,35 @@ const childEnv = {
     PATH: `${path.dirname(nodeExe)}${path.delimiter}${process.env.PATH ?? ''}`,
 };
 
+/**
+ * What the loading page (tools\loading.html) shows while the app starts: a card data download the start waits for
+ * ({ step, value, total }, see tools\card-data.js) and an error that stops the start. It reads it from
+ * http://127.0.0.1:9499/start-status, which answers this computer only and closes once the app is ready.
+ */
+const startStatusPort = 9499;
+const startStatus = { cardData: null, error: null };
+let startStatusServer = null;
+
+function serveStartStatus() {
+    startStatusServer = http.createServer((request, response) => {
+        if (request.method !== 'GET' || request.url !== '/start-status') {
+            response.writeHead(404).end();
+            return;
+        }
+        // the loading page is a file: its requests come from no site, so any is let read this
+        response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+        response.end(JSON.stringify(startStatus));
+    });
+    // a second start while the app is open: the first one's page is already served
+    startStatusServer.on('error', (error) => log(`start status: not served (${error.message})`));
+    startStatusServer.listen(startStatusPort, '127.0.0.1');
+}
+
+function stopServingStartStatus() {
+    startStatusServer?.close();
+    startStatusServer = null;
+}
+
 /** Servers this launcher started (and so stops again); one that was already running is left alone. */
 const owned = [];
 
@@ -137,8 +166,12 @@ async function ensureEngine() {
         log('building the engine (first start only)');
         execFileSync(nodeExe, ['scripts/build-server.js'], { cwd: engineDir, env: childEnv, stdio: 'ignore' });
     }
-    const cards = await cardData.prepare(root, engineDir, log);
+    const cards = await cardData.prepare(root, engineDir, log, (progress) => {
+        startStatus.cardData = progress;
+    });
+    startStatus.cardData = null;
     if (!cards) {
+        startStatus.error = 'The card data could not be downloaded from FFG. Check the internet connection, then close this window and start SWU Desktop again. (Details: logs\\card-data.log next to the app.)';
         return false;
     }
     startServer('engine', ['./build/server/gamenode'], engineDir, 'engine.log', { SWU_CARD_DATA_DIR: cards.dir });
@@ -381,6 +414,7 @@ process.on('SIGTERM', () => shutdown('terminated'));
         log('a server was already running: the session secret of the .env files is used');
     }
     // the window opens while the engine starts: the first start downloads the card data before it can
+    serveStartStatus();
     const engineStarting = ensureEngine().catch((error) => {
         log(`engine could not start: ${error.stack}`);
         return false;
@@ -415,6 +449,7 @@ process.on('SIGTERM', () => shutdown('terminated'));
     const clientUp = await waitForPort(clientPort, 'client', 120000);
     if (!engineUp || !clientUp) {
         log('could not start - see logs\\engine.log and logs\\client.log');
+        startStatus.error ??= 'SWU Desktop could not start. The files in the logs folder next to the app say why (engine.log, client.log).';
         if (checksForUpdates && updater.isUnconfirmed(root)) {
             // the release just swapped in does not start: the copy goes back to the one it had
             if (appWindow?.exitCode == null && appWindow?.pid) {
@@ -435,6 +470,7 @@ process.on('SIGTERM', () => shutdown('terminated'));
         await warmUp(pagePath);
     }
     log(`ready: ${appUrl}`);
+    stopServingStartStatus();
     refreshCardData();
     if (checksForUpdates) {
         updater.confirm(root, log);

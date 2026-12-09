@@ -4,16 +4,28 @@
 // folder (SWU_CARD_DATA_DIR).
 //
 // The first start downloads it before the game server starts. After that the server starts at once on the copy it
-// has, and a copy older than a day is downloaded again while the app runs, to be used from the next start. A new
-// engine whose card script changed (its hash, card-data-hash.txt, no longer matches) downloads before it starts.
+// has. Once a day, while the app runs, it asks FFG whether any card changed (one small request: the latest change and
+// how many cards there are, kept with the copy in ffg-fingerprint.json); only if one did, or the copy is a week old,
+// is it downloaded again, to be used from the next start. A new engine whose card script changed (its hash,
+// card-data-hash.txt, no longer matches) downloads before it starts.
 
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const refreshAfterMs = 24 * 60 * 60 * 1000;
+const checkAfterMs = 24 * 60 * 60 * 1000;
+// a change FFG makes elsewhere than in a card (a trait's or set's own entry) does not show in the check: a copy is
+// downloaded again after a week whatever the check says
+const fullRefreshAfterMs = 7 * 24 * 60 * 60 * 1000;
 const downloadTimeoutMs = 5 * 60 * 1000;
+const checkTimeoutMs = 20 * 1000;
 const hashFile = 'card-data-hash.txt';
+const fingerprintFile = 'ffg-fingerprint.json';
+const fingerprintUrl = `https://admin.starwarsunlimited.com/api/cards?${new URLSearchParams({
+    'pagination[pageSize]': '1', sort: 'updatedAt:desc', 'fields[0]': 'updatedAt', populate: 'false',
+})}`;
+// tells the launcher how far a download is (see that file)
+const progressHook = path.join(__dirname, 'card-data-progress.js');
 
 function folders(root) {
     const dir = path.join(root, '.app-data', 'card-data');
@@ -55,6 +67,59 @@ function downloadedAt(dir) {
     }
 }
 
+/**
+ * What FFG's card database is now: { latestChange (when its most recently changed card changed), cards (how many it
+ * has) }. A card added, changed or taken away changes one of them. Null if FFG could not be asked.
+ */
+async function ffgFingerprint(log) {
+    try {
+        const response = await fetch(fingerprintUrl, { signal: AbortSignal.timeout(checkTimeoutMs) });
+        if (!response.ok) {
+            throw new Error(`FFG answered ${response.status}`);
+        }
+        const body = await response.json();
+        const latestChange = body?.data?.[0]?.attributes?.updatedAt;
+        const cards = body?.meta?.pagination?.total;
+        if (typeof latestChange !== 'string' || !Number.isInteger(cards)) {
+            throw new Error('FFG\'s answer has no latest change or card count');
+        }
+        return { latestChange, cards };
+    } catch (error) {
+        log(`card data: could not ask FFG for changes (${error.message})`);
+        return null;
+    }
+}
+
+/** What FFG's card database was when the copy in `dir` was downloaded; null if that is not known. */
+function fingerprintOf(dir) {
+    try {
+        const kept = JSON.parse(fs.readFileSync(path.join(dir, fingerprintFile), 'utf8'));
+        return typeof kept.latestChange === 'string' && Number.isInteger(kept.cards) ? kept : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Keeps `fingerprint` with a finished download in `dir`; without one, the next check downloads again. */
+function keepFingerprint(dir, fingerprint, log) {
+    if (fingerprint && hashOf(dir) !== null) {
+        try {
+            fs.writeFileSync(path.join(dir, fingerprintFile), JSON.stringify(fingerprint, null, 2));
+        } catch (error) {
+            log(`card data: could not keep what FFG's cards were (${error.message}); the next check downloads again`);
+        }
+    }
+}
+
+/** When FFG was last asked about the copy in `dir`: the change check, or else its download. */
+function checkedAt(dir) {
+    try {
+        return fs.statSync(path.join(dir, fingerprintFile)).mtimeMs;
+    } catch {
+        return downloadedAt(dir);
+    }
+}
+
 /** The download running now, if any: only one at a time, as they share the `-new` folder. */
 let running = null;
 
@@ -67,8 +132,12 @@ function stop() {
     return running?.done ?? Promise.resolve();
 }
 
-/** Downloads the card data into the `-new` folder; true if a finished download is there, null if it was stopped. */
-async function download(root, engineDir, log) {
+/**
+ * Downloads the card data into the `-new` folder; true if a finished download is there, null if it was stopped.
+ * `onProgress`, if given, hears how far it is: { step: 'download' (pages of cards from FFG) or 'write' (card files
+ * written), value, total }.
+ */
+async function download(root, engineDir, log, onProgress) {
     await stop();
     const { newDir, logFile } = folders(root);
     fs.rmSync(newDir, { recursive: true, force: true });
@@ -76,11 +145,17 @@ async function download(root, engineDir, log) {
     const out = fs.openSync(logFile, 'w');
     const entry = { child: null, done: null, stopped: false };
     entry.done = new Promise((resolve) => {
-        const child = spawn(process.execPath, ['scripts/fetchdata.js'], {
+        const child = spawn(process.execPath, ['--require', progressHook, 'scripts/fetchdata.js'], {
             cwd: engineDir,
             env: { ...process.env, SWU_CARD_DATA_DIR: newDir },
-            stdio: ['ignore', out, out],
+            stdio: ['ignore', out, out, 'ipc'],
             windowsHide: true,
+        });
+        child.on('message', (message) => {
+            const progress = message?.cardDataProgress;
+            if (onProgress && progress && Number.isFinite(progress.value) && Number.isFinite(progress.total)) {
+                onProgress(progress);
+            }
         });
         const timer = setTimeout(() => {
             log('card data: the download took too long and was stopped');
@@ -135,9 +210,10 @@ function swapInNew(root, log) {
 /**
  * The card data folder for the game server to start with, downloading it first if this copy has none for its
  * engine; null if there is none and it could not be downloaded. `refresh()` downloads a newer copy for the next start
- * when the one in use is more than a day old; call it once the app is up.
+ * when the one in use is more than a day old; call it once the app is up. `onProgress` hears how far a download the
+ * start waits for is (see download()); { step: 'start' } when it begins.
  */
-async function prepare(root, engineDir, log) {
+async function prepare(root, engineDir, log, onProgress = () => {}) {
     const { dir } = folders(root);
     const expected = expectedHash(engineDir);
     // a copy downloaded while the app last ran, made by this engine's script; anything else there is left over
@@ -147,16 +223,24 @@ async function prepare(root, engineDir, log) {
     fs.rmSync(folders(root).newDir, { recursive: true, force: true });
     const current = hashOf(dir);
     if (current === expected) {
-        const stale = Date.now() - downloadedAt(dir) > refreshAfterMs;
+        const due = Date.now() - checkedAt(dir) > checkAfterMs;
         return {
             dir,
-            refresh: stale ? () => refreshLater(root, engineDir, log) : () => {},
+            refresh: due ? () => refreshLater(root, engineDir, log).catch((error) => log(`card data: the check for new cards failed (${error.message})`)) : () => {},
         };
     }
 
     log(current ? 'card data: this engine needs a new download from FFG' : 'card data: downloading from FFG (first start)');
     const startedAt = Date.now();
-    if (await download(root, engineDir, log) && swapInNew(root, log)) {
+    onProgress({ step: 'start', value: 0, total: 0 });
+    // asked alongside the download, and before it ends: a card changed while it ran is downloaded at the next check
+    const fingerprint = ffgFingerprint(log);
+    const { newDir } = folders(root);
+    const downloaded = await download(root, engineDir, log, onProgress);
+    if (downloaded) {
+        keepFingerprint(newDir, await fingerprint, log);
+    }
+    if (downloaded && swapInNew(root, log)) {
         log(`card data: downloaded in ${Math.round((Date.now() - startedAt) / 1000)}s`);
         return { dir, refresh: () => {} };
     }
@@ -168,14 +252,34 @@ async function prepare(root, engineDir, log) {
     return null;
 }
 
-function refreshLater(root, engineDir, log) {
-    log('card data: the copy is more than a day old; downloading a new one for the next start');
-    download(root, engineDir, log).then((ok) => {
-        // null: stopped, as the app closed
-        if (ok !== null) {
-            log(ok ? 'card data: a new copy is ready for the next start' : 'card data: the new download failed (see logs\\card-data.log)');
-        }
-    });
+/** Asks FFG whether any card changed since the copy in use, and downloads a new copy for the next start if so. */
+async function refreshLater(root, engineDir, log) {
+    const { dir, newDir } = folders(root);
+    const fingerprint = await ffgFingerprint(log);
+    const kept = fingerprintOf(dir);
+    const weekOld = Date.now() - downloadedAt(dir) > fullRefreshAfterMs;
+    if (fingerprint && kept && !weekOld && fingerprint.latestChange === kept.latestChange && fingerprint.cards === kept.cards) {
+        // checked: the next check is a day from now
+        const now = new Date();
+        fs.utimesSync(path.join(dir, fingerprintFile), now, now);
+        log(`card data: no card changed at FFG since the copy in use (${kept.cards} cards, latest change ${kept.latestChange})`);
+        return;
+    }
+    if (weekOld) {
+        log('card data: the copy is a week old; downloading a new one for the next start');
+    } else if (fingerprint && kept) {
+        log(`card data: cards changed at FFG (${kept.cards} -> ${fingerprint.cards} cards, latest change ${kept.latestChange} -> ${fingerprint.latestChange}); downloading a new copy for the next start`);
+    } else {
+        log('card data: not known whether a card changed at FFG; downloading a new copy for the next start');
+    }
+    const ok = await download(root, engineDir, log);
+    // null: stopped, as the app closed
+    if (ok) {
+        keepFingerprint(newDir, fingerprint, log);
+    }
+    if (ok !== null) {
+        log(ok ? 'card data: a new copy is ready for the next start' : 'card data: the new download failed (see logs\\card-data.log)');
+    }
 }
 
 module.exports = { prepare, stop };
