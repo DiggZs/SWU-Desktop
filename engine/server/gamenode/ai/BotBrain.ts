@@ -14,7 +14,9 @@ import { BotEvaluator } from './BotEvaluator';
 import { BotUpgrades } from './BotUpgrades';
 import { BotMemory } from './BotMemory';
 import { BotSearch } from './BotSearch';
+import { PlanStepKind } from './BotSearch';
 import type { IBotSearchSettings, IPlanStep, ISearchResult } from './BotSearch';
+import type { IAiReviewLine, IAiReviewSearch } from '../history/AiReviewLog';
 import { DeckKnowledge } from './DeckKnowledge';
 import { BotRemoval } from './BotRemoval';
 import type { IRemovalProfile } from './BotRemoval';
@@ -64,6 +66,9 @@ interface IActionCandidate {
 
     /** Whether it plays a unit that changes nothing on the table as it arrives (see {@link BotEntryAbilities.arrivesQuietly}). */
     playsQuietly?: boolean;
+
+    /** Whether it plays a unit from hand. */
+    playsUnit?: boolean;
 }
 
 /** What an AI teammate would do with its team's action, for telling the human who holds it. */
@@ -102,6 +107,24 @@ export interface IBotBrainOptions {
      * lists (see `BotBrain.handGuesses`). On unless `BOT_HAND_GUESSES` is false; false is for experiments.
      */
     handGuesses?: boolean;
+
+    /**
+     * Whether a unit that an enemy attack is about to defeat attacks first (see `BotEvaluator.threatenedFirst`). On
+     * unless `BOT_THREATENED_FIRST` is false; false is for experiments.
+     */
+    threatenedFirst?: boolean;
+
+    /**
+     * Whether its look-ahead weighs each base by how the race stands (see `BotEvaluator.raceStance`). On unless
+     * `BOT_RACE_CLOCK` is false; false is for experiments.
+     */
+    raceClock?: boolean;
+
+    /**
+     * Whether it counts a constant effect on a whole side's units for the units still to come (see
+     * `BotEvaluator.lastingEffects`). On unless `BOT_LASTING_EFFECTS` is false; false is for experiments.
+     */
+    lastingEffects?: boolean;
 }
 
 /** A look ahead: the copy of the game it was made on, what it found, and the line the bot takes from it. */
@@ -186,11 +209,20 @@ export class BotBrain {
     /** Weighs the Twin Suns counters (see {@link BotCounters}). */
     private readonly counters = new BotCounters(new BotEvaluator());
 
+    /** Whether its look-ahead weighs each base by how the race stands (see {@link IBotBrainOptions.raceClock}). */
+    private readonly weighsRace: boolean;
+
+    /** Judges positions for its rules of thumb. */
+    private readonly evaluator = new BotEvaluator();
+
     /** What a Hard bot has seen of the other players' cards. */
     private readonly memory: BotMemory | null;
 
     /** What the last search found, for the development trace. */
     public lastSearchSummary: string | null = null;
+
+    /** What the last search found, for the game's AI review (see AiReviewLog): the best first actions it weighed. */
+    public lastReview: IAiReviewSearch | null = null;
 
     /** Cards this bot is never to act with: in a copy of the game, the stand-ins for cards nobody has seen. */
     public ignoresCard: ((card: Card) => boolean) | null = null;
@@ -223,6 +255,9 @@ export class BotBrain {
         this.searches = options.search ?? process.env.BOT_SEARCH !== 'false';
         this.countsEntries = options.entryValue ?? process.env.BOT_ENTRY_VALUE !== 'false';
         this.guessesHands = options.handGuesses ?? process.env.BOT_HAND_GUESSES !== 'false';
+        this.evaluator.threatenedFirst = options.threatenedFirst ?? process.env.BOT_THREATENED_FIRST !== 'false';
+        this.weighsRace = options.raceClock ?? process.env.BOT_RACE_CLOCK !== 'false';
+        this.evaluator.lastingEffects = options.lastingEffects ?? process.env.BOT_LASTING_EFFECTS !== 'false';
         this.memory = difficulty === BotDifficulty.Hard ? new BotMemory() : null;
     }
 
@@ -260,6 +295,9 @@ export class BotBrain {
         if (this.difficulty === BotDifficulty.Hard) {
             settings.removalThreats = this.removalThreats(player);
         }
+        settings.threatenedFirst = this.evaluator.threatenedFirst;
+        settings.raceClock = this.weighsRace;
+        settings.lastingEffects = this.evaluator.lastingEffects;
 
         if (game.isDoubles) {
             // Shared turns: an AI teammate is offered the action once, when its action looks better than any of this
@@ -375,6 +413,7 @@ export class BotBrain {
     /** Looks ahead from the start of `player`'s action. Null when the game cannot be copied or no line was found. */
     private async searchAsync(game: Game, player: Player, tools: ISimulationTools): Promise<{ answers: IPlannedAnswer[]; next: number } | null> {
         this.lastSearchSummary = null;
+        this.lastReview = null;
         try {
             const settings = this.searchSettings(game, player);
             const guesses = this.difficulty === BotDifficulty.Hard && this.guessesHands ? this.handGuesses(player) : null;
@@ -385,6 +424,7 @@ export class BotBrain {
                 return null;
             }
             const { sandbox, result, steps } = found;
+            this.lastReview = { summary: null, lines: this.reviewLines(game, player, found) };
 
             // only this bot's own answers are its to give, and only as far as the real game has the cards they name
             const answersOf = (playerId: string) => {
@@ -421,6 +461,7 @@ export class BotBrain {
             if (found.guessNote) {
                 this.lastSearchSummary += `, ${found.guessNote}`;
             }
+            this.lastReview.summary = this.lastSearchSummary;
             if (process.env.BOT_TRACE === 'true') {
                 this.lastSearchSummary += `, picks ${result.picks.join(' | ')}`;
             }
@@ -500,11 +541,7 @@ export class BotBrain {
             return null;
         }
 
-        // a first action is the bot's own answers in it, named by what they are in the real game
-        const keyOf = (run: ISearchRun, steps: IPlanStep[]) => steps
-            .filter((step) => step.playerId === player.id)
-            .map((step) => `${step.kind}:${step.cardUuid != null ? run.sandbox.liveUuidOf(step.cardUuid) ?? '?' : ''}:${step.buttonArg ?? ''}`)
-            .join('>');
+        const keyOf = (run: ISearchRun, steps: IPlanStep[]) => this.lineKey(run, steps, player);
         const bestKey = keyOf(plain, plain.steps);
         const candidates = [...plain.result.rootLines]
             .sort((a, b) => b.score - a.score)
@@ -556,6 +593,41 @@ export class BotBrain {
         };
     }
 
+    /** A first action: the bot's own answers in it, named by what they are in the real game. */
+    private lineKey(run: ISearchRun, steps: IPlanStep[], player: Player): string {
+        return steps
+            .filter((step) => step.playerId === player.id)
+            .map((step) => `${step.kind}:${step.cardUuid != null ? run.sandbox.liveUuidOf(step.cardUuid) ?? '?' : ''}:${step.buttonArg ?? ''}`)
+            .join('>');
+    }
+
+    /** The best first actions a look ahead weighed, in words, for the game's AI review. */
+    private reviewLines(game: Game, player: Player, run: ISearchRun): IAiReviewLine[] {
+        const chosen = this.lineKey(run, run.steps, player);
+        const titleOf = (card: Card) => (card.subtitle ? `${card.title}, ${card.subtitle}` : card.title);
+        const describe = (steps: IPlanStep[]) => steps
+            .filter((step) => step.playerId === player.id)
+            .slice(0, 2)
+            .map((step, index) => {
+                if (step.kind !== PlanStepKind.Card) {
+                    return `[${step.buttonText ?? step.buttonArg ?? step.kind}]`;
+                }
+                const uuid = step.cardUuid != null ? run.sandbox.liveUuidOf(step.cardUuid) : undefined;
+                const card = uuid != null ? game.allCards.find((candidate) => candidate.uuid === uuid) as Card | undefined : undefined;
+                if (!card) {
+                    return 'a card not in play yet';
+                }
+                const owner = card.controller === player ? '' : `${card.controller?.name}'s `;
+                const played = index === 0 && card.zoneName === ZoneName.Hand ? 'play ' : '';
+                return `${played}${owner}${titleOf(card)}`;
+            })
+            .join(' -> ');
+        return [...run.result.rootLines]
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 3)
+            .map((line) => ({ text: describe(line.steps), score: line.score, chosen: this.lineKey(run, line.steps, player) === chosen }));
+    }
+
     /**
      * One look ahead, on a copy of the game with `guessesFor` in the opponents' hands (see {@link BotSandbox.createAsync}).
      * `firstCards` (by their uuids in the real game), when given, are the only cards the bot's first action may start with.
@@ -573,11 +645,11 @@ export class BotBrain {
             this.lastSearchSummary = `no copy of the game${BotSandbox.lastFailure ? `: ${BotSandbox.lastFailure}` : ''}`;
             return null;
         }
-        this.searchAdvisor ??= new BotBrain(BotDifficulty.Hard, this.random, { search: false });
+        this.searchAdvisor ??= new BotBrain(BotDifficulty.Hard, this.random, { search: false, threatenedFirst: this.evaluator.threatenedFirst });
         const advisor = this.searchAdvisor;
         // by the rules of thumb of Normal: those of Hard give up a small action to take the initiative, which would
         // cut short the very rounds that are being played out
-        this.playoutBrain ??= new BotBrain(BotDifficulty.Normal, this.random, { search: false });
+        this.playoutBrain ??= new BotBrain(BotDifficulty.Normal, this.random, { search: false, threatenedFirst: this.evaluator.threatenedFirst });
         const playoutBrain = this.playoutBrain;
         // nor is a card that the lines tried so far have shown to get nothing from its When Played abilities on
         // a board like this one: a player who would not throw that away is not played out as throwing it away
@@ -916,8 +988,12 @@ export class BotBrain {
             // a unit that changes nothing as it arrives waits for the attacks worth making: an attack put off is one the
             // opponents can take away first, by defeating or bouncing the unit, and the new unit would come in exhausted
             // anyway. A Sentinel, an Ambush, an upgrade or an event may still go first, as they can make the attack better.
-            const attack = worthwhile[0].playsQuietly ? worthwhile.find((candidate) => candidate.attackTarget != null) : undefined;
-            const choice = attack ?? worthwhile[0];
+            // Any unit waits too while one of the bot's units is about to be defeated by an enemy attack before it attacks.
+            const top = worthwhile[0];
+            const attack = top.playsQuietly
+                ? worthwhile.find((candidate) => candidate.attackTarget != null)
+                : (top.playsUnit ? worthwhile.find((candidate) => candidate.attackTarget != null && this.evaluator.isThreatenedBeforeAttacking(game, player, candidate.card)) : undefined);
+            const choice = attack ?? top;
 
             // a hard bot takes the initiative rather than spend its turn on something marginal
             if (this.difficulty === BotDifficulty.Hard && choice.score < 2.5 && !game.isInitiativeClaimed && !game.isCounterFormat && this.mayStopEarly(game, player)) {
@@ -987,6 +1063,7 @@ export class BotBrain {
             let score: number;
             let attackTarget: Card | undefined;
             let playsQuietly = false;
+            let playsUnit = false;
             if (action.isAttackAction()) {
                 const estimate = this.estimateAttack(game, player, card);
                 score = estimate?.score ?? -1;
@@ -994,13 +1071,14 @@ export class BotBrain {
             } else if (action.isPlayCardAbility()) {
                 score = this.playScore(game, player, card);
                 playsQuietly = BotEntryAbilities.arrivesQuietly(card);
+                playsUnit = card.isUnit();
             } else if ((/^deploy/i).test(title)) {
                 score = 14;
             } else {
                 score = this.abilityScore(game, player, card, action, title);
             }
 
-            results.push({ card, title, score, key: `${card.uuid}:${title}`, attackTarget, playsQuietly });
+            results.push({ card, title, score, key: `${card.uuid}:${title}`, attackTarget, playsQuietly, playsUnit });
         }
 
         return results;

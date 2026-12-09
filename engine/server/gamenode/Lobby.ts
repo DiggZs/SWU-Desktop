@@ -50,6 +50,7 @@ import type { IBotBrainOptions } from './ai/BotBrain';
 import { BotSocket, BotUser } from './ai/BotSocket';
 import type { IGameHistorySeat } from './history/GameHistoryStore';
 import { GameHistoryResult, getGameHistoryStore } from './history/GameHistoryStore';
+import { getAiReviewLog } from './history/AiReviewLog';
 import { PlayerReportType, ReportType } from '../game/Interfaces';
 import type { IStatsMessageFormat } from '../utils/stats/statsMessages';
 import { ReportDimensionsSchema } from '../services/DynamoDBInterfaceSchemas';
@@ -735,13 +736,19 @@ export class Lobby {
      * Self-play experiments: how the AI playing a client's seat plays, apart from its level (`BOT_AUTOPLAY_SEARCH=false`
      * turns its look-ahead off, `BOT_AUTOPLAY_ENTRY_VALUE=false` has it not count When Played abilities that a play
      * leaves unused,
-     * `BOT_AUTOPLAY_HAND_GUESSES=false` has a Hard one not picture its opponents' likely hands).
+     * `BOT_AUTOPLAY_HAND_GUESSES=false` has a Hard one not picture its opponents' likely hands,
+     * `BOT_AUTOPLAY_THREATENED_FIRST=false` has it not attack first with a unit an enemy attack is about to defeat,
+     * `BOT_AUTOPLAY_RACE_CLOCK=false` has it not weigh the bases by how the race stands,
+     * `BOT_AUTOPLAY_LASTING_EFFECTS=false` has it count a constant effect only for the units it changes now).
      */
     private static autoplayBrainOptions(): IBotBrainOptions {
         return {
             search: process.env.BOT_AUTOPLAY_SEARCH !== 'false',
             entryValue: process.env.BOT_AUTOPLAY_ENTRY_VALUE != null ? process.env.BOT_AUTOPLAY_ENTRY_VALUE !== 'false' : undefined,
             handGuesses: process.env.BOT_AUTOPLAY_HAND_GUESSES != null ? process.env.BOT_AUTOPLAY_HAND_GUESSES !== 'false' : undefined,
+            threatenedFirst: process.env.BOT_AUTOPLAY_THREATENED_FIRST != null ? process.env.BOT_AUTOPLAY_THREATENED_FIRST !== 'false' : undefined,
+            raceClock: process.env.BOT_AUTOPLAY_RACE_CLOCK != null ? process.env.BOT_AUTOPLAY_RACE_CLOCK !== 'false' : undefined,
+            lastingEffects: process.env.BOT_AUTOPLAY_LASTING_EFFECTS != null ? process.env.BOT_AUTOPLAY_LASTING_EFFECTS !== 'false' : undefined,
         };
     }
 
@@ -988,6 +995,8 @@ export class Lobby {
         }
 
         const [commandName, ...args] = command;
+        getAiReviewLog()?.recordCommand(game, game.getPlayerById(botId), user.botDifficulty, commandName, args, user.botBrain.lastReview);
+        user.botBrain.lastReview = null;
         if (process.env.BOT_TRACE === 'true') {
             const promptState = game.getPlayerById(botId).promptState;
             // a card by its name and where it is, so that a play from hand reads apart from an attack or an ability
@@ -2953,6 +2962,7 @@ export class Lobby {
         // Record winner based on game mode
         this.recordGameResult(this.gamesToWinMode);
         this.recordGameHistory(game);
+        getAiReviewLog()?.finish(game);
 
         // Handle stats and other end-game logic based on game mode
         switch (this.gamesToWinMode) {

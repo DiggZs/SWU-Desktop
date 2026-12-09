@@ -1,13 +1,21 @@
 import type { Game } from '../../game/core/Game';
 import type { Player } from '../../game/core/Player';
 import type { Card } from '../../game/core/card/Card';
-import { KeywordName, PhaseName } from '../../game/core/Constants';
+import { CardType, Duration, EffectName, KeywordName, PhaseName, RelativePlayer } from '../../game/core/Constants';
+import { EnumHelpers } from '../../game/core/utils/EnumHelpers';
 import { BotCredits } from './BotCredits';
 import { BotDiscard } from './BotDiscard';
 import { BotCounters } from './BotCounters';
 import { BotUpgrades } from './BotUpgrades';
 import { BotRemoval } from './BotRemoval';
 import type { IRemovalProfile } from './BotRemoval';
+
+/** How a player stands in a two-player race, and so how much each base counts for them (see BotEvaluator.raceStance). */
+export interface IRaceStance {
+    playerId: string;
+    ownBaseWeight: number;
+    theirBaseWeight: number;
+}
 
 /**
  * Scores a position for one player: how much better off they are than their opponents, in rough "points" where one
@@ -49,13 +57,18 @@ export class BotEvaluator {
             return this.freeForAllValue(game, me, viewer);
         }
 
+        // the race (see raceStance): how much the HP left on each base, and the attacks still to come at it, count
+        const stance = this.raceStance?.playerId === me.id ? this.raceStance : null;
         let score = 0;
         for (const player of game.getPlayers()) {
             if (player.eliminated) {
                 continue;
             }
-            const side = this.sideValue(game, player, this.seesHand(viewer, player));
-            score += player === me ? side : -side;
+            const own = player === me;
+            const baseWeight = stance ? (own ? stance.ownBaseWeight : stance.theirBaseWeight) : 1;
+            const attackWeight = stance ? (own ? stance.theirBaseWeight : stance.ownBaseWeight) : 1;
+            const side = this.sideValue(game, player, this.seesHand(viewer, player), baseWeight, attackWeight);
+            score += own ? side : -side;
         }
 
         // the initiative for the next round, once it is settled
@@ -252,13 +265,53 @@ export class BotEvaluator {
         return Math.max(0, this.remainingHpOf(player.base as unknown as Card));
     }
 
-    /** What one player has going for them in a two-player game: board, cards, resources, and the HP left on their base. */
-    private sideValue(game: Game, player: Player, seesHand: boolean): number {
+    /**
+     * What one player has going for them in a two-player game: board, cards, resources, and the HP left on their base.
+     * `baseWeight` is how much their base's HP counts, and `attackWeight` how much the attacks they still have to make
+     * this round count (they are made at the other base); both 1 but in a race (see {@link raceStance}).
+     */
+    private sideValue(game: Game, player: Player, seesHand: boolean, baseWeight = 1, attackWeight = 1): number {
         let value = this.materialValue(game, player, seesHand);
         if (this.isStillActing(game, player)) {
-            value += this.pendingAttackValue(player);
+            value += attackWeight * this.pendingAttackValue(player);
         }
-        return value + this.baseValue(player.base as unknown as Card);
+        return value + (baseWeight * this.baseValue(player.base as unknown as Card));
+    }
+
+    /**
+     * Two players: how the race stood when the AI player `playerId` began to look ahead, which then holds for every
+     * position it judges in that look (a stance taken for the whole decision, not one that changes along the lines). A
+     * player who will lose the race (their base falls first, at the rate each side's units deal damage) counts the HP left
+     * on their own base, and the attacks to come at it, for more, and so prefers to stop damage over dealing it; a player
+     * who will win it the other way round. Null: every base counts the same (set by the search, see {@link raceStanceOf}).
+     */
+    public raceStance: IRaceStance | null = null;
+
+    /** How much a base's HP counts at most, either way, for a player a race behind or ahead (see {@link raceStance}). */
+    private static readonly raceWeightShift = 0.3;
+
+    /**
+     * Where `me` stands in the race in a two-player game: the rounds each side needs to defeat the other's base, with all
+     * their units attacking every round, compared. Null where the race does not decide the game (more than two players).
+     */
+    public raceStanceOf(game: Game, me: Player): IRaceStance | null {
+        const opponents = (me.opponents as Player[]).filter((opponent) => !opponent.eliminated);
+        if (game.isMultiplayer || opponents.length !== 1) {
+            return null;
+        }
+        const opponent = opponents[0];
+        const maxRounds = 10;
+        const roundsToDefeat = (attacker: Player, defender: Player) => {
+            const damage = this.readyDamageOf(attacker, [defender], false, true);
+            return damage <= 0 ? maxRounds : Math.min(maxRounds, this.hpOf(defender) / damage);
+        };
+        // positive: the opponent needs more rounds than `me`
+        const lead = Math.max(-1, Math.min(1, (roundsToDefeat(opponent, me) - roundsToDefeat(me, opponent)) / 2));
+        return {
+            playerId: me.id,
+            ownBaseWeight: 1 - (BotEvaluator.raceWeightShift * lead),
+            theirBaseWeight: 1 + (BotEvaluator.raceWeightShift * lead),
+        };
     }
 
     /** What a player has apart from their base: units, cards, resources, tokens, leaders still to come. */
@@ -269,6 +322,7 @@ export class BotEvaluator {
         for (const unit of player.getArenaUnits() as unknown as Card[]) {
             value += this.unitWorth(unit);
         }
+        value += this.lastingEffectValue(player);
 
         const resourceCount = this.numberFrom(() => player.resources.length, 0);
         if (seesHand) {
@@ -315,9 +369,10 @@ export class BotEvaluator {
     /**
      * About how much damage a player's ready units would do to enemy bases if they all attacked one. A Sentinel in
      * the way takes most of an attack instead: with `sharedSentinels` (Doubles) any enemy's Sentinel guards them all,
-     * otherwise the attacker goes for an enemy who has none in that arena, if there is one.
+     * otherwise the attacker goes for an enemy who has none in that arena, if there is one. With `exhaustedToo`, what all
+     * their units would do in a round, ready or not.
      */
-    private readyDamageOf(player: Player, enemies: Player[], sharedSentinels: boolean): number {
+    private readyDamageOf(player: Player, enemies: Player[], sharedSentinels: boolean, exhaustedToo = false): number {
         const targets = enemies.filter((enemy) => !enemy.eliminated);
         if (targets.length === 0) {
             return 0;
@@ -330,7 +385,7 @@ export class BotEvaluator {
 
         let damage = 0;
         for (const unit of player.getArenaUnits() as unknown as Card[]) {
-            if (this.isExhausted(unit)) {
+            if (this.isExhausted(unit) && !exhaustedToo) {
                 continue;
             }
             const guarded = sharedSentinels
@@ -415,20 +470,56 @@ export class BotEvaluator {
     /** How likely an opponent holding removal that fits a unit is to spend it on that unit before it attacks. */
     private static readonly removalUseChance = 0.7;
 
+    /**
+     * How likely an opponent who can defeat a unit in an attack is to do so before it attacks when it is the most worth
+     * of the units they can defeat: that is the attack they would make (see {@link threatenedFirst}).
+     */
+    private static readonly bestKillChance = 0.8;
+
+    /**
+     * Whether a unit an enemy attack would defeat is taken to be the one that is attacked when nothing better is within
+     * reach (with {@link bestKillChance}), and whether a Sentinel is seen to stay open to attack beside another Sentinel.
+     * On unless the bot is set up otherwise (`BOT_THREATENED_FIRST=false`, for experiments).
+     */
+    public threatenedFirst = true;
+
     /** The chance that `opponent` defeats `unit` with an attack of one of their ready units before it attacks (see {@link exposedAttackValue}). */
     private boardThreatTo(unit: Card, me: Player, opponent: Player): number {
-        if (this.shieldCount(unit) > 0) {
+        const killers = (opponent.getArenaUnits() as unknown as Card[]).filter((enemy) => this.defeatsInAttack(enemy, unit, me));
+        if (killers.length === 0) {
             return 0;
         }
-        const arena = unit.zoneName;
-        const guarded = (me.team as Player[]).some((member) => (member.getArenaUnits() as unknown as Card[])
-            .some((other) => other !== unit && other.zoneName === arena && this.hasKeyword(other, KeywordName.Sentinel)));
-        const hpLeft = this.remainingHpOf(unit);
-        const canDefeat = (opponent.getArenaUnits() as unknown as Card[]).some((enemy) => enemy.zoneName === arena &&
-          !this.isExhausted(enemy) &&
-          (!guarded || this.hasKeyword(enemy, KeywordName.Saboteur)) &&
-          this.powerOf(enemy) >= hpLeft);
-        return canDefeat ? BotEvaluator.boardKillChance : 0;
+        if (!this.threatenedFirst) {
+            return BotEvaluator.boardKillChance;
+        }
+        // an attacker goes for the best unit it can defeat: this one, unless a unit worth more is within reach too
+        const worth = this.unitWorth(unit);
+        const betterTarget = (me.team as Player[]).some((member) => (member.getArenaUnits() as unknown as Card[])
+            .some((other) => other !== unit && this.unitWorth(other) > worth && killers.some((enemy) => this.defeatsInAttack(enemy, other, me))));
+        return betterTarget ? BotEvaluator.boardKillChance : BotEvaluator.bestKillChance;
+    }
+
+    /** Whether an attack by `enemy` (ready, in the same arena) would defeat `unit` of `me`'s side. */
+    private defeatsInAttack(enemy: Card, unit: Card, me: Player): boolean {
+        if (this.shieldCount(unit) > 0 || enemy.zoneName !== unit.zoneName || this.isExhausted(enemy)) {
+            return false;
+        }
+        // a Sentinel keeps attacks off the units beside it, but not off another Sentinel: the attacker picks among them
+        const isSentinel = this.threatenedFirst && this.hasKeyword(unit, KeywordName.Sentinel);
+        const guarded = !isSentinel && (me.team as Player[]).some((member) => (member.getArenaUnits() as unknown as Card[])
+            .some((other) => other !== unit && other.zoneName === unit.zoneName && this.hasKeyword(other, KeywordName.Sentinel)));
+        return (!guarded || this.hasKeyword(enemy, KeywordName.Saboteur)) && this.powerOf(enemy) >= this.remainingHpOf(unit);
+    }
+
+    /**
+     * Whether an opponent who still has an action to come can defeat `unit` with an attack before it attacks (with
+     * {@link threatenedFirst}; never without it).
+     */
+    public isThreatenedBeforeAttacking(game: Game, me: Player, unit: Card): boolean {
+        if (!this.threatenedFirst || !this.isStillActing(game, me)) {
+            return false;
+        }
+        return (me.opponents as Player[]).some((opponent) => this.isStillActing(game, opponent) && this.boardThreatTo(unit, me, opponent) > 0);
     }
 
     /**
@@ -448,6 +539,62 @@ export class BotEvaluator {
         // a fraction of an HP, from an attack that may not get through
         const whole = Math.floor(remaining);
         return value + ((remaining - whole) * (1 + (8 / (whole + 3))));
+    }
+
+    /**
+     * Whether a constant effect that changes the stats of every unit on a side is counted for the units that side is yet
+     * to play as well (see {@link lastingEffectValue}). On unless the bot is set up otherwise (`BOT_LASTING_EFFECTS=false`,
+     * for experiments).
+     */
+    public lastingEffects = true;
+
+    /** How many more units a player is taken to play while an effect lasts, at most, and for each card in their hand. */
+    private static readonly futureUnitsAtMost = 1.5;
+    private static readonly futureUnitsPerCard = 0.5;
+
+    /**
+     * What `player`'s constant effects on a whole side's units (Each enemy non-leader unit gets -2/-2, Each friendly unit
+     * gets +1/+1) are worth beyond the units they change now, which the board already shows: they will change the units
+     * that side plays from now on too. About one or two more units, fewer for a player with few cards in hand; half that
+     * for an effect on only some of the units (Each friendly Trooper unit). Only what helps `player` is counted.
+     */
+    public lastingEffectValue(player: Player): number {
+        if (!this.lastingEffects) {
+            return 0;
+        }
+        let value = 0;
+        try {
+            const effects = (player.game as Game).ongoingEffectEngine.effects as unknown as any[];
+            for (const effect of effects) {
+                if (effect.type !== EffectName.ModifyStats || effect.duration !== Duration.Persistent || effect.targetsSourceOnly !== false ||
+                  typeof effect.matchTarget !== 'function' || effect.source?.controller !== player || !this.isInPlay(effect.source)) {
+                    continue;
+                }
+                if (effect.targetCardTypeFilter != null && !EnumHelpers.cardTypeMatches(CardType.BasicUnit, effect.targetCardTypeFilter)) {
+                    continue;
+                }
+                const onEnemies = effect.targetController === RelativePlayer.Opponent;
+                if (!onEnemies && effect.targetController !== RelativePlayer.Self) {
+                    continue;
+                }
+                const raw = effect.impl?.getValue?.(effect.source);
+                const modifier = typeof raw?.getValue === 'function' ? raw.getValue() : raw;
+                const change = (Number(modifier?.power) || 0) * 1.1 + (Number(modifier?.hp) || 0) * 0.9;
+                const perUnit = onEnemies ? -change : change;
+                if (!(perUnit > 0)) {
+                    continue;
+                }
+                const share = effect.ongoingEffect?.matchTarget ? 0.5 : 1;
+                const sides: Player[] = onEnemies ? (player.opponents as Player[]).filter((opponent) => !opponent.eliminated) : [player];
+                for (const side of sides) {
+                    const futureUnits = Math.min(BotEvaluator.futureUnitsAtMost, BotEvaluator.futureUnitsPerCard * side.handZone.cards.length);
+                    value += perUnit * futureUnits * share;
+                }
+            }
+        } catch {
+            return value;
+        }
+        return value;
     }
 
     /** What a unit in play is worth to its controller. */

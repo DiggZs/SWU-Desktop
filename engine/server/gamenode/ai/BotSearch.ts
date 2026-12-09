@@ -57,6 +57,15 @@ export interface IBotSearchSettings {
      */
     removalThreats?: ReadonlyMap<string, IRemovalProfile>;
 
+    /** See {@link BotEvaluator.threatenedFirst}; on unless set to false. */
+    threatenedFirst?: boolean;
+
+    /** Whether positions are judged by how the race stands (see {@link BotEvaluator.raceStance}); on unless set to false. */
+    raceClock?: boolean;
+
+    /** See {@link BotEvaluator.lastingEffects}; on unless set to false. */
+    lastingEffects?: boolean;
+
 }
 
 /** Plays a line on by rule of thumb, to the end of the round. */
@@ -249,6 +258,10 @@ export class BotSearch {
         this.advisor = advisor;
         this.needsToAct = needsToAct;
         this.playout = settings.playsRoundOut === true ? playout : null;
+        this.evaluator.threatenedFirst = settings.threatenedFirst ?? true;
+        this.evaluator.lastingEffects = settings.lastingEffects ?? true;
+        // the race as it stands now holds for every position of this look (see BotEvaluator.raceStance)
+        this.evaluator.raceStance = settings.raceClock === false ? null : this.evaluator.raceStanceOf(sandbox.game, sandbox.me);
         this.freeForAll = sandbox.game.isMultiplayer && !sandbox.game.isDoubles;
         this.meIndex = sandbox.game.getPlayers().indexOf(sandbox.me);
     }

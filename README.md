@@ -240,6 +240,24 @@ cannot see.
   Sentinels, Ambush units, upgrades and events may still go first. Hard with it against Hard without it, copies of
   the same deck on the Premier bench lists, both seat orders, won 43 of 80 games (no worse; too few games to call
   it stronger).
+- **A unit about to be defeated in a fight attacks first.** A unit that one of your ready units would defeat in an
+  attack is taken to be the one you attack when it is the most valuable unit within your reach (a higher risk than
+  before), and it attacks before the AI plays a new unit, since that unit can as well come after it. A friendly
+  Sentinel no longer counts as protecting a unit that is a Sentinel itself: your attacker may pick either. Hard
+  with it against Hard without it, copies of the same deck on the Premier bench lists, both seat orders, won 46 of
+  80 games. `BOT_THREATENED_FIRST=false` switches it off.
+- **The race.** In a two-player game the AI works out, before each decision, how many rounds each side needs to
+  defeat the other base with all its units attacking every round. Behind in that race, it counts the HP left on
+  its own base and your attacks still to come for up to 30% more, so it prefers stopping damage to dealing it;
+  ahead, it counts your base and its own attacks for more. The stance holds for the whole decision. Hard with it
+  against Hard without it (same test) won 46 of 80 games. `BOT_RACE_CLOCK=false` switches it off.
+- **Lasting effects.** A unit whose constant ability changes the stats of every unit on a side (each enemy unit
+  gets -2/-2, each friendly unit gets +1/+1) is also counted for the units that side is likely to play while it
+  stays: up to one and a half more, fewer when that player holds few cards (half that for an effect on only some
+  units). Hard with it against Hard without it (same test) won 43 of 80 games; few decks have such cards.
+  `BOT_LASTING_EFFECTS=false` switches it off.
+- **"May" abilities.** An optional ability is used only when the card it would go on is one it is meant for: the
+  AI passes rather than give a Weakness token to its own unit, or a Shield to yours.
 - **Twin Suns (3 or 4 players).** The same planning, with every seat in the line playing for itself: each
   player is assumed to pick the action that is best for *them*, not the one that is worst for the AI. A position
   is scored by how the AI's base stands against the healthiest other base and against the table as a whole, and
@@ -263,6 +281,12 @@ planning off, `BOT_SEARCH_MS` and `BOT_SEARCH_DEPTH` change how long and how far
 logs every AI decision (with the depth each search reached and the action each look settled on),
 `BOT_SEARCH_DEBUG=true` prints the lines it compared, and `BOT_PLAYOUT=true` or `false` makes Hard play its
 lines out to the end of the round in every mode or in none.
+
+**Looking back on how the AI played.** Every game with an AI player is written to `data\ai-review\` in the app
+folder (the newest 30 games are kept): the game log, and between its lines every answer each AI player gave. For
+each action it took the file also shows what it could see as it chose (its hand, its resources, the damage on each
+base) and the best first actions its look-ahead weighed, with their scores and the one it picked. It holds nothing
+of your hand. `AI_REVIEW=false` turns it off; in tests and AI self-play it is off unless `AI_REVIEW=true`.
 
 ## Deck simulator
 

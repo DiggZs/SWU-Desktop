@@ -60,6 +60,33 @@ describe('AI player attacks before it plays what can wait', function () {
                 expect(evaluator.exposedAttackValue(context.game, context.player1Object, null)).toBe(0);
             });
 
+            it('takes a Sentinel to be open to attack beside another Sentinel', async function () {
+                await contextRef.setupTestAsync({
+                    phase: 'action',
+                    player1: { groundArena: [{ card: 'marrok#mysterious-warrior', damage: 3 }, { card: 'pyke-sentinel', exhausted: true }] },
+                    player2: { groundArena: ['battlefield-marine'] },
+                });
+                const { context } = contextRef;
+
+                // the attacker must attack a Sentinel, and may pick either: Marrok, with 3 HP left, is the one it can defeat
+                expect(evaluator.exposedAttackValue(context.game, context.player1Object, null)).toBeGreaterThan(0);
+                expect(evaluator.isThreatenedBeforeAttacking(context.game, context.player1Object, context.marrok)).toBeTrue();
+            });
+
+            it('sees the unit an enemy attack would defeat as more at risk when it is the best one in reach', async function () {
+                await contextRef.setupTestAsync({
+                    phase: 'action',
+                    player1: { groundArena: [{ card: 'marrok#mysterious-warrior', damage: 3 }] },
+                    player2: { groundArena: ['battlefield-marine'] },
+                });
+                const { context } = contextRef;
+                const before = new BotEvaluator();
+                before.threatenedFirst = false;
+
+                expect(evaluator.exposedAttackValue(context.game, context.player1Object, null))
+                    .toBeGreaterThan(before.exposedAttackValue(context.game, context.player1Object, null));
+            });
+
             it('sees no risk once the opponent has ended their round', async function () {
                 await contextRef.setupTestAsync({
                     phase: 'action',
@@ -104,11 +131,12 @@ describe('AI player attacks before it plays what can wait', function () {
         });
 
         describe('by rule of thumb', function () {
-            const firstActionWith = async (hand: string[]) => {
+            const firstActionWith = async (hand: string[], board: { own?: any[]; enemy?: string[] } = {}) => {
                 await contextRef.setupTestAsync({
                     phase: 'action',
                     // enough resources for either card, whatever the leader and base add for their aspects; the leader is already in play, and spent
-                    player1: { hand, groundArena: ['wampa'], resources: 8, leader: { card: 'darth-vader#dark-lord-of-the-sith', deployed: true, exhausted: true } },
+                    player1: { hand, groundArena: board.own ?? ['wampa'], resources: 8, leader: { card: 'darth-vader#dark-lord-of-the-sith', deployed: true, exhausted: true } },
+                    player2: { groundArena: board.enemy ?? [] },
                 });
                 const { context } = contextRef;
                 const brain = new BotBrain(BotDifficulty.Normal, () => 0.5);
@@ -124,6 +152,17 @@ describe('AI player attacks before it plays what can wait', function () {
             it('still plays a Sentinel first', async function () {
                 const card = await firstActionWith(['pyke-sentinel']);
                 expect(card?.internalName).toBe('pyke-sentinel');
+            });
+
+            // Marrok with 3 HP left, and an enemy that deals 3 ready to attack him: he attacks before anything that can wait
+            it('attacks first with a unit an enemy attack is about to defeat', async function () {
+                const card = await firstActionWith(['imperial-armored-commando'], { own: [{ card: 'marrok#mysterious-warrior', damage: 3 }], enemy: ['battlefield-marine'] });
+                expect(card?.internalName).toBe('marrok#mysterious-warrior');
+            });
+
+            it('plays the Sentinel first when the unit is not in danger', async function () {
+                const card = await firstActionWith(['imperial-armored-commando'], { own: ['marrok#mysterious-warrior'], enemy: ['battlefield-marine'] });
+                expect(card?.internalName).toBe('imperial-armored-commando');
             });
         });
     });
