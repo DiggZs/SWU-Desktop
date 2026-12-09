@@ -114,6 +114,12 @@ async function stillPublished(url) {
     }
 }
 
+/** The line each release on GitHub opens with: which of its files a person downloads (the others are for updates). */
+function downloadLine(tag) {
+    return `**Windows: download [SWU-Desktop-Setup.exe](https://github.com/${githubRepo}/releases/download/${tag}/SWU-Desktop-Setup.exe)** and run it to install. `
+        + 'The other files are used by the app\'s automatic updates; you do not need them.';
+}
+
 /** The installed copy registered with Windows, if there is one. */
 function registeredInstall() {
     try {
@@ -226,7 +232,7 @@ async function main() {
 
     // ------------------------------------------------------------ on GitHub: a draft with every file, then the latest
     if (publish) {
-        const notes = argumentAfter('--notes') ?? `SWU Desktop ${version}.`;
+        const notes = `${downloadLine(tag)}\n\n${argumentAfter('--notes') ?? `SWU Desktop ${version}.`}`;
         const files = [...uploads, latestFile, stagedSetup];
         const total = files.reduce((sum, file) => sum + fs.statSync(file).size, 0);
         console.log(`\nPublishing ${tag} on GitHub: ${files.length} files, ${megabytes(total)} (this takes a while)`);

@@ -8,6 +8,13 @@ It is built on the open-source Karabast simulator (engine `forceteki`, client `f
 extended here with AI players, 3-4 player Twin Suns and 2 v 2 Doubles in the rules engine, a multiplayer table, a
 deck simulator and game history. See *Licence* at the end.
 
+## Download
+
+**[Download SWU-Desktop-Setup.exe](https://github.com/DiggZs/SWU-Desktop/releases/latest/download/SWU-Desktop-Setup.exe)**
+(Windows 10 or 11), the newest version, and run it to install. It keeps itself up to date from then on. Earlier
+versions are on the [releases page](https://github.com/DiggZs/SWU-Desktop/releases); there too,
+`SWU-Desktop-Setup.exe` is the file to download, and the others are for the app's own updates.
+
 ## Start and stop
 
 - **Start:** double-click **SWU Desktop** on the Desktop (or `SWU Desktop.exe` in this folder).
