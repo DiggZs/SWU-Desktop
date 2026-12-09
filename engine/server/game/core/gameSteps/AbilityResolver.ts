@@ -504,7 +504,8 @@ export class AbilityResolver extends BaseStepWithPipeline {
                 abilityText: this.getAbilityPromptTitle(this.context),
                 passButtonText: this.passAbilityHandler.buttonText,
                 onTrigger: () => undefined,
-                onPass: () => this.passAbilityHandler.handler()
+                onPass: () => this.passAbilityHandler.handler(),
+                context: this.context
             });
         }
     }

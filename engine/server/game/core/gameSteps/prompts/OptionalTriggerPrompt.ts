@@ -1,3 +1,4 @@
+import type { AbilityContext } from '../../ability/AbilityContext';
 import type { Game } from '../../Game';
 import type { Player } from '../../Player';
 import type { IPlayerPromptStateProperties } from '../../PlayerPromptState';
@@ -18,6 +19,9 @@ export interface IOptionalTriggerPromptProperties {
 
     onTrigger: () => void;
     onPass: () => void;
+
+    /** The ability being asked about, with its targets, for an AI player to weigh (the prompt itself does not use it). */
+    context?: AbilityContext;
 }
 
 /**

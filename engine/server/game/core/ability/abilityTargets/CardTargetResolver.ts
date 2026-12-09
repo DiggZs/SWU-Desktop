@@ -289,6 +289,8 @@ export class CardTargetResolver extends TargetResolver<ICardTargetsResolver<Abil
 
         context.game.promptWithHandlerMenu(player, {
             activePromptTitle,
+            // the card the effect would go on, for an AI player to weigh (the menu itself does not use it)
+            optionalTarget: target,
             choices: [`${effectName} -> ${target.title}`, 'Pass'],
             handlers: [
                 () => this.setTargetResult(context, target),

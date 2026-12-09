@@ -784,7 +784,62 @@ export class BotBrain {
             return this.chooseCards(game, player);
         }
 
+        const singleTarget = this.chooseSingleOptionalTarget(game, player) ?? this.chooseOptionalTrigger(game, player);
+        if (singleTarget) {
+            return singleTarget;
+        }
+
         return this.chooseButton(player);
+    }
+
+    /**
+     * "You may trigger this ability" for an ability whose target is already chosen (the only unit it could go on):
+     * passed when it would go only on cards it is not meant for, as when Doctor Hemlock's On Attack would give his
+     * own side the Weakness token. Null (decide as usual) when the ability has no card target.
+     */
+    private chooseOptionalTrigger(game: Game, player: Player): BotCommand | null {
+        if (player.promptState.promptType !== PromptType.OptionalTrigger) {
+            return null;
+        }
+        const context = BotBrain.contextOf(game.getCurrentOpenPrompt() as any);
+        const targets: Card[] = [];
+        try {
+            for (const chosen of Object.values(context?.targets ?? {})) {
+                for (const card of (Array.isArray(chosen) ? chosen : [chosen])) {
+                    if (card?.uuid && card.controller) {
+                        targets.push(card as Card);
+                    }
+                }
+            }
+        } catch {
+            return null;
+        }
+        const pass = (player.promptState.buttons as IButton[]).find((button) => button.arg === 'pass' && !button.disabled);
+        if (targets.length === 0 || !pass) {
+            return null;
+        }
+        const polarity = this.polarityOf(game, player);
+        const wanted = targets.some((card) => this.bestTarget(player, [card], polarity, true) != null);
+        return wanted ? null : this.clickButton(player, pass);
+    }
+
+    /**
+     * A "may" ability with one card it could go on asks "Trigger the effect on target X, or Pass": weighed like any
+     * other target, so it passes rather than give its own unit a Weakness token, or an enemy unit a Shield.
+     */
+    private chooseSingleOptionalTarget(game: Game, player: Player): BotCommand | null {
+        const target = (game.getCurrentOpenPrompt() as any)?.properties?.optionalTarget as Card | undefined;
+        if (!target) {
+            return null;
+        }
+        const buttons = (player.promptState.buttons as IButton[]).filter((button) => !button.disabled);
+        const pass = buttons.find((button) => button.text === 'Pass');
+        const trigger = buttons.find((button) => button !== pass);
+        if (!pass || !trigger) {
+            return null;
+        }
+        const wanted = this.bestTarget(player, [target], this.polarityOf(game, player), true);
+        return this.clickButton(player, wanted ? trigger : pass);
     }
 
     // ----------------------------------------------------------------------------------------------- setup
@@ -1264,6 +1319,8 @@ export class BotBrain {
         const selected = (state.selectedCards ?? []) as Card[];
         const buttons: IButton[] = state.buttons;
         const doneButton = buttons.find((button) => button.arg === 'done' && !button.disabled);
+        // a "may" ability (On Attack: you may give a Weakness token to a unit) can be passed instead
+        const passButton = buttons.find((button) => button.arg === 'passAbility' && !button.disabled);
         const selectable = (state.selectableCards as Card[]).filter((card) => !selected.includes(card) && !tried.has(card.uuid));
 
         // an attack: the attacker is known, so weigh each defender
@@ -1294,7 +1351,7 @@ export class BotBrain {
         }
 
         const polarity = this.polarityOf(game, player);
-        const choice = this.bestTarget(player, selectable, polarity, selected.length > 0 || doneButton != null);
+        const choice = this.bestTarget(player, selectable, polarity, selected.length > 0 || doneButton != null || passButton != null);
 
         if (choice) {
             tried.add(choice.uuid);
@@ -1303,6 +1360,9 @@ export class BotBrain {
 
         if (doneButton) {
             return this.clickButton(player, doneButton);
+        }
+        if (passButton) {
+            return this.clickButton(player, passButton);
         }
 
         // nothing we want and no way to decline: take the least bad card, then any button
@@ -1372,6 +1432,11 @@ export class BotBrain {
         }
     }
 
+    /** The ability a prompt belongs to: its own, or (the "You may trigger this ability" prompt) the one it asks about. */
+    private static contextOf(prompt: any): any {
+        return prompt?.context ?? prompt?.properties?.context;
+    }
+
     /** What the prompt in front of `player` says it is for: its title, and the effect and ability it belongs to. */
     private promptText(game: Game, player: Player): string {
         const prompt = game.getCurrentOpenPrompt() as any;
@@ -1381,7 +1446,8 @@ export class BotBrain {
             if (effectName) {
                 words.push(String(effectName));
             }
-            const abilityTitle = prompt?.context?.ability?.getTitle?.(prompt.context) ?? prompt?.context?.ability?.title;
+            const context = BotBrain.contextOf(prompt);
+            const abilityTitle = context?.ability?.getTitle?.(context) ?? context?.ability?.title;
             if (abilityTitle) {
                 words.push(String(abilityTitle));
             }
@@ -1397,7 +1463,7 @@ export class BotBrain {
         // choosing the unit an upgrade made for enemies goes on (Condemn, a Bounty), while it is being played: never
         // one of ours
         try {
-            const source = prompt?.context?.source as Card | undefined;
+            const source = BotBrain.contextOf(prompt)?.source as Card | undefined;
             if (source && BotUpgrades.isHarmfulUpgrade(source) && !this.isInPlay(source)) {
                 return Polarity.Harmful;
             }
