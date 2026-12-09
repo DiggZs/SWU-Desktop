@@ -10,7 +10,8 @@ const { StateWatcherLibrary } = require('../../server/game/stateWatchers/StateWa
 
 class GameStateBuilder {
     constructor() {
-        const directory = 'test/json';
+        // SWU Desktop: the app reads the card data it downloaded from FFG (tools/card-data.js); tests read test/json
+        const directory = process.env.SWU_CARD_DATA_DIR || 'test/json';
         if (!fs.existsSync(directory)) {
             throw new TestSetupError(`Json card definitions folder ${directory} not found, please run 'npm run get-cards'`);
         }

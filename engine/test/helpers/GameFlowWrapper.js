@@ -4,8 +4,10 @@ const { Game } = require('../../server/game/core/Game.js');
 const PlayerInteractionWrapper = require('./PlayerInteractionWrapper.js');
 const Settings = require('../../server/Settings.js');
 const TestSetupError = require('./TestSetupError.js');
-const allNonLeaderCardTitles = require('../json/_allNonLeaderCardTitles.json');
-const playableCardTitles = require('../json/_playableCardTitles.json');
+// SWU Desktop: the app reads the card data it downloaded from FFG (tools/card-data.js); tests read test/json
+const cardDataDir = process.env.SWU_CARD_DATA_DIR ? require('path').resolve(process.env.SWU_CARD_DATA_DIR) : '../json';
+const allNonLeaderCardTitles = require(`${cardDataDir}/_allNonLeaderCardTitles.json`);
+const playableCardTitles = require(`${cardDataDir}/_playableCardTitles.json`);
 const Util = require('./Util.js');
 const { UndoMode } = require('../../server/game/core/snapshot/SnapshotManager.js');
 const { NoopScheduler } = require('./NoopScheduler.js');

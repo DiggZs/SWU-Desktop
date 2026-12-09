@@ -16,7 +16,9 @@
 // to an account that may make releases there. Each release on GitHub carries only the parts that changed: a part that
 // did not change stays in the release that first had it, and the signed manifest says where each part is (so those
 // older releases must not be deleted while a later one still refers to them). It is put up as a draft and made the
-// latest only once every file is there, so no copy ever sees half a release.
+// latest only once every file is there, so no copy ever sees half a release. It publishes only when everything is
+// committed and this copy is at main on GitHub, and tags that commit, so each release matches a commit. Releases are
+// made and signed here, never by a GitHub workflow: the signing keys stay on this computer.
 //
 // What is released is what tools\package\build-package.js would package, without personal data: so build the engine
 // (npm run build in engine) and the interface (tools\build-client.cmd) first, as for a package.
@@ -73,6 +75,33 @@ function gh(args, { quiet = false } = {}) {
     return result;
 }
 
+/**
+ * The commit a published release is made from. Everything must be committed, and that commit must be main on GitHub,
+ * so each release on GitHub matches a commit anyone can look at. A release on this computer only (without --publish)
+ * may hold changes that are not committed yet.
+ */
+function publishedCommit() {
+    const git = (args) => spawnSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
+    const status = git(['status', '--porcelain', '--untracked-files=all']);
+    if (status.status !== 0) {
+        fail(`git could not read this copy: ${(status.stderr || status.error?.message || '').trim()}`);
+    }
+    const changed = status.stdout.split('\n').filter((line) => line.trim());
+    if (changed.length > 0) {
+        fail(`not published: ${changed.length} file${changed.length === 1 ? ' is' : 's are'} not committed, and a published release must match a commit on GitHub. Commit and push first:\n`
+            + changed.slice(0, 15).join('\n') + (changed.length > 15 ? `\n... and ${changed.length - 15} more` : ''));
+    }
+    const head = git(['rev-parse', 'HEAD']).stdout.trim();
+    const onGitHub = gh(['api', `repos/${githubRepo}/commits/main`, '--jq', '.sha'], { quiet: true });
+    if (onGitHub.status !== 0) {
+        fail(`could not read main on GitHub: ${(onGitHub.stderr || onGitHub.stdout).trim()}`);
+    }
+    if (onGitHub.stdout.trim() !== head) {
+        fail(`not published: this copy is at ${head.slice(0, 7)}, but main on GitHub is at ${onGitHub.stdout.trim().slice(0, 7)}. Push main (or bring this copy up to it) first`);
+    }
+    return head;
+}
+
 /** Whether a file of an earlier published release can still be downloaded. */
 async function stillPublished(url) {
     try {
@@ -108,11 +137,13 @@ function processesRunningFrom(folder) {
 async function main() {
     // ------------------------------------------------------------ keys, and GitHub before any work if publishing
     const keys = signing.loadOrCreatePrivateKeys(console.log);
+    let commit = null;
     if (publish) {
         const access = gh(['api', `repos/${githubRepo}`, '--jq', '.permissions.push'], { quiet: true });
         if (access.status !== 0 || access.stdout.trim() !== 'true') {
             fail(`the GitHub command line (gh) cannot make releases in ${githubRepo}: sign in with "gh auth login" to an account that can`);
         }
+        commit = publishedCommit();
     }
 
     // ------------------------------------------------------------ the app as it would be packaged
@@ -199,7 +230,7 @@ async function main() {
         const files = [...uploads, latestFile, stagedSetup];
         const total = files.reduce((sum, file) => sum + fs.statSync(file).size, 0);
         console.log(`\nPublishing ${tag} on GitHub: ${files.length} files, ${megabytes(total)} (this takes a while)`);
-        const created = gh(['release', 'create', tag, '--repo', githubRepo, '--target', 'main', '--draft',
+        const created = gh(['release', 'create', tag, '--repo', githubRepo, '--target', commit, '--draft',
             '--title', `SWU Desktop ${version}`, '--notes', notes, ...files], { quiet: true });
         if (created.status !== 0) {
             gh(['release', 'delete', tag, '--repo', githubRepo, '--yes'], { quiet: true });

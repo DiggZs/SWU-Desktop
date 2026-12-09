@@ -18,7 +18,8 @@ const { populateBaseTraits } = require('./baseTraits');
 // these files will automatically bust the cache. You can also manually
 // update card-data-version.txt to force a cache bust if needed.
 
-const pathToJSON = path.join(__dirname, '../test/json/');
+// SWU Desktop: an installed copy downloads its own card data into its data folder (tools/card-data.js sets this)
+const pathToJSON = process.env.SWU_CARD_DATA_DIR ? path.resolve(process.env.SWU_CARD_DATA_DIR) : path.join(__dirname, '../test/json/');
 
 axiosRetry(axios, {
     retries: 3,

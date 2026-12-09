@@ -37,6 +37,8 @@ const appUrl = `http://localhost:${clientPort}/`;
 const noWindow = process.argv.includes('--no-window');
 // an installed copy updates itself before it starts (tools\update\updater.js); "SWU Desktop.exe" swaps the parts in
 const updater = require('./update/updater');
+// the card data is never shipped: each copy downloads it from FFG (tools\card-data.js)
+const cardData = require('./card-data');
 const starterExe = path.join(root, 'SWU Desktop.exe');
 const checksForUpdates = fs.existsSync(starterExe) && !process.argv.includes('--no-update');
 
@@ -125,17 +127,27 @@ function startServer(name, args, cwd, logFile, extraEnv = {}) {
     log(`${name} starting (pid ${child.pid})`);
 }
 
+/** Starts the engine (after the card data is ready); false if it cannot start. */
 async function ensureEngine() {
     if (await isPortOpen(enginePort)) {
         log(`engine already running on port ${enginePort}`);
-        return;
+        return true;
     }
     if (!fs.existsSync(path.join(engineDir, 'build', 'server', 'gamenode'))) {
         log('building the engine (first start only)');
         execFileSync(nodeExe, ['scripts/build-server.js'], { cwd: engineDir, env: childEnv, stdio: 'ignore' });
     }
-    startServer('engine', ['./build/server/gamenode'], engineDir, 'engine.log');
+    const cards = await cardData.prepare(root, engineDir, log);
+    if (!cards) {
+        return false;
+    }
+    startServer('engine', ['./build/server/gamenode'], engineDir, 'engine.log', { SWU_CARD_DATA_DIR: cards.dir });
+    refreshCardData = cards.refresh;
+    return true;
 }
+
+/** Downloads newer card data for the next start, if the copy in use is old; set once the engine has started. */
+let refreshCardData = () => {};
 
 /** Where tools\build-client.cmd puts the client's production build, apart from the development server's .next. */
 const clientBuildDir = '.next-prod';
@@ -323,6 +335,8 @@ function shutdown(reason) {
     }
     shuttingDown = true;
     log(`shutting down (${reason})`);
+    // a card data download for the next start is left unfinished: the next start tries again
+    cardData.stop();
     for (const { name, child } of owned) {
         if (child.exitCode == null) {
             try {
@@ -366,7 +380,11 @@ process.on('SIGTERM', () => shutdown('terminated'));
     } else {
         log('a server was already running: the session secret of the .env files is used');
     }
-    await ensureEngine();
+    // the window opens while the engine starts: the first start downloads the card data before it can
+    const engineStarting = ensureEngine().catch((error) => {
+        log(`engine could not start: ${error.stack}`);
+        return false;
+    });
     await ensureClient();
 
     const windowOpenedAt = Date.now();
@@ -393,7 +411,7 @@ process.on('SIGTERM', () => shutdown('terminated'));
         });
     }
 
-    const engineUp = await waitForPort(enginePort, 'engine', 120000);
+    const engineUp = await engineStarting && await waitForPort(enginePort, 'engine', 120000);
     const clientUp = await waitForPort(clientPort, 'client', 120000);
     if (!engineUp || !clientUp) {
         log('could not start - see logs\\engine.log and logs\\client.log');
@@ -417,6 +435,7 @@ process.on('SIGTERM', () => shutdown('terminated'));
         await warmUp(pagePath);
     }
     log(`ready: ${appUrl}`);
+    refreshCardData();
     if (checksForUpdates) {
         updater.confirm(root, log);
     }

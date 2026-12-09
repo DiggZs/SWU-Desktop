@@ -54,8 +54,10 @@ makes two things in `dist\`:
 - **`SWU Desktop\`**: the same app as a plain folder that runs from wherever it is put; **`SWU Desktop.exe`** in
   it starts the app.
 
-The other computer needs Windows 10 or 11, nothing else: Node, the app window, the game server, the interface,
-the card data and the card images are all inside. Your decks, settings, game history and simulation reports travel
+The other computer needs Windows 10 or 11 and an internet connection the first time it starts: Node, the app window,
+the game server and the interface are all inside. The card data and card images are not: the first start downloads
+the card data from FFG's card database (into `.app-data\card-data`, again when it is a day old), and the window loads
+the card images from Karabast's image store. Your decks, settings, game history and simulation reports travel
 with it; add `--no-personal-data` for a clean copy to give to someone else, and `--folder-only` to skip the setup
 file. Installing over an earlier copy updates it: the setup closes the app if it is running, replaces the app's files
 (nothing of the old version is left among them) and keeps the decks, settings and history already there. Before it
@@ -100,7 +102,7 @@ The home screen sets up one game:
 
 **Start game** goes straight to the table. **Quick play with a sample deck** needs no deck at all: the app builds
 one for a random leader and base, from cards of their aspects, mostly units, with plays from the first round.
-*Playing as* (top right) is the name you are shown under. *Rules* opens the official rules PDFs.
+*Playing as* (top right) is the name you are shown under. *Rules* opens FFG's official rules pages in your browser.
 
 Deck links need the internet (they are fetched from the deck site). Everything else works offline.
 
@@ -308,14 +310,15 @@ Limits for hosting (`engine\simulator-settings.json`, read again on every reques
 | --- | --- |
 | `engine\` | Rules engine and game server (port 9500). AI lives in `server\gamenode\ai\`. |
 | `client\` | The app's interface (port 3000). Card images are not part of the app: the window loads them from Karabast's public image store (`karabast-data.s3.amazonaws.com`), as Karabast does, and keeps each one in its cache (`.app-data`), so cards seen once show offline too. |
-| `rules\` | The official rules documents (Fantasy Flight Games' PDFs). Kept locally, not in the repository. |
+| `rules\` | The official rules documents (Fantasy Flight Games' PDFs), for reference while developing. Kept locally: not in the repository or in any package. |
 | `tools\` | Launcher, bundled Node (`node26\`, not in the repository), image downloader, stop script, the list of AI benchmark decklists (`bench-decks\sources.json`; `fetch-bench-decks.js` downloads the lists), the interface build command, the packaging script (`package\`) and the updater and release command (`update\`). |
 | `dist\` | What the packaging script and the release command make: the setup file, the app as a folder, and releases (`updates\`). |
 
 ## Maintenance
 
-- **New card set:** in `engine\`, run `npm run get-cards`. The images come from Karabast's image store as soon as
-  Karabast has them. (`tools\download-assets.js` still makes a local mirror in `client\public\swu-assets` for
+- **New card set:** the app downloads the new cards from FFG by itself, within a day (`tools\card-data.js`). For
+  the tests, run `npm run get-cards` in `engine\`. The images come from Karabast's image store as soon as Karabast
+  has them. (`tools\download-assets.js` still makes a local mirror in `client\public\swu-assets` for
   working offline in development: set `NEXT_PUBLIC_LOCAL_ASSETS_PATH=/swu-assets` in `client\.env.local` to use it.
   The package never includes it.)
 - **Tests** (from `engine\`, with `tools\node26` on the PATH): `npm run test-parallel`.

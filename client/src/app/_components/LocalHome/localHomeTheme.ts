@@ -73,13 +73,14 @@ export const allFormats: IFormatInfo[] = [...featuredFormats, ...otherFormats];
 /** Set in session storage by the home screen so the lobby readies up and starts a game against AI players by itself. */
 export const autoStartKey = 'swuDesktop.autoStart';
 
-/** The rules documents kept with the app (public/rules). */
+/**
+ * The rules, on FFG's own site (opened in the browser): the rules documents are FFG's and are not shipped with the
+ * app. The rules page has the Comprehensive Rules, the Quickstart rules and the Doubles overview; the Twin Suns page
+ * has the Twin Suns counters and the Comprehensive Event Guide.
+ */
 export const rulesDocuments: { label: string; href: string }[] = [
-    { label: 'Comprehensive Rules v9.0', href: '/rules/SWU_Comprehensive_Rules_v9.0.pdf' },
-    { label: 'Twin Suns counters', href: '/rules/SWU_Twin_Suns_Counters.pdf' },
-    { label: 'Doubles (2 v 2) game mode', href: '/rules/SWU_Doubles_Game_Mode_Overview.pdf' },
-    { label: 'Quickstart rules', href: '/rules/SWU_Quickstart_Rules_Set2.pdf' },
-    { label: 'Comprehensive Event Guide v1.6', href: '/rules/SWU_Comprehensive_Event_Guide_v1.6.pdf' },
+    { label: 'Rules documents (Comprehensive, Quickstart, Doubles)', href: 'https://starwarsunlimited.com/how-to-play?chapter=rules' },
+    { label: 'Twin Suns rules and counters', href: 'https://starwarsunlimited.com/how-to-play?chapter=twin-suns' },
 ];
 
 /**

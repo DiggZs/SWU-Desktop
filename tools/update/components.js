@@ -3,8 +3,8 @@
 // start (tools\update\updater.js).
 //
 // Each component owns a folder of the app ("root"); a file belongs to the component with the longest root that holds
-// it, so client\public (the interface's own art and the rules; card images are never shipped, the window loads them
-// from Karabast's image store) is a component of its own inside client. A component is swapped as a list of
+// it, so client\public (the interface's own art; card images and the rules PDFs are never shipped, the window loads
+// the images from Karabast's image store) is a component of its own inside client. A component is swapped as a list of
 // "units": the files and folders directly under its root, except those that are, or hold, another component's root,
 // which are entered instead. The person's data (decks, settings, history, the window's profile), the logs and the
 // updater's own folder are never part of any component.

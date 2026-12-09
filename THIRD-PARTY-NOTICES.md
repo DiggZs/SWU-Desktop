@@ -34,4 +34,7 @@ Flight Games. None of the licences above covers them. SWU Desktop is an unoffici
 endorsed or supported by either.
 - **Card images:** not part of this repository or of any package. The app loads them from Karabast's public image
   store, as Karabast does.
-- **Card data:** the engine downloads it (`npm run get-cards`). It is not kept in this repository.
+- **Rules documents:** not part of this repository or of any package. The app's Rules menu opens FFG's own rules
+  pages.
+- **Card data:** not part of this repository or of any package. Each copy of the app downloads it from FFG's own card
+  database when it starts (`tools\card-data.js`), as Karabast's `npm run get-cards` does.

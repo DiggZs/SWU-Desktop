@@ -10,7 +10,8 @@
 //   - "SWU-Desktop-Setup.exe": that folder as a single file, which installs it on the other computer and makes the
 //     shortcuts.
 // The other computer needs nothing installed besides Windows 10 or 11: Node, the app window (Electron), the game
-// server, the interface, the card data and the card images all travel in the package.
+// server and the interface travel in the package. The card data and card images never do: the app downloads the card
+// data from FFG when it first starts (tools\card-data.js) and loads the images from Karabast's image store.
 //
 // The .exe files are compiled here from Launcher.cs, Uninstall.cs and Setup.cs (with AppFolder.cs) by the C# compiler
 // that is part of Windows (.NET Framework 4), so no tool has to be downloaded. Each carries app.manifest (runs without
@@ -87,6 +88,44 @@ function copyFolder(from, to, { excludeFolders = [], excludeFiles = [] } = {}) {
     // robocopy: 0-7 are kinds of success, 8 and above mean something was not copied
     if (result.status == null || result.status >= 8) {
         fail(`could not copy ${from} (robocopy code ${result.status})`);
+    }
+}
+
+/**
+ * Copies the packages `names` (as `sourceRoot` resolves them) and every package they need into the same places under
+ * `stagedRoot`, where they are not there already.
+ */
+function keepPackages(names, sourceRoot, stagedRoot) {
+    const pending = names.map((name) => ({ name, from: sourceRoot }));
+    const seen = new Set();
+    while (pending.length > 0) {
+        const { name, from } = pending.pop();
+        let found = null;
+        for (let dir = from; ; dir = path.dirname(dir)) {
+            const candidate = path.join(dir, 'node_modules', name);
+            if (fs.existsSync(path.join(candidate, 'package.json'))) {
+                found = candidate;
+                break;
+            }
+            if (path.relative(sourceRoot, dir) === '' || path.dirname(dir) === dir) {
+                break;
+            }
+        }
+        if (!found) {
+            fail(`the package ${name} is missing from ${path.relative(root, sourceRoot)}\\node_modules: run npm ci there`);
+        }
+        if (seen.has(found)) {
+            continue;
+        }
+        seen.add(found);
+        const staged = path.join(stagedRoot, path.relative(sourceRoot, found));
+        if (!fs.existsSync(staged)) {
+            copyFolder(found, staged);
+        }
+        const manifest = JSON.parse(fs.readFileSync(path.join(found, 'package.json'), 'utf8'));
+        for (const dependency of Object.keys(manifest.dependencies ?? {})) {
+            pending.push({ name: dependency, from: found });
+        }
     }
 }
 
@@ -245,18 +284,29 @@ for (const required of [path.join(root, 'engine', 'LICENSE'), path.join(root, 'c
         fail(`${path.relative(root, required)} is missing: Karabast's licence must ship with every copy`);
     }
 }
-copyFolder(path.join(root, 'rules'), path.join(stageDir, 'rules'));
+// the rules documents are FFG's and are never shipped: the Rules menu opens FFG's rules pages in the browser
 
 console.log('  the game server');
 const engine = path.join(root, 'engine');
+// the game server accepts only card data made by the card script it was built with: a build older than that script
+// would refuse every download the installed copy makes
+{
+    const built = path.join(engine, 'build', 'server', 'card-data-hash.txt');
+    const { computeCardDataHash } = require(path.join(engine, 'scripts', 'cardDataHash.js'));
+    if (!fs.existsSync(built) || fs.readFileSync(built, 'utf8').trim() !== computeCardDataHash()) {
+        fail('the game server was built before its card script last changed (engine\\card-data-version.txt, scripts\\fetchdata.js or scripts\\mockdata.js): run npm run build in engine');
+    }
+}
 const stagedEngine = path.join(stageDir, 'engine');
 copyFolder(engine, stagedEngine, {
     excludeFolders: [
         '.git', '.claude', '.github', '.vscode', 'docs', 'long-term-project-docs', 'logs', '.cache', 'eslint-rules',
         // the TypeScript source and the tests: the server runs from build\, and needs of the test folders only the
-        // card data (test\json), the test game setups and the helpers that build games from a board
+        // test game setups and the helpers that build games from a board
         'server', 'test\\server', 'test\\scenarios', 'test\\stateCaptures', 'test\\helpers',
         'build\\test\\server', 'build\\test\\scenarios', 'build\\test\\stateCaptures', 'build\\test\\helpers\\server',
+        // the card data is FFG's and is never shipped: each copy downloads its own (tools\card-data.js)
+        'test\\json', 'build\\test\\json',
         // private builds for AI tests (build-counters, build-shadow, ...): the app runs only from build\
         ...fs.readdirSync(engine, { withFileTypes: true })
             .filter((entry) => entry.isDirectory() && /^build-/.test(entry.name)).map((entry) => entry.name),
@@ -272,14 +322,18 @@ const prune = spawnSync(process.execPath, [npmCli, 'prune', '--omit=dev', '--off
 if (prune.status !== 0) {
     fail(`could not leave out the game server's development packages:\n${prune.stdout}${prune.stderr}`);
 }
+// each copy downloads the card data with Karabast's card script (engine\scripts\fetchdata.js), whose packages are
+// development packages to Karabast: they go back in, with the packages they need
+keepPackages(['axios', 'axios-retry', 'cli-progress', 'mkdirp'], engine, stagedEngine);
 
 console.log('  the interface');
 copyFolder(path.join(clientBuild, 'standalone'), path.join(stageDir, 'client'));
 copyFolder(path.join(clientBuild, 'static'), path.join(stageDir, 'client', '.next-prod', 'static'));
 // the card images are never shipped: the window loads them from Karabast's public image store, as Karabast does, and
-// keeps them in its cache (.app-data). A local mirror (tools\download-assets.js) is for development only.
+// keeps them in its cache (.app-data). A local mirror (tools\download-assets.js) is for development only. Nor are the
+// rules PDFs (public\rules, kept locally only).
 copyFolder(path.join(root, 'client', 'public'), path.join(stageDir, 'client', 'public'), {
-    excludeFolders: [path.join(root, 'client', 'public', 'swu-assets')],
+    excludeFolders: [path.join(root, 'client', 'public', 'swu-assets'), path.join(root, 'client', 'public', 'rules')],
 });
 for (const file of ['.env.local', '.env.production', 'LICENSE']) {
     copyFile(path.join(root, 'client', file), path.join(stageDir, 'client', file));

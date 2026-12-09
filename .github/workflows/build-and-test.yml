@@ -1,0 +1,75 @@
+name: Build and test
+
+# Builds the game server and the interface and runs their tests on every push to main and every pull request, so
+# anyone can see the code builds and its tests pass.
+#
+# It signs and publishes nothing. Releases are made and signed on the maintainer's computer
+# (tools\update\release.js --publish), and the signing keys are never given to GitHub.
+#
+# The card data is FFG's: it is downloaded from FFG's card database for the tests, as every copy of the app
+# downloads it, and is not cached or kept.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Game server
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.x'
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - run: npm ci
+      - name: Download the card data from FFG
+        run: npm run get-cards
+      - name: Build and run the tests
+        run: npm run test-parallel
+
+  client:
+    name: Interface
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.x'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - name: Check the types
+        run: npx tsc --noemit
+      - name: Take the game states this repository's game server captured
+        run: node scripts/states.mjs --local ../engine
+      - name: Run the tests
+        run: npx vitest run
+      - name: Build the interface as the app does
+        run: npx next build
+        env:
+          SWU_LOCAL_BUILD: 'true'
+          NEXT_TELEMETRY_DISABLED: '1'
