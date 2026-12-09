@@ -1,6 +1,7 @@
 'use client';
 import React from 'react';
 import { Box, ButtonBase, Typography } from '@mui/material';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { useRouter } from 'next/navigation';
 import { homeColors } from './localHomeTheme';
 import { homeStyles } from './localHomeStyles';
@@ -17,13 +18,19 @@ const steps = [
 ];
 
 /**
- * The title row of the two screens on the way into a game, with where you are in it. The way back from the deck
- * screen is its first step, in the same place on both screens (rather than a back button of its own).
+ * The title row of the two screens on the way into a game, with where you are in it. The deck screen also has a Back
+ * button before its title, to the game screen (its first step, which can be clicked too).
  */
 const PlaySteps: React.FC<IPlayStepsProps> = ({ current }) => {
     const router = useRouter();
     return (
         <Box sx={homeStyles.pageHead}>
+            {current > 1 && (
+                <ButtonBase sx={styles.back} onClick={() => router.push(steps[current - 2].href)}>
+                    <ArrowBackIcon fontSize="small" />
+                    Back
+                </ButtonBase>
+            )}
             <Typography component="h1" sx={homeStyles.pageTitle}>New game</Typography>
             <Box component="ol" sx={styles.steps} aria-label="Steps into a game">
                 {steps.map((step, index) => {
@@ -53,6 +60,21 @@ const PlaySteps: React.FC<IPlayStepsProps> = ({ current }) => {
 
 // ----------------Styles----------------//
 const styles = {
+    back: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '0.4rem',
+        padding: '0.4rem 0.9rem 0.4rem 0.7rem',
+        borderRadius: '20px',
+        border: `1px solid ${homeColors.lineStrong}`,
+        backgroundColor: homeColors.panel,
+        fontFamily: 'inherit',
+        fontSize: '1rem',
+        fontWeight: 700,
+        color: homeColors.text,
+        '&:hover': { backgroundColor: homeColors.toggleHover, borderColor: homeColors.select },
+        '&:focus-visible': { outline: `2px solid ${homeColors.select}` },
+    },
     steps: {
         display: 'flex',
         alignItems: 'center',
