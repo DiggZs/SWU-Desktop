@@ -100,12 +100,14 @@ internal static class Uninstaller
 
     /// <summary>
     /// Once this program has ended: removes it, and the install folder if nothing is left in it (the decks and history,
-    /// when they are kept, stay in it).
+    /// when they are kept, stay in it). Called as it ends; a program cannot delete itself while it runs, so a hidden
+    /// command prompt tries every second until this one has closed (for up to a minute), then removes the folder.
     /// </summary>
     public static void RemoveSelfLater(string folder)
     {
         string self = Assembly.GetExecutingAssembly().Location;
-        string command = "/c ping -n 3 127.0.0.1 >nul & del /f /q \"" + self + "\" & rmdir \"" + folder + "\"";
+        string command = "/c (for /l %i in (1,1,60) do @if exist \"" + self + "\" (del /f /q \"" + self + "\" >nul 2>&1"
+            + " & if exist \"" + self + "\" ping -n 2 127.0.0.1 >nul)) & rmdir \"" + folder + "\" >nul 2>&1";
         ProcessStartInfo info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), command);
         info.WorkingDirectory = Path.GetTempPath();
         info.CreateNoWindow = true;
@@ -114,14 +116,13 @@ internal static class Uninstaller
         Process.Start(info);
     }
 
-    /// <summary>The whole removal. Returns how many files could not be removed.</summary>
+    /// <summary>The whole removal, apart from this program itself (see <see cref="RemoveSelfLater"/>). Returns how many files could not be removed.</summary>
     public static int Run(string folder, bool keepData, Action<int> report)
     {
         AppFolder.CloseApp(folder);
         int failed = RemoveFiles(folder, keepData, report);
         RemoveShortcuts(folder);
         RemoveAppsEntry(folder);
-        RemoveSelfLater(folder);
         return failed;
     }
 }
@@ -136,6 +137,9 @@ internal sealed class UninstallForm : Form
     private readonly Button cancelButton = new Button();
     private readonly BackgroundWorker worker = new BackgroundWorker();
     private bool done;
+
+    /// <summary>Whether the app was removed, so this program is to be removed too once its window has closed.</summary>
+    public bool Removed { get; private set; }
 
     public UninstallForm(string folder)
     {
@@ -224,6 +228,7 @@ internal sealed class UninstallForm : Form
             this.status.Text = "Not everything was removed: " + e.Error.Message;
             return;
         }
+        this.Removed = true;
         int failed = (int)e.Result;
         this.progress.Value = 100;
         if (failed > 0)
@@ -265,7 +270,9 @@ internal static class Program
         {
             try
             {
-                return Uninstaller.Run(folder, Array.IndexOf(args, "--remove-data") < 0, delegate(int percent) { }) == 0 ? 0 : 1;
+                int failed = Uninstaller.Run(folder, Array.IndexOf(args, "--remove-data") < 0, delegate(int percent) { });
+                Uninstaller.RemoveSelfLater(folder);
+                return failed == 0 ? 0 : 1;
             }
             catch (Exception)
             {
@@ -275,7 +282,12 @@ internal static class Program
 
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new UninstallForm(folder));
+        UninstallForm form = new UninstallForm(folder);
+        Application.Run(form);
+        if (form.Removed)
+        {
+            Uninstaller.RemoveSelfLater(folder);
+        }
         return 0;
     }
 }
