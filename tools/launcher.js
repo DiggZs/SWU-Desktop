@@ -43,6 +43,72 @@ const starterExe = path.join(root, 'SWU Desktop.exe');
 const checksForUpdates = fs.existsSync(starterExe) && !process.argv.includes('--no-update');
 
 fs.mkdirSync(logsDir, { recursive: true });
+
+/**
+ * One start at a time. A second click while the first start is still under way (an update downloading before the
+ * servers start, say) would empty the update's download folder under it and race it for the servers' ports, and both
+ * would fail. So the start that holds logs\starting.lock goes on, and a later one only brings its window to the front
+ * and ends. The lock is let go once the app is ready (or the start ends); a lock whose start is gone, or older than
+ * any start takes, is taken over.
+ */
+const startLock = path.join(logsDir, 'starting.lock');
+const startLockMaxAgeMs = 60 * 60 * 1000;
+
+function isRunning(pid) {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (error) {
+        return error.code === 'EPERM';
+    }
+}
+
+/** The pid of another start that is still under way, or null once this start holds the lock. */
+function takeStartLock() {
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            fs.writeFileSync(startLock, String(process.pid), { flag: 'wx' });
+            return null;
+        } catch (error) {
+            if (error.code !== 'EEXIST') {
+                return null; // the lock cannot be kept here: start as before
+            }
+        }
+        let holder = 0;
+        let age = Infinity;
+        try {
+            holder = Number(fs.readFileSync(startLock, 'utf8').trim());
+            age = Date.now() - fs.statSync(startLock).mtimeMs;
+        } catch {
+            // let go while it was read: try again
+        }
+        if (holder > 0 && holder !== process.pid && age < startLockMaxAgeMs && isRunning(holder)) {
+            return holder;
+        }
+        fs.rmSync(startLock, { force: true });
+    }
+    return null;
+}
+
+function releaseStartLock() {
+    try {
+        if (fs.readFileSync(startLock, 'utf8').trim() === String(process.pid)) {
+            fs.rmSync(startLock, { force: true });
+        }
+    } catch {
+        // not held
+    }
+}
+
+const otherStart = takeStartLock();
+if (otherStart !== null) {
+    // the first start's log is left whole: this one only adds a line to it
+    fs.appendFileSync(path.join(logsDir, 'launcher.log'), `${new Date().toISOString()} another start is under way (pid ${otherStart}): this one ends\n`);
+    bringWindowToFront();
+    process.exit(0);
+}
+process.on('exit', releaseStartLock);
+
 const launcherLog = fs.createWriteStream(path.join(logsDir, 'launcher.log'), { flags: 'w' });
 function log(message) {
     const line = `${new Date().toISOString()} ${message}`;
@@ -89,14 +155,18 @@ const childEnv = {
 
 /**
  * What the loading page (tools\loading.html) shows while the app starts: a card data download the start waits for
- * ({ step, value, total }, see tools\card-data.js) and an error that stops the start. It reads it from
+ * ({ step, value, total }, see tools\card-data.js), an update downloading ({ value, total } in bytes) or being
+ * installed ({ installing: true }), and an error that stops the start. It reads it from
  * http://127.0.0.1:9499/start-status, which answers this computer only and closes once the app is ready.
  */
 const startStatusPort = 9499;
-const startStatus = { cardData: null, error: null };
+const startStatus = { cardData: null, update: null, error: null };
 let startStatusServer = null;
 
 function serveStartStatus() {
+    if (startStatusServer) {
+        return;
+    }
     startStatusServer = http.createServer((request, response) => {
         if (request.method !== 'GET' || request.url !== '/start-status') {
             response.writeHead(404).end();
@@ -361,6 +431,19 @@ function appBrowserIsRunning() {
     return fs.existsSync(path.join(profileDir, 'lockfile'));
 }
 
+/**
+ * Brings the open app window to the front, if there is one: the window program started again hands over to the open
+ * one (tools\app-window\main.js, 'second-instance') and ends at once. Only the Electron window can be reached so.
+ */
+function bringWindowToFront() {
+    if (!usesElectron || !appBrowserIsRunning()) {
+        return;
+    }
+    const env = { ...process.env, SWU_ROOT: root };
+    delete env.ELECTRON_RUN_AS_NODE;
+    spawn(electronExe, isPackagedWindow ? [] : [appWindowDir], { stdio: 'ignore', env, cwd: root, detached: true }).unref();
+}
+
 let shuttingDown = false;
 function shutdown(reason) {
     if (shuttingDown) {
@@ -399,13 +482,49 @@ process.on('SIGTERM', () => shutdown('terminated'));
     log(`SWU Desktop starting from ${root}`);
     // a server that is already running was started with the .env files' secret: the other one must use it too
     const [engineRunning, clientRunning] = await Promise.all([isPortOpen(enginePort), isPortOpen(clientPort)]);
-    if (checksForUpdates && await updater.prepareUpdate(root, log)) {
-        if (engineRunning || clientRunning || appBrowserIsRunning()) {
-            log('update: the app is already open, so the release is swapped in at its next start');
-        } else {
-            handOverToStarter('--apply-update');
-            launcherLog.end(() => process.exit(0));
+    let appWindow = null;
+    let windowOpenedAt = 0;
+    function showAppWindow() {
+        if (!appWindow && !noWindow) {
+            windowOpenedAt = Date.now();
+            appWindow = openAppWindow();
+        }
+    }
+    if (checksForUpdates) {
+        const appIsOpen = engineRunning || clientRunning || appBrowserIsRunning();
+        // an update downloads before anything starts: the window opens at once and shows how far it is, rather than
+        // nothing showing for a minute or more
+        const ready = await updater.prepareUpdate(root, log, (progress) => {
+            startStatus.update = progress;
+            if (!appIsOpen) {
+                serveStartStatus();
+                showAppWindow();
+            }
+        });
+        startStatus.update = null;
+        if (appWindow && appWindow.exitCode != null) {
+            // the window was closed while the update downloaded: the app is not wanted now, and a release that is
+            // ready is swapped in at the next start
+            shutdown('the app window was closed');
             return;
+        }
+        if (ready) {
+            if (appIsOpen) {
+                log('update: the app is already open, so the release is swapped in at its next start');
+            } else {
+                if (appWindow) {
+                    // the window's own files are swapped too: it closes, and the starter opens the app again after
+                    startStatus.update = { installing: true };
+                    await new Promise((resolve) => setTimeout(resolve, 1500));
+                    if (appWindow.exitCode == null && appWindow.pid) {
+                        spawnSync('taskkill', ['/PID', String(appWindow.pid), '/T', '/F'], { stdio: 'ignore' });
+                    }
+                }
+                stopServingStartStatus();
+                handOverToStarter('--apply-update');
+                launcherLog.end(() => process.exit(0));
+                return;
+            }
         }
     }
     if (!engineRunning && !clientRunning) {
@@ -421,8 +540,8 @@ process.on('SIGTERM', () => shutdown('terminated'));
     });
     await ensureClient();
 
-    const windowOpenedAt = Date.now();
-    const appWindow = noWindow ? null : openAppWindow();
+    // the window may be open already, from an update download that did not complete
+    showAppWindow();
     if (appWindow) {
         appWindow.on('exit', () => {
             // a start while an app window is already open hands the new window over to that browser and returns at once
@@ -470,6 +589,7 @@ process.on('SIGTERM', () => shutdown('terminated'));
         await warmUp(pagePath);
     }
     log(`ready: ${appUrl}`);
+    releaseStartLock();
     stopServingStartStatus();
     refreshCardData();
     if (checksForUpdates) {

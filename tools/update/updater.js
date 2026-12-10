@@ -68,18 +68,22 @@ async function fetchText(source, name) {
 /**
  * A file of a release, from the source; from a web source, at `url` if the release gives one (a release on GitHub keeps
  * each part in the release that first had it). The address needs no trust: the part's hash is in the signed manifest.
+ * `received(bytes)` is told each piece as it arrives, for the loading page's progress bar.
  */
-async function fetchFile(source, name, target, url) {
+async function fetchFile(source, name, target, url, received) {
     if (isWebAddress(source)) {
         const address = typeof url === 'string' && isWebAddress(url) ? url : new URL(name, source.endsWith('/') ? source : `${source}/`);
         const response = await fetch(address, { signal: AbortSignal.timeout(15 * 60 * 1000) });
         if (!response.ok || !response.body) {
             throw new Error(`${name}: HTTP ${response.status}`);
         }
-        await pipeline(Readable.fromWeb(response.body), fs.createWriteStream(target));
+        const body = Readable.fromWeb(response.body);
+        body.on('data', (chunk) => received(chunk.length));
+        await pipeline(body, fs.createWriteStream(target));
         return;
     }
     await fs.promises.copyFile(path.join(source, ...name.split('/')), target);
+    received(fs.statSync(target).size);
 }
 
 /**
@@ -109,9 +113,11 @@ function writeLines(file, lines) {
 
 /**
  * Looks for a release and unpacks it if there is one to take. Returns true when a release is waiting in .update\new
- * to be swapped in (found now, or on an earlier start while the app was already open).
+ * to be swapped in (found now, or on an earlier start while the app was already open). While it downloads one,
+ * `progress({ value, total })` is told how many bytes of the changed parts have arrived; it is not called when there
+ * is nothing to download.
  */
-async function prepareUpdate(root, log) {
+async function prepareUpdate(root, log, progress = () => {}) {
     const installed = components.readVersionFile(root);
     if (!installed || !fs.existsSync(signing.trustedKeysFile)) {
         return false;
@@ -150,12 +156,18 @@ async function prepareUpdate(root, log) {
             fs.mkdirSync(dir, { recursive: true });
         }
         const units = new Set();
+        const total = changed.reduce((sum, [, part]) => sum + part.size, 0);
+        let value = 0;
+        progress({ value, total });
         for (const [name, part] of changed) {
             if (!/^[\w.-]+\.zip$/.test(part.archive)) {
                 throw new Error(`${name}: unexpected archive name`);
             }
             const archive = path.join(files.downloadDir, part.archive);
-            await fetchFile(source, `archives/${part.archive}`, archive, part.url);
+            await fetchFile(source, `archives/${part.archive}`, archive, part.url, (bytes) => {
+                value += bytes;
+                progress({ value, total });
+            });
             if (fs.statSync(archive).size !== part.size || components.hashFile(archive) !== part.sha256) {
                 throw new Error(`${name}: the archive is not the one the release names`);
             }

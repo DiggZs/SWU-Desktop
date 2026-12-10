@@ -22,7 +22,9 @@
     /* a step whose share done is known (the card data download): the bar fills to that share */
     .bar.measured::after { animation: none; margin-left: 0; width: var(--done, 0%); transition: width 0.4s ease-out; }
     .bar[hidden] { display: none; }
-    #status { min-height: 1.5em; }
+    #status { min-height: 1.5em; transition: opacity 0.25s ease-in-out; }
+    #status.fading { opacity: 0; }
+    @media (prefers-reduced-motion: reduce) { #status { transition: none; } }
     #detail:empty { display: none; }
     #detail { font-size: 0.85rem; color: #6f829a; font-variant-numeric: tabular-nums; }
     #status.error { color: #f0a04f; }
@@ -46,6 +48,66 @@
     let failed = false;
     let engineIsUp = false;
 
+    // while the game server starts, the status cycles through these, in a new order each start
+    const startingPhrases = [
+        'Looking for the droids…',
+        'Checking the odds…',
+        'Fetching the plans from Scarif…',
+        'Warming up the hyperdrive…',
+        'Rebooting R2-D2…',
+        'Waiting for clearance from Docking Bay 94…',
+        'Loading the Millennium Falcon…',
+        'Signalling Echo Base…',
+        'Awaiting orders from Admiral Ackbar…',
+        'Scanning the Dagobah system…',
+        'Bringing the shields online…',
+        'Waiting out the sandstorm…',
+        'Checking the cargo hold for stowaways…',
+        'Haggling with the Jawas…',
+        'Lining up the trench run…',
+        'Setting a course for Alderaan…',
+        'Sending out the probe droids…',
+    ];
+    for (let i = startingPhrases.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [startingPhrases[i], startingPhrases[j]] = [startingPhrases[j], startingPhrases[i]];
+    }
+    let phraseIndex = 0;
+    let showingPhrases = true;
+
+    function nextPhrase() {
+        const phrase = startingPhrases[phraseIndex];
+        phraseIndex = (phraseIndex + 1) % startingPhrases.length;
+        return phrase;
+    }
+
+    /** The status goes back to cycling the starting phrases (the game server is still starting). */
+    function showStarting() {
+        showingPhrases = true;
+        status.classList.remove('fading');
+        status.textContent = nextPhrase();
+    }
+
+    /** The status shows `text` and stops cycling the starting phrases. */
+    function showStatus(text) {
+        showingPhrases = false;
+        status.classList.remove('fading');
+        status.textContent = text;
+    }
+
+    setInterval(() => {
+        if (!showingPhrases) {
+            return;
+        }
+        status.classList.add('fading');
+        setTimeout(() => {
+            if (showingPhrases) {
+                status.textContent = nextPhrase();
+            }
+            status.classList.remove('fading');
+        }, 250);
+    }, 2600);
+
     /** The bar fills to `share` (0 to 1), or slides back and forth while how far it is is not known (null). */
     function showBar(share) {
         if (share === null) {
@@ -68,49 +130,74 @@
         const { step, value, total } = progress;
         if (step === 'download' && total > 0) {
             showBar(0.95 * value / total);
-            status.textContent = `Downloading card data from FFG… ${Math.round(95 * value / total)}%`;
+            showStatus(`Downloading card data from FFG… ${Math.round(95 * value / total)}%`);
             detail.textContent = `${value} of ${total} pages of cards`;
         } else if (step === 'write' && total > 0) {
             showBar(0.95 + 0.05 * value / total);
-            status.textContent = `Downloading card data from FFG… ${Math.round(95 + 5 * value / total)}%`;
+            showStatus(`Downloading card data from FFG… ${Math.round(95 + 5 * value / total)}%`);
             detail.textContent = `${value} of ${total} card files saved`;
         } else {
             showBar(null);
-            status.textContent = 'Downloading card data from FFG…';
+            showStatus('Downloading card data from FFG…');
             detail.textContent = 'Only after an update. It needs an internet connection.';
+        }
+    }
+
+    /** An update of the app downloading before it starts ({ value, total } in bytes), or being installed. */
+    function showUpdate(update) {
+        bar.setAttribute('aria-label', 'Updating SWU Desktop');
+        if (update.installing) {
+            showBar(1);
+            showStatus('Installing the update…');
+            detail.textContent = 'SWU Desktop closes and opens again in a moment.';
+            return;
+        }
+        const { value, total } = update;
+        const megabytes = (bytes) => (bytes / (1024 * 1024)).toFixed(0);
+        if (total > 0) {
+            showBar(value / total);
+            showStatus(`Downloading an update… ${Math.round(100 * value / total)}%`);
+            detail.textContent = `${megabytes(value)} of ${megabytes(total)} MB. Leave this window open: it starts once the update is in.`;
+        } else {
+            showBar(null);
+            showStatus('Downloading an update…');
+            detail.textContent = '';
         }
     }
 
     function showError(message) {
         failed = true;
         bar.hidden = true;
+        showStatus(message);
         status.classList.add('error');
-        status.textContent = message;
         detail.textContent = '';
         document.getElementById('hint').hidden = true;
     }
 
-    let shownCardData = false;
+    let shownDownload = false;
     async function checkStartStatus() {
         if (failed || engineIsUp) {
             return;
         }
         try {
             const response = await fetch(startStatus, { cache: 'no-store' });
-            const { cardData, error } = await response.json();
+            const { cardData, update, error } = await response.json();
             if (error) {
                 showError(error);
                 return;
             }
-            if (cardData) {
-                shownCardData = true;
+            if (update) {
+                shownDownload = true;
+                showUpdate(update);
+            } else if (cardData) {
+                shownDownload = true;
                 showCardData(cardData);
-            } else if (shownCardData) {
+            } else if (shownDownload) {
                 // the download is done: back to the game server starting
-                shownCardData = false;
+                shownDownload = false;
                 showBar(null);
                 bar.setAttribute('aria-label', 'Starting');
-                status.textContent = 'Starting the game server…';
+                showStarting();
                 detail.textContent = '';
             }
         } catch {
@@ -118,6 +205,7 @@
         }
         setTimeout(checkStartStatus, 400);
     }
+    showStarting();
     checkStartStatus();
 
     async function isUp(url) {
@@ -138,7 +226,7 @@
             engineIsUp = true;
             showBar(null);
             detail.textContent = '';
-            status.textContent = 'Game server is up. Loading the table…';
+            showStatus('Game server is up. Loading the table…');
             if (await isUp(app)) {
                 location.replace(app);
                 return;
