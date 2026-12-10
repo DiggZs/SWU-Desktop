@@ -75,7 +75,8 @@ const setupName = 'SWU-Desktop-Setup.exe';
 const offlineSetupName = 'SWU-Desktop-Setup-Offline.exe';
 const stagedSetup = path.join(path.dirname(stageDir), setupName);
 const stagedOfflineSetup = path.join(path.dirname(stageDir), offlineSetupName);
-const stagedSetupStub = path.join(path.dirname(stageDir), 'setup-stub.exe');
+// (not "setup-stub.exe": build-package.js compiles the program under that name next to the stage and removes it)
+const stagedSetupStub = path.join(path.dirname(stageDir), 'setup-program.exe');
 
 /** Runs the GitHub command line; its output, or the reason it failed. */
 function gh(args, { quiet = false } = {}) {
