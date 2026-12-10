@@ -183,5 +183,76 @@ describe('AI player facing lethal', function () {
                 context.ignoreUnresolvedActionPhasePrompts = true;
             });
         }
+
+        /**
+         * Round 8 of a game: the opponent's Mining Guild Trespasser (8 power once Kylo Ren gives it a third Experience
+         * token) can defeat the AI player's base (8 HP left) with the first attack of next round, and nothing in the AI
+         * player's hand can stop it. Only taking the initiative now keeps the AI player in the game, and lets it open next
+         * round with Mace Windu (and its leader's Restore) instead.
+         */
+        const setUpRoundEightBoardAsync = async () => {
+            await contextRef.setupTestAsync({
+                phase: 'action',
+                player1: {
+                    leader: 'kylo-ren#supreme-leader',
+                    base: { card: 'shadowlands', damage: 19 },
+                    hand: ['imperial-dark-trooper', 'thats-a-rock'],
+                    spaceArena: [{ card: 'mining-guild-trespasser', exhausted: true, upgrades: ['experience', 'experience'] },
+                        { card: 'kylos-tie-silencer#follow-my-lead', exhausted: true }],
+                    discard: ['commander-pyre#golden-menace', 'knight-of-ren', 'devastator#hunting-the-rebellion', 'wookiee-rangers', 'thats-a-rock',
+                        'fn-trooper-corps', 'special-forces-tie-fighter', 'arena-reek#fixture-of-ceremony'],
+                    deck: ['mining-guild-trespasser', 'vonregs-tie-interceptor#ace-of-the-first-order', 'general-veers#prepared', 'knight-of-ren',
+                        'battle-fury', 'craving-power', 'moff-gideon#remnant-commander', 'trask-walker'],
+                    resources: [{ card: 'commander-pyre#golden-menace', exhausted: true }, { card: 'fn-trooper-corps', exhausted: true },
+                        { card: 'sudden-ferocity', exhausted: true }, { card: 'imperial-dark-trooper', exhausted: true },
+                        { card: 'trask-walker', exhausted: true }, { card: 'knight-of-ren', exhausted: true },
+                        { card: 'general-grievous#scourge-of-dathomir', exhausted: true }, { card: 'battle-fury', exhausted: true }],
+                    hasInitiative: true,
+                },
+                player2: {
+                    leader: { card: 'mace-windu#here-with-backup', exhausted: true },
+                    base: { card: 'freetown', damage: 22 },
+                    hand: ['c3po#impulse-buy', 'breaking-in', 'jod-na-nawood#keeping-secrets'],
+                    groundArena: [{ card: 'princess-leia#calculated-distraction', exhausted: true, upgrades: ['experience'] },
+                        { card: 'mace-windu#dropping-by', exhausted: true, damage: 2, upgrades: ['experience'] }, 'lifetree-caravan'],
+                    spaceArena: ['phantom#spectre-shuttle'],
+                    discard: ['sandcrawler-sales-team', 'shoot-first', 'jod-na-nawood#keeping-secrets', 'quigon-jinn#influencing-chance', 'cunning-ploy',
+                        'red-leader#wait-for-my-signal', 'shoot-first'],
+                    deck: ['breaking-in', 'phantom#spectre-shuttle', 'liberty#draw-their-fire', 'mon-mothma#truth-is-an-abyss', 'ahsoka-tano#chasing-whispers',
+                        'sandcrawler-sales-team', 'luminara-unduli#besieged-general', 'quigon-jinn#unwavering-belief'],
+                    resources: [{ card: 'liberty#draw-their-fire', exhausted: true }, { card: 'luke-skywalker#overplaying-his-hand', exhausted: true },
+                        { card: 'vernestra-rwoh#we-should-handle-this-ourselves', exhausted: true }, { card: 'ive-got-a-bad-feeling', exhausted: true },
+                        { card: 'c3po#translation-protocol', exhausted: true }, { card: 'mon-mothma#truth-is-an-abyss', exhausted: true },
+                        { card: 'ahsoka-tano#chasing-whispers', exhausted: true }, 'lifetree-caravan'],
+                },
+            });
+            const { context } = contextRef;
+            spendDeploys(context);
+
+            // the opponent's action: Kylo Ren gives the Trespasser its third Experience token
+            context.player1.clickCard(context.p1Leader);
+            context.player1.clickCard(context.player1.findCardsByName('mining-guild-trespasser').find((card: any) => card.zoneName === 'spaceArena'));
+            context.player1.clickCard(context.player1.findCardsByName('imperial-dark-trooper').find((card: any) => card.zoneName === 'hand'));
+        };
+
+        for (const difficulty of [BotDifficulty.Normal, BotDifficulty.Hard]) {
+            it(`takes the initiative rather than play a card when the opponent's first attack of next round would win (${difficulty})`, async function () {
+                await setUpRoundEightBoardAsync();
+                const { context } = contextRef;
+                expect(context.player2).toBeActivePlayer();
+                expect(context.player1.findCardsByName('mining-guild-trespasser').find((card: any) => card.zoneName === 'spaceArena')
+                    .getPower()).toBe(8);
+
+                const brain = new BotBrain(difficulty);
+                const command = await brain.chooseCommandAsync(context.game, context.player2Object, tools) as string[] | null;
+                const [name, ...args] = command;
+                context.game[name](context.player2Object.id, ...args);
+                context.game.continue();
+
+                expect(context.game.isInitiativeClaimed).toBeTrue();
+                expect(context.game.initiativePlayer).toBe(context.player2Object);
+                context.ignoreUnresolvedActionPhasePrompts = true;
+            });
+        }
     });
 });

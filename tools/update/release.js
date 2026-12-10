@@ -216,9 +216,12 @@ async function main() {
         const entry = { hash: part.hash, units: part.units, archive, size, sha256: components.hashFile(archivePath) };
         let where = '';
         if (publish) {
-            // a part already on GitHub is fetched from the release that has it; any other goes up with this release
-            if (published[archive] && await stillPublished(published[archive])) {
-                entry.url = published[archive];
+            // a part already on GitHub is fetched from the release that has it, if that archive is this one to the byte (an
+            // archive made again from the same files is not: zip keeps the time it was made); any other goes up with this
+            // release. An entry from before the checksums were kept is only a link, and is not trusted
+            const known = published[archive];
+            if (known?.sha256 === entry.sha256 && await stillPublished(known.url)) {
+                entry.url = known.url;
                 where = '  (on GitHub already)';
             } else {
                 entry.url = `https://github.com/${githubRepo}/releases/download/${tag}/${archive}`;
@@ -265,7 +268,10 @@ async function main() {
         }
         gh(['release', 'edit', tag, '--repo', githubRepo, '--draft=false', '--latest']);
         for (const file of uploads) {
-            published[path.basename(file)] = `https://github.com/${githubRepo}/releases/download/${tag}/${path.basename(file)}`;
+            published[path.basename(file)] = {
+                url: `https://github.com/${githubRepo}/releases/download/${tag}/${path.basename(file)}`,
+                sha256: components.hashFile(file),
+            };
         }
         fs.writeFileSync(`${publishedFile}.partial`, JSON.stringify(published, null, 2));
         fs.renameSync(`${publishedFile}.partial`, publishedFile);

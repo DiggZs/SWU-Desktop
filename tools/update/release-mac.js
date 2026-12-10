@@ -173,8 +173,10 @@ async function main() {
             }
             const entry = { hash: part.hash, units: part.units, archive, size: fs.statSync(archivePath).size, sha256: components.hashFile(archivePath) };
             let where;
-            if (published[archive] && await stillPublished(published[archive])) {
-                entry.url = published[archive];
+            // reused only if it is this archive to the byte (see release.js)
+            const known = published[archive];
+            if (known?.sha256 === entry.sha256 && await stillPublished(known.url)) {
+                entry.url = known.url;
                 where = '(on GitHub already)';
             } else {
                 entry.url = `https://github.com/${githubRepo}/releases/download/${tag}/${archive}`;
@@ -197,7 +199,10 @@ async function main() {
     console.log(`\nUploading to ${tag}: ${uploads.length} files, ${megabytes(total)} (this takes a while)`);
     gh(['release', 'upload', tag, '--repo', githubRepo, '--clobber', ...uploads]);
     for (const file of uploads.filter((upload) => upload.startsWith(archivesDir))) {
-        published[path.basename(file)] = `https://github.com/${githubRepo}/releases/download/${tag}/${path.basename(file)}`;
+        published[path.basename(file)] = {
+            url: `https://github.com/${githubRepo}/releases/download/${tag}/${path.basename(file)}`,
+            sha256: components.hashFile(file),
+        };
     }
     fs.writeFileSync(`${publishedFile}.partial`, JSON.stringify(published, null, 2));
     fs.renameSync(`${publishedFile}.partial`, publishedFile);
