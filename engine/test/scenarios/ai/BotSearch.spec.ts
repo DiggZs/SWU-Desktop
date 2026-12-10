@@ -456,6 +456,40 @@ describe('AI player look-ahead', function () {
                 expect(leastMissed.internalName).toBe('devastator#inescapable');
                 context.ignoreUnresolvedActionPhasePrompts = true;
             });
+
+            it('resources past its most expensive card when that lets the rest of the hand play more in a round', async function () {
+                await contextRef.setupTestAsync({
+                    phase: 'action',
+                    // nothing in hand or deck costs more than 8; a 6 and a 3 together do, and the 1-cost card is spare
+                    player1: {
+                        hand: ['quigon-jinn#influencing-chance', 'sandcrawler-sales-team', 'c3po#impulse-buy', 'lifetree-caravan', 'mace-windu#dropping-by'],
+                        resources: 8,
+                        deck: ['jyn-erso#take-the-next-chance', 'mon-mothma#truth-is-an-abyss', 'cunning-ploy', 'shoot-first', 'sandcrawler-sales-team'],
+                    },
+                    player2: { resources: 3 },
+                });
+                const { context } = contextRef;
+
+                expect(new DeckKnowledge(context.player1Object).wantsAnotherResource(context.player1Object.handZone.cards)).toBeTrue();
+                context.ignoreUnresolvedActionPhasePrompts = true;
+            });
+
+            it('keeps its cards once one more resource would not let it play more of them', async function () {
+                await contextRef.setupTestAsync({
+                    phase: 'action',
+                    // every card it holds is worth keeping, and with 8 resources the hand already plays as much as 9 would
+                    player1: {
+                        hand: ['quigon-jinn#influencing-chance', 'mon-mothma#truth-is-an-abyss', 'ahsoka-tano#chasing-whispers'],
+                        resources: 8,
+                        deck: ['jyn-erso#take-the-next-chance', 'cunning-ploy', 'shoot-first', 'sandcrawler-sales-team'],
+                    },
+                    player2: { resources: 3 },
+                });
+                const { context } = contextRef;
+
+                expect(new DeckKnowledge(context.player1Object).wantsAnotherResource(context.player1Object.handZone.cards)).toBeFalse();
+                context.ignoreUnresolvedActionPhasePrompts = true;
+            });
         });
     });
 });

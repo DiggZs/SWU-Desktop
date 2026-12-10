@@ -544,11 +544,12 @@ export class BotBrain {
         const keyOf = (run: ISearchRun, steps: IPlanStep[]) => this.lineKey(run, steps, player);
         const bestKey = keyOf(plain, plain.steps);
         // only lines either look has looked into are weighed: one scored only by where its first action leaves the
-        // board may be one the opponent wins from
-        const candidates = plain.result.rootLines
-            .filter((line) => line.lookedInto)
-            .sort((a, b) => b.score - a.score)
-            .slice(0, BotBrain.recheckedFirstActions);
+        // board may be one the opponent wins from. When the plain look loses with every one of them, what it pictured in
+        // the opponents' hidden cards (further copies of cards they have shown) may be what decided it: then every line
+        // is looked at again with the dealt hands, as the one that only puts the loss off may not be the best of them
+        const lookedInto = plain.result.rootLines.filter((line) => line.lookedInto).sort((a, b) => b.score - a.score);
+        const allLost = lookedInto.length > 0 && lookedInto[0].score <= -BotEvaluator.win / 2;
+        const candidates = allLost ? lookedInto : lookedInto.slice(0, BotBrain.recheckedFirstActions);
         if (candidates.length < 2 || !candidates.some((line) => keyOf(plain, line.steps) === bestKey)) {
             return plain;
         }

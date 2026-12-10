@@ -55,9 +55,17 @@ export class DeckKnowledge {
     }
 
     /**
+     * How many rounds one more resource is taken to pay off in, when it only lets more of the hand be played in a round
+     * (see {@link wantsAnotherResource}): what it adds to each is weighed against the card put down for it.
+     */
+    private static readonly extraResourceRounds = 2;
+
+    /**
      * Whether one more resource is worth a card from hand. It is while the hand, or what the deck is likely to deal over
      * the next two rounds, holds cards that cost more than the resources already down, or while two cards in hand could
-     * be played in one round with it.
+     * be played in one round with it. Past that, as long as it lets the rest of the hand play more in one round (a big
+     * unit and an event, two units) and the card it costs is one the hand would miss little (a cheap card late in the
+     * game, a spare copy).
      */
     public wantsAnotherResource(handAfterChoosing: Card[]): boolean {
         const resources = this.resourceCount;
@@ -79,7 +87,31 @@ export class DeckKnowledge {
         }
 
         // cards the deck is likely to deal soon that will need it (two rounds of draws)
-        return this.chanceToDraw((card) => DeckKnowledge.costOf(card) > resources, 4) >= 0.5 && resources < 9;
+        if (this.chanceToDraw((card) => DeckKnowledge.costOf(card) > resources, 4) >= 0.5 && resources < 9) {
+            return true;
+        }
+
+        // more of the hand in one round, for a card it would miss little
+        const giveUp = handAfterChoosing.reduce((least, card) =>
+            (this.keepValue(card, handAfterChoosing) < this.keepValue(least, handAfterChoosing) ? card : least));
+        const rest = handAfterChoosing.filter((card) => card !== giveUp).map((card) => DeckKnowledge.costOf(card));
+        const gain = DeckKnowledge.mostSpent(rest, resources + 1) - DeckKnowledge.mostSpent(rest, resources);
+        return gain > 0 && this.keepValue(giveUp, handAfterChoosing) <= gain * DeckKnowledge.extraResourceRounds;
+    }
+
+    /** The most of `budget` that some of the cards costing `costs` would use up if they were played together. */
+    public static mostSpent(costs: number[], budget: number): number {
+        const reachable = new Array<boolean>(budget + 1).fill(false);
+        reachable[0] = true;
+        for (const cost of costs) {
+            if (cost <= 0) {
+                continue;
+            }
+            for (let total = budget; total >= cost; total--) {
+                reachable[total] ||= reachable[total - cost];
+            }
+        }
+        return reachable.lastIndexOf(true);
     }
 
     /**

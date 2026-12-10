@@ -76,7 +76,61 @@ export class BotEvaluator {
         if (holder) {
             score += holder === me ? 2 : -2;
         }
+
+        // A base that the first attack of next round defeats is lost: its owner gets no action before that attack. Scored
+        // as the game, short of one decided now (a loss put off leaves the opponent the round to go wrong in; a win now is
+        // one nothing can take away), with the rest of the position on top, so that such lines are still told apart.
+        const opener = holder ?? this.firstToTakeInitiative(game);
+        const fallen = opener ? this.firstAttackDefeats(opener) : null;
+        if (fallen) {
+            const rest = Math.max(-BotEvaluator.firstAttackMargin / 2, Math.min(BotEvaluator.firstAttackMargin / 2, score));
+            return (fallen === me ? -BotEvaluator.win + BotEvaluator.firstAttackMargin : BotEvaluator.win - BotEvaluator.firstAttackMargin) + rest;
+        }
         return score;
+    }
+
+    /** How far short of a game decided now one decided by the first attack of next round is scored (see {@link evaluate}). */
+    private static readonly firstAttackMargin = 1000;
+
+    /**
+     * While nobody has taken the initiative this action phase: who can take it first, the player whose action it is
+     * (or, once they have passed, the other who is still acting). Null when nobody can. A player who can take it is
+     * counted as having it, for the attack it would open next round with (see {@link firstAttackDefeats}).
+     */
+    private firstToTakeInitiative(game: Game): Player | null {
+        if (game.currentPhase !== PhaseName.Action || game.isInitiativeClaimed) {
+            return null;
+        }
+        const active = game.actionPhaseActivePlayer;
+        if (active && this.isStillActing(game, active)) {
+            return active;
+        }
+        return game.getPlayers().find((player) => this.isStillActing(game, player)) ?? null;
+    }
+
+    /**
+     * Two players: the opponent of `holder`, who goes first next round, if one of `holder`'s units (all of them ready
+     * again by then) can defeat that opponent's base with an attack of its own: the round opens with it, before the
+     * opponent can do anything about it. A Sentinel of theirs in its arena stops it, unless it has Saboteur. Null when no
+     * unit can.
+     */
+    private firstAttackDefeats(holder: Player): Player | null {
+        const opponents = (holder.opponents as Player[]).filter((opponent) => !opponent.eliminated);
+        if (opponents.length !== 1) {
+            return null;
+        }
+        const opponent = opponents[0];
+        const hp = this.hpOf(opponent);
+        if (hp <= 0) {
+            return null;
+        }
+        const guardedArenas = new Set((opponent.getArenaUnits() as unknown as Card[])
+            .filter((unit) => this.hasKeyword(unit, KeywordName.Sentinel))
+            .map((unit) => unit.zoneName));
+        const defeats = (holder.getArenaUnits() as unknown as Card[]).some((unit) =>
+            (!guardedArenas.has(unit.zoneName) || this.hasKeyword(unit, KeywordName.Saboteur)) &&
+            this.powerOf(unit) + this.keywordTotal(unit, KeywordName.Raid) >= hp);
+        return defeats ? opponent : null;
     }
 
     /**

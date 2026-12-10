@@ -36,9 +36,11 @@ describe('AI player facing lethal', function () {
             }
         };
 
-        beforeEach(async function () {
-            // The AI player's base has 1 HP left. Moff Gideon is the opponent's only ready unit; C-3PO's leader action
-            // (1 resource, and the AI player controls the exhausted Ahsoka) can exhaust him, and nothing else can.
+        /**
+         * Round 6: the AI player's base has 1 HP left. Moff Gideon is the opponent's only ready unit; C-3PO's leader
+         * action (1 resource, and the AI player controls the exhausted Ahsoka) can exhaust him, and nothing else can.
+         */
+        const setUpGideonBoardAsync = async () => {
             await contextRef.setupTestAsync({
                 phase: 'action',
                 player1: {
@@ -70,9 +72,10 @@ describe('AI player facing lethal', function () {
                 },
             });
             spendDeploys(contextRef.context);
-        });
+        };
 
         it('keeps the copy\'s spent deploys when it goes back to the start of the action', async function () {
+            await setUpGideonBoardAsync();
             const { context } = contextRef;
 
             const sandbox = await BotSandbox.createAsync(tools, context.game, context.player2Object, Math.random);
@@ -92,6 +95,7 @@ describe('AI player facing lethal', function () {
         });
 
         it('exhausts the unit that would win the game for the opponent', async function () {
+            await setUpGideonBoardAsync();
             const { context } = contextRef;
 
             const brain = new BotBrain(BotDifficulty.Hard);
@@ -110,5 +114,74 @@ describe('AI player facing lethal', function () {
             expect(moffGideon.exhausted).toBeTrue();
             context.ignoreUnresolvedActionPhasePrompts = true;
         });
+
+        /**
+         * Round 10 of the same match-up (Mace Windu this time): the opponent holds the initiative and has not taken it
+         * yet. Next round their Mining Guild Trespasser (5 power, space) is ready again and the AI player has no Sentinel
+         * in space, and 1 HP left on its base: 3 even after Mace Windu's attack with Restore 2. Whoever goes first next
+         * round decides the game, so the initiative must be taken now, before the opponent takes it.
+         */
+        const setUpInitiativeBoardAsync = async () => {
+            await contextRef.setupTestAsync({
+                phase: 'action',
+                player1: {
+                    leader: 'kylo-ren#supreme-leader',
+                    base: { card: 'shadowlands', damage: 22 },
+                    hand: ['general-grievous#scourge-of-dathomir', 'knight-of-ren', 'general-veers#prepared'],
+                    spaceArena: [{ card: 'mining-guild-trespasser', exhausted: true }],
+                    discard: ['devastator#hunting-the-rebellion', 'arena-reek#fixture-of-ceremony', 'arena-reek#fixture-of-ceremony', 'wookiee-rangers', 'battle-fury',
+                        'battle-fury', 'moff-gideon#remnant-commander', 'thats-a-rock', 'craving-power', 'sudden-ferocity', 'general-veers#prepared', 'battle-fury', 'thats-a-rock'],
+                    deck: ['mining-guild-trespasser', 'vonregs-tie-interceptor#ace-of-the-first-order', 'commander-pyre#golden-menace', 'kylos-tie-silencer#follow-my-lead',
+                        'fn-trooper-corps', 'kylos-tie-silencer#follow-my-lead', 'mining-guild-trespasser', 'kylos-tie-silencer#follow-my-lead',
+                        'vonregs-tie-interceptor#ace-of-the-first-order', 'vonregs-tie-interceptor#ace-of-the-first-order'],
+                    // spent on most of their round already: nothing they could hold that deals damage to a base when played
+                    // (Mining Guild Trespasser, General Grievous) can still be paid for, so taking the initiative is right
+                    // whatever is in their hand
+                    resources: [{ card: 'commander-pyre#golden-menace', exhausted: true }, { card: 'fn-trooper-corps', exhausted: true },
+                        { card: 'sudden-ferocity', exhausted: true }, { card: 'imperial-dark-trooper', exhausted: true },
+                        { card: 'imperial-dark-trooper', exhausted: true }, 'trask-walker', 'devastator#hunting-the-rebellion', 'knight-of-ren', 'trask-walker'],
+                    hasInitiative: true,
+                },
+                player2: {
+                    leader: 'mace-windu#here-with-backup',
+                    base: { card: 'freetown', damage: 29 },
+                    hand: ['quigon-jinn#influencing-chance', 'sandcrawler-sales-team', 'c3po#impulse-buy', 'lifetree-caravan', 'mace-windu#dropping-by'],
+                    groundArena: ['ahsoka-tano#chasing-whispers', 'mon-mothma#truth-is-an-abyss', { card: 'jod-na-nawood#keeping-secrets', exhausted: true }],
+                    spaceArena: [{ card: 'phantom#spectre-shuttle', exhausted: true, damage: 1 }],
+                    discard: ['liberty#draw-their-fire', 'luke-skywalker#overplaying-his-hand', 'c3po#translation-protocol', 'breaking-in', 'red-leader#wait-for-my-signal',
+                        'ive-got-a-bad-feeling', 'jod-na-nawood#keeping-secrets', 'ive-got-a-bad-feeling'],
+                    deck: ['jyn-erso#take-the-next-chance', 'mon-mothma#truth-is-an-abyss', 'cunning-ploy', 'shoot-first', 'liberty#draw-their-fire',
+                        'quigon-jinn#unwavering-belief', 'quigon-jinn#unwavering-belief', 'vernestra-rwoh#we-should-handle-this-ourselves', 'sandcrawler-sales-team',
+                        'luminara-unduli#besieged-general'],
+                    resources: [{ card: 'liberty#draw-their-fire', exhausted: true }, { card: 'luke-skywalker#overplaying-his-hand', exhausted: true },
+                        { card: 'vernestra-rwoh#we-should-handle-this-ourselves', exhausted: true }, { card: 'shoot-first', exhausted: true },
+                        { card: 'breaking-in', exhausted: true }, { card: 'red-leader#wait-for-my-signal', exhausted: true },
+                        { card: 'c3po#translation-protocol', exhausted: true }, 'lifetree-caravan'],
+                },
+            });
+            const { context } = contextRef;
+            spendDeploys(context);
+
+            // the opponent's action: General Veers, who comes in exhausted (and would meet Jod Na Nawood, a Sentinel)
+            context.player1.clickCard(context.player1.findCardsByName('general-veers#prepared').find((card: any) => card.zoneName === 'hand'));
+        };
+
+        for (const difficulty of [BotDifficulty.Normal, BotDifficulty.Hard]) {
+            it(`takes the initiative when the opponent's first attack of next round would win (${difficulty})`, async function () {
+                await setUpInitiativeBoardAsync();
+                const { context } = contextRef;
+                expect(context.player2).toBeActivePlayer();
+
+                const brain = new BotBrain(difficulty);
+                const command = await brain.chooseCommandAsync(context.game, context.player2Object, tools) as string[] | null;
+                const [name, ...args] = command;
+                context.game[name](context.player2Object.id, ...args);
+                context.game.continue();
+
+                expect(context.game.isInitiativeClaimed).toBeTrue();
+                expect(context.game.initiativePlayer).toBe(context.player2Object);
+                context.ignoreUnresolvedActionPhasePrompts = true;
+            });
+        }
     });
 });
