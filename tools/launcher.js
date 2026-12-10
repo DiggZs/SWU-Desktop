@@ -197,9 +197,9 @@ function stopServingStartStatus() {
 /** Servers this launcher started (and so stops again); one that was already running is left alone. */
 const owned = [];
 
-function isPortOpen(port) {
+function isPortOpen(port, host = '127.0.0.1') {
     return new Promise((resolve) => {
-        const socket = net.connect({ port, host: '127.0.0.1' });
+        const socket = net.connect({ port, host });
         socket.setTimeout(1000);
         socket.once('connect', () => {
             socket.destroy();
@@ -224,6 +224,85 @@ async function waitForPort(port, name, timeoutMs) {
     }
     log(`${name} did not start listening on port ${port} within ${Math.round(timeoutMs / 1000)}s`);
     return false;
+}
+
+/**
+ * Another program on the ports this app needs. The window asks for localhost, which may reach either address below,
+ * so a development server of something else (on ::1, say) would be opened as if it were this app, and a server that
+ * answers there is taken as this app's own only once it says so: the interface by its page title, the game server by
+ * its health check. One that is slow to answer (the development server compiling its first page) counts as its own.
+ */
+const localAddresses = ['127.0.0.1', '::1'];
+
+async function answersAsOwn(url, isOwn) {
+    try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
+        return isOwn(await response.text());
+    } catch (error) {
+        return error.name === 'TimeoutError';
+    }
+}
+
+const isOwnClient = (base) => answersAsOwn(`${base}/`, (page) => page.includes('<title>SWU Desktop</title>'));
+const isOwnEngine = (base) => answersAsOwn(`${base}/api/health`, (body) => {
+    try {
+        return JSON.parse(body).success === true;
+    } catch {
+        return false;
+    }
+});
+
+/** The program listening on `port` at `host`, as a person would know it ("node: next dev", pid), or null. */
+function programListeningOn(port, host) {
+    const atHost = (address) => [`${host.includes(':') ? `[${host}]` : host}:${port}`, `*:${port}`, `0.0.0.0:${port}`, `[::]:${port}`].includes(address);
+    try {
+        let pid = null;
+        let name = null;
+        if (isMac) {
+            // lsof -F: a p (process) and c (command) line, then an n line for each address it listens on
+            let current = {};
+            const output = execFileSync('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpcn'], { encoding: 'utf8', timeout: 10000 });
+            for (const line of output.split('\n')) {
+                if (line.startsWith('p')) {
+                    current = { pid: Number(line.slice(1)) };
+                } else if (line.startsWith('c')) {
+                    current.name = line.slice(1);
+                } else if (line.startsWith('n') && pid == null && atHost(line.slice(1))) {
+                    ({ pid, name } = current);
+                }
+            }
+            if (pid != null) {
+                const command = execFileSync('/bin/ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 10000 }).trim();
+                name = command ? command.slice(0, 160) : name;
+            }
+        } else {
+            const output = execFileSync('netstat', ['-ano'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+            for (const line of output.split('\n')) {
+                const [protocol, local, , state, id] = line.trim().split(/\s+/);
+                if (protocol === 'TCP' && state === 'LISTENING' && atHost(local)) {
+                    pid = Number(id);
+                    break;
+                }
+            }
+            if (pid != null) {
+                const row = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+                name = /^"([^"]+)"/.exec(row.trim())?.[1] ?? null;
+            }
+        }
+        return pid == null ? null : `${name ?? 'a program'} (process ${pid})`;
+    } catch {
+        return null;
+    }
+}
+
+/** Another program that answers on `port` where the window would look for this app's `what`; null if there is none. */
+async function otherProgramOn(port, what, isOwn) {
+    for (const host of localAddresses) {
+        if (await isPortOpen(port, host) && !(await isOwn(`http://${host.includes(':') ? `[${host}]` : host}:${port}`))) {
+            return { port, what, host, program: programListeningOn(port, host) };
+        }
+    }
+    return null;
 }
 
 /**
@@ -532,8 +611,6 @@ process.on('SIGTERM', () => shutdown('terminated'));
 
 (async () => {
     log(`SWU Desktop starting from ${root}`);
-    // a server that is already running was started with the .env files' secret: the other one must use it too
-    const [engineRunning, clientRunning] = await Promise.all([isPortOpen(enginePort), isPortOpen(clientPort)]);
     let appWindow = null;
     let windowOpenedAt = 0;
     function showAppWindow() {
@@ -542,6 +619,26 @@ process.on('SIGTERM', () => shutdown('terminated'));
             appWindow = openAppWindow();
         }
     }
+
+    // another program on this app's ports would be opened as the app: the window says which, and nothing starts
+    const otherPrograms = await Promise.all([otherProgramOn(clientPort, 'interface', isOwnClient), otherProgramOn(enginePort, 'game server', isOwnEngine)]);
+    const other = otherPrograms.find(Boolean);
+    if (other) {
+        log(`port ${other.port} (${other.host}) is used by another program: ${other.program ?? 'not found'}`);
+        startStatus.error = `Another program on this computer is using port ${other.port}, which SWU Desktop needs for its ${other.what}`
+            + `${other.program ? `: ${other.program}` : ''}. Close that program (or stop its server), then start SWU Desktop again.`;
+        serveStartStatus();
+        showAppWindow();
+        if (appWindow) {
+            appWindow.on('exit', () => shutdown('the app window was closed'));
+        } else {
+            shutdown(`port ${other.port} is in use`);
+        }
+        return;
+    }
+
+    // a server that is already running was started with the .env files' secret: the other one must use it too
+    const [engineRunning, clientRunning] = await Promise.all([isPortOpen(enginePort), isPortOpen(clientPort)]);
     if (checksForUpdates) {
         const appIsOpen = engineRunning || clientRunning || appBrowserIsRunning();
         // an update downloads before anything starts: the window opens at once and shows how far it is, rather than

@@ -228,6 +228,12 @@
             detail.textContent = '';
             showStatus('Game server is up. Loading the table…');
             if (await isUp(app)) {
+                // what answers may be another program on these ports: the launcher says so first
+                const error = await fetch(startStatus, { cache: 'no-store' }).then((response) => response.json()).then((status) => status.error, () => null);
+                if (error) {
+                    showError(error);
+                    return;
+                }
                 location.replace(app);
                 return;
             }
