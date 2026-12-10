@@ -114,8 +114,8 @@ engine and the interface, then run `tools\release.cmd` here (`--restart` to rest
 takes the parts that changed the next time it starts, keeps its decks and history, and goes back to its previous
 version if the new one does not start. Every release is signed (Ed25519 and ML-DSA-65); a copy takes only releases
 signed with the keys it was installed with (`%USERPROFILE%\.swu-desktop\release-keys`, never in the repository).
-`tools\release.cmd --publish` also publishes the release, with a setup file, on GitHub, where copies installed from
-a published setup look for updates.
+`tools\release.cmd --publish` also publishes the release, with a setup file and the Mac builds, on GitHub, where
+copies installed from a published setup look for updates (`--no-mac` publishes it without the Mac builds).
 
 ## Playing
 
@@ -399,9 +399,11 @@ Limits for hosting (`engine\simulator-settings.json`, read again on every reques
 - **Mac builds:** `tools\node26\node.exe tools\package\build-mac-package.js` makes `dist\SWU-Desktop-mac-arm64.zip`
   (Apple silicon) and `dist\SWU-Desktop-mac-x64.zip` (Intel) on this computer, from the same build as the Windows
   package plus the Mac's own Node and Electron (`--arch x64` for one, `--no-personal-data` for a clean copy). The
-  Mac makes the window app from Electron and signs it for itself at the first start (`tools\mac\`). After
-  `tools\release.cmd --publish`, `tools\release-mac.cmd` adds both to that release on GitHub, with Mac updates
-  signed by the same release keys. The GitHub workflow *Mac packages* (`.github\workflows\mac-package.yml`, run by
+  Mac makes the window app from Electron and signs it for itself at the first start (`tools\mac\`).
+  `tools\release.cmd --publish` adds both to each release it publishes on GitHub, with Mac updates signed by the
+  same release keys, so the latest release always has them. For a release published with `--no-mac`,
+  `tools\release-mac.cmd` (`--tag <tag>` for one that is not the latest) adds them afterwards, from a copy at that
+  release's commit. The GitHub workflow *Mac packages* (`.github\workflows\mac-package.yml`, run by
   hand or for each release tag) builds both on Windows and checks each on a real Mac of its kind: first start, the
   game on screen, everything stopping with the window.
 - **AI-vs-AI soak test:** start the engine with `BOT_AUTOPLAY_HUMANS=true BOT_ACTION_DELAY_MS=0`, then

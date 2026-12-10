@@ -9,6 +9,7 @@
 //     tools\node26\node.exe tools\update\release.js --install <folder>   (point that installed copy at the release, not the registered one)
 //     tools\node26\node.exe tools\update\release.js --no-install         (leave every installed copy alone)
 //     tools\node26\node.exe tools\update\release.js --publish --notes "<one sentence>" [--point "<detail>" ...]   (also publish it on GitHub, for everyone)
+//     tools\node26\node.exe tools\update\release.js --publish --no-mac ...   (publish it without the Mac builds)
 //
 // Without --publish a release stays on this computer: only the installed copies pointed at dist\updates take it.
 // --publish also makes SWU-Desktop-Setup.exe and puts the release on GitHub (githubRepo below), where every copy
@@ -21,6 +22,11 @@
 // latest only once every file is there, so no copy ever sees half a release. It publishes only when everything is
 // committed and this copy is at main on GitHub, and tags that commit, so each release matches a commit. Releases are
 // made and signed here, never by a GitHub workflow: the signing keys stay on this computer.
+//
+// A published release also carries the Mac builds (Apple silicon and Intel: tools\update\release-mac.js), made from the
+// same folder, in the same draft, so the latest release always has them: Mac copies look for their updates there, and
+// the Mac downloads people are pointed at are there. --no-mac publishes without them, which leaves every Mac copy on the
+// release it has until tools\release-mac.cmd adds them to a later one.
 //
 // What is released is what tools\package\build-package.js would package, without personal data: so build the engine
 // (npm run build in engine) and the interface (tools\build-client.cmd) first, as for a package.
@@ -38,6 +44,7 @@ const path = require('path');
 const components = require('./components');
 const signing = require('./signing');
 const { makeWebSetup } = require('./web-setup');
+const macRelease = require('./release-mac');
 
 const root = path.resolve(__dirname, '..', '..');
 const nodeExe = process.execPath;
@@ -70,6 +77,7 @@ const latestFile = path.join(releaseDir, 'latest.json');
 // publishing on GitHub (--publish)
 const githubRepo = 'DiggZs/SWU-Desktop';
 const publish = process.argv.includes('--publish');
+const withMac = publish && !process.argv.includes('--no-mac');
 const publishedFile = path.join(releaseDir, 'published.json');
 const setupName = 'SWU-Desktop-Setup.exe';
 const stagedSetup = path.join(path.dirname(stageDir), setupName);
@@ -131,7 +139,7 @@ function downloadLine(tag) {
 /** A release's notes on GitHub: a one-sentence summary (--notes), then every detail as a bullet (--point), the download first. */
 function releaseNotes(tag, version) {
     const summary = argumentAfter('--notes') ?? `SWU Desktop ${version}.`;
-    const points = [downloadLine(tag), ...argumentsAfter('--point')];
+    const points = [downloadLine(tag), ...(withMac ? [macRelease.macDownloadLine(tag)] : []), ...argumentsAfter('--point')];
     return [summary, '', ...points.map((point) => `- ${point.replace(/^-\s*/, '')}`)].join('\n');
 }
 
@@ -233,16 +241,32 @@ async function main() {
         console.log(`  ${name.padEnd(7)} ${unchanged ? 'unchanged' : 'new      '} ${megabytes(size).padStart(9)}  ${archive}${where}`);
     }
 
+    // the Mac builds, from the same folder, before anything is written: if they cannot be made, nothing is released
+    let mac = null;
+    if (withMac) {
+        console.log('\nThe Mac builds (--no-mac publishes without them):');
+        try {
+            mac = await macRelease.prepareMacRelease({ windowsStage: stageDir, tag, version, sequence, keys, published, releaseDir });
+        } catch (error) {
+            fail(`the Mac builds could not be made: ${error instanceof macRelease.MacReleaseError ? error.message : error.stack ?? String(error)}\n`
+                + 'Nothing is published. Run it again, or publish without them with --no-mac and add them later with tools\\release-mac.cmd');
+        }
+    } else if (publish) {
+        console.log('\nPublished without the Mac builds (--no-mac): the latest release will have no Mac downloads, and Mac copies get no update.\n'
+            + 'Add them afterwards with tools\\release-mac.cmd, from a copy at the release\'s commit.');
+    }
+
     // the signed manifest, written in one step so an installed copy never reads half a release
     const signed = signing.sign(JSON.stringify(manifest, null, 2), keys);
     const signedText = JSON.stringify(signed, null, 2);
     fs.writeFileSync(`${latestFile}.partial`, signedText);
     fs.renameSync(`${latestFile}.partial`, latestFile);
 
-    // archives no release refers to any more (the one before stays, for a copy that is fetching it right now)
+    // archives no release refers to any more (the one before stays, for a copy that is fetching it right now); the Mac
+    // ones are the Mac release's to keep or remove
     const kept = new Set([...Object.values(manifest.components), ...Object.values(previous?.components ?? {})].map((part) => part.archive));
     for (const file of fs.readdirSync(archivesDir)) {
-        if (!kept.has(file)) {
+        if (!file.startsWith('mac-') && !kept.has(file)) {
             fs.rmSync(path.join(archivesDir, file), { force: true });
         }
     }
@@ -257,7 +281,9 @@ async function main() {
     // ------------------------------------------------------------ on GitHub: a draft with every file, then the latest
     if (publish) {
         const notes = releaseNotes(tag, version);
-        const files = [...uploads, latestFile, stagedSetup];
+        // the Mac files go up in the same draft: nobody sees any of them before the release is the latest
+        const macFiles = mac ? [...mac.archives, ...mac.downloads, ...macRelease.placeManifests(mac)] : [];
+        const files = [...uploads, latestFile, stagedSetup, ...macFiles];
         const total = files.reduce((sum, file) => sum + fs.statSync(file).size, 0);
         console.log(`\nPublishing ${tag} on GitHub: ${files.length} files, ${megabytes(total)} (this takes a while)`);
         const created = gh(['release', 'create', tag, '--repo', githubRepo, '--target', commit, '--draft',
@@ -273,26 +299,36 @@ async function main() {
                 sha256: components.hashFile(file),
             };
         }
+        if (mac) {
+            macRelease.finishMacRelease(mac, published);
+        }
         fs.writeFileSync(`${publishedFile}.partial`, JSON.stringify(published, null, 2));
         fs.renameSync(`${publishedFile}.partial`, publishedFile);
 
-        // what a copy installed from GitHub now reads
-        const latestUrl = `https://github.com/${githubRepo}/releases/latest/download/latest.json`;
-        let live = false;
-        for (let tries = 0; tries < 10 && !live; tries++) {
-            try {
-                const response = await fetch(latestUrl, { signal: AbortSignal.timeout(20000) });
-                live = response.ok && (await response.text()) === signedText;
-            } catch {
-                // not there yet
+        // what a copy installed from GitHub now reads: the Windows part list, and each Mac one
+        const lists = [{ name: 'latest.json', text: signedText }, ...(mac?.manifests ?? []).map(({ file, text }) => ({ name: path.basename(file), text }))];
+        const notLive = [];
+        for (const { name, text } of lists) {
+            const url = `https://github.com/${githubRepo}/releases/latest/download/${name}`;
+            let live = false;
+            for (let tries = 0; tries < 10 && !live; tries++) {
+                try {
+                    const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+                    live = response.ok && (await response.text()) === text;
+                } catch {
+                    // not there yet
+                }
+                if (!live) {
+                    await new Promise((resolve) => setTimeout(resolve, 3000));
+                }
             }
             if (!live) {
-                await new Promise((resolve) => setTimeout(resolve, 3000));
+                notLive.push(url);
             }
         }
-        console.log(live
+        console.log(notLive.length === 0
             ? `Published: https://github.com/${githubRepo}/releases/tag/${tag}\nNew players install with https://github.com/${githubRepo}/releases/latest/download/${setupName}`
-            : `Published ${tag}, but ${latestUrl} does not show it yet: check https://github.com/${githubRepo}/releases`);
+            : `Published ${tag}, but ${notLive.join(' and ')} ${notLive.length === 1 ? 'does' : 'do'} not show it yet: check https://github.com/${githubRepo}/releases`);
     }
     fs.rmSync(path.dirname(stageDir), { recursive: true, force: true });
 
