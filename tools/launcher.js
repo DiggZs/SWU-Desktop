@@ -9,7 +9,7 @@
 //
 // Logs go to logs\engine.log, logs\client.log and logs\launcher.log.
 
-const { spawn, spawnSync, execFileSync } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
@@ -23,10 +23,15 @@ const logsDir = path.join(root, 'logs');
 // app open in Edge or Chrome as before, with their profile in .app-profile.
 // An installed copy has the window as a program of its own (tools\app-window\runtime, made by tools\package); this
 // folder runs it from Electron's development package instead.
+// On a Mac the installed window is "SWU Desktop.app" there, made by tools/mac/starter.js (see tools/mac/window-app.js).
+const isMac = process.platform === 'darwin';
 const appWindowDir = path.join(root, 'tools', 'app-window');
-const packagedWindowExe = path.join(appWindowDir, 'runtime', 'SWU Desktop Window.exe');
+const packagedWindowExe = isMac
+    ? path.join(appWindowDir, 'runtime', 'SWU Desktop.app', 'Contents', 'MacOS', 'Electron')
+    : path.join(appWindowDir, 'runtime', 'SWU Desktop Window.exe');
 const isPackagedWindow = fs.existsSync(packagedWindowExe);
-const electronExe = isPackagedWindow ? packagedWindowExe : path.join(appWindowDir, 'node_modules', 'electron', 'dist', 'electron.exe');
+const electronExe = isPackagedWindow ? packagedWindowExe : path.join(appWindowDir, 'node_modules', 'electron', 'dist',
+    ...(isMac ? ['Electron.app', 'Contents', 'MacOS', 'Electron'] : ['electron.exe']));
 const usesElectron = fs.existsSync(electronExe);
 const edgeProfileDir = path.join(root, '.app-profile');
 const profileDir = usesElectron ? path.join(root, '.app-data') : edgeProfileDir;
@@ -39,8 +44,11 @@ const noWindow = process.argv.includes('--no-window');
 const updater = require('./update/updater');
 // the card data is never shipped: each copy downloads it from FFG (tools\card-data.js)
 const cardData = require('./card-data');
+// (on a Mac, tools/mac/starter.js does; an installed Mac copy is the one with version.json)
 const starterExe = path.join(root, 'SWU Desktop.exe');
-const checksForUpdates = fs.existsSync(starterExe) && !process.argv.includes('--no-update');
+const macStarter = path.join(root, 'tools', 'mac', 'starter.js');
+const isInstalledCopy = isMac ? fs.existsSync(path.join(root, 'version.json')) : fs.existsSync(starterExe);
+const checksForUpdates = isInstalledCopy && !process.argv.includes('--no-update');
 
 fs.mkdirSync(logsDir, { recursive: true });
 
@@ -218,9 +226,25 @@ async function waitForPort(port, name, timeoutMs) {
     return false;
 }
 
+/**
+ * Stops a program and the programs it started (the game server runs its simulations as programs of their own). On a
+ * Mac each server runs in a process group of its own (see startServer), which is stopped whole.
+ */
+function stopProcessTree(pid) {
+    if (!isMac) {
+        execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+        return;
+    }
+    try {
+        process.kill(-pid, 'SIGKILL');
+    } catch {
+        process.kill(pid, 'SIGKILL');
+    }
+}
+
 function startServer(name, args, cwd, logFile, extraEnv = {}) {
     const out = fs.openSync(path.join(logsDir, logFile), 'w');
-    const child = spawn(nodeExe, args, { cwd, env: { ...childEnv, ...extraEnv }, stdio: ['ignore', out, out], windowsHide: true });
+    const child = spawn(nodeExe, args, { cwd, env: { ...childEnv, ...extraEnv }, stdio: ['ignore', out, out], windowsHide: true, detached: isMac });
     child.on('exit', (code) => log(`${name} exited (code ${code})`));
     owned.push({ name, child });
     log(`${name} starting (pid ${child.pid})`);
@@ -405,11 +429,15 @@ function openAppWindow() {
         return spawn(electronExe, isPackagedWindow ? [] : [appWindowDir], { stdio: 'ignore', env, cwd: root });
     }
 
-    const browser = findBrowser();
-    const loadingPage = 'file:///' + path.join(root, 'tools', 'loading.html').replace(/\\/g, '/');
+    const browser = isMac ? null : findBrowser();
+    const loadingPage = require('url').pathToFileURL(path.join(root, 'tools', 'loading.html')).href;
     if (!browser) {
-        log('no Edge or Chrome found: opening the default browser instead (close this launcher with tools\\stop.cmd)');
-        spawn('cmd', ['/c', 'start', '', loadingPage], { detached: true, stdio: 'ignore' });
+        log('no app window, Edge or Chrome found: opening the default browser instead (close this launcher with tools\\stop.cmd)');
+        if (isMac) {
+            spawn('/usr/bin/open', [loadingPage], { detached: true, stdio: 'ignore' }).unref();
+        } else {
+            spawn('cmd', ['/c', 'start', '', loadingPage], { detached: true, stdio: 'ignore' });
+        }
         return null;
     }
 
@@ -426,9 +454,21 @@ function openAppWindow() {
     ], { stdio: 'ignore' });
 }
 
-/** Whether an app window is open: it holds this file in its profile open, and Windows removes it when it exits. */
+/**
+ * Whether an app window is open: it holds this file in its profile open, and Windows removes it when it exits. On a
+ * Mac the window marks its profile with a link to "<computer>-<its process id>" instead, which stays after a crash, so
+ * that process must still be running.
+ */
 function appBrowserIsRunning() {
-    return fs.existsSync(path.join(profileDir, 'lockfile'));
+    if (!isMac) {
+        return fs.existsSync(path.join(profileDir, 'lockfile'));
+    }
+    try {
+        const pid = Number(fs.readlinkSync(path.join(profileDir, 'SingletonLock')).split('-').pop());
+        return pid > 0 && isRunning(pid);
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -456,7 +496,7 @@ function shutdown(reason) {
     for (const { name, child } of owned) {
         if (child.exitCode == null) {
             try {
-                execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+                stopProcessTree(child.pid);
                 log(`stopped ${name}`);
             } catch {
                 // already gone
@@ -471,8 +511,20 @@ function shutdown(reason) {
  * swaps the app's parts, and starts the launcher again.
  */
 function handOverToStarter(mode) {
-    log(`update: handing over to ${path.basename(starterExe)} ${mode}`);
-    spawn(starterExe, [mode, String(process.pid)], { cwd: root, detached: true, stdio: 'ignore' }).unref();
+    const [program, args] = isMac ? [nodeExe, [macStarter]] : [starterExe, []];
+    log(`update: handing over to ${path.basename(args[0] ?? program)} ${mode}`);
+    spawn(program, [...args, mode, String(process.pid)], { cwd: root, detached: true, stdio: 'ignore' }).unref();
+}
+
+/** Closes the app window (its files are about to be swapped, or the release it runs is put back). */
+function closeAppWindow(appWindow) {
+    if (appWindow && appWindow.exitCode == null && appWindow.pid) {
+        try {
+            stopProcessTree(appWindow.pid);
+        } catch {
+            // already gone
+        }
+    }
 }
 
 process.on('SIGINT', () => shutdown('interrupted'));
@@ -516,9 +568,7 @@ process.on('SIGTERM', () => shutdown('terminated'));
                     // the window's own files are swapped too: it closes, and the starter opens the app again after
                     startStatus.update = { installing: true };
                     await new Promise((resolve) => setTimeout(resolve, 1500));
-                    if (appWindow.exitCode == null && appWindow.pid) {
-                        spawnSync('taskkill', ['/PID', String(appWindow.pid), '/T', '/F'], { stdio: 'ignore' });
-                    }
+                    closeAppWindow(appWindow);
                 }
                 stopServingStartStatus();
                 handOverToStarter('--apply-update');
@@ -571,9 +621,7 @@ process.on('SIGTERM', () => shutdown('terminated'));
         startStatus.error ??= 'SWU Desktop could not start. The files in the logs folder next to the app say why (engine.log, client.log).';
         if (checksForUpdates && updater.isUnconfirmed(root)) {
             // the release just swapped in does not start: the copy goes back to the one it had
-            if (appWindow?.exitCode == null && appWindow?.pid) {
-                spawnSync('taskkill', ['/PID', String(appWindow.pid), '/T', '/F'], { stdio: 'ignore' });
-            }
+            closeAppWindow(appWindow);
             handOverToStarter('--rollback');
             shutdown('the new release did not start');
             return;

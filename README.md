@@ -15,6 +15,16 @@ deck simulator and game history. See *Licence* at the end.
 the app (about 220 MB). It keeps itself up to date from then on. Earlier versions are on the
 [releases page](https://github.com/DiggZs/SWU-Desktop/releases); the other files there are for the app's own updates.
 
+**Mac** (macOS 13.5 or later): download
+[SWU-Desktop-mac-arm64.zip](https://github.com/DiggZs/SWU-Desktop/releases/latest/download/SWU-Desktop-mac-arm64.zip)
+for Apple silicon (M1 and later) or
+[SWU-Desktop-mac-x64.zip](https://github.com/DiggZs/SWU-Desktop/releases/latest/download/SWU-Desktop-mac-x64.zip)
+for an Intel Mac, unzip it and move **SWU Desktop** to Applications. It is not signed by Apple, so the first time
+the Mac will not open it: open **System Settings > Privacy & Security** and click **Open Anyway** next to SWU
+Desktop. The first start puts the app in `~/Library/Application Support/SWU Desktop` (decks, history and logs are
+kept there too) and takes about half a minute; it keeps itself up to date from then on. To remove it, move SWU
+Desktop to the Bin (Trash), and that folder too if you do not want your decks kept.
+
 ## What is in the app
 
 | | |
@@ -386,6 +396,14 @@ Limits for hosting (`engine\simulator-settings.json`, read again on every reques
   working offline in development: set `NEXT_PUBLIC_LOCAL_ASSETS_PATH=/swu-assets` in `client\.env.local` to use it.
   The package never includes it.)
 - **Tests** (from `engine\`, with `tools\node26` on the PATH): `npm run test-parallel`.
+- **Mac builds:** `tools\node26\node.exe tools\package\build-mac-package.js` makes `dist\SWU-Desktop-mac-arm64.zip`
+  (Apple silicon) and `dist\SWU-Desktop-mac-x64.zip` (Intel) on this computer, from the same build as the Windows
+  package plus the Mac's own Node and Electron (`--arch x64` for one, `--no-personal-data` for a clean copy). The
+  Mac makes the window app from Electron and signs it for itself at the first start (`tools\mac\`). After
+  `tools\release.cmd --publish`, `tools\release-mac.cmd` adds both to that release on GitHub, with Mac updates
+  signed by the same release keys. The GitHub workflow *Mac packages* (`.github\workflows\mac-package.yml`, run by
+  hand or for each release tag) builds both on Windows and checks each on a real Mac of its kind: first start, the
+  game on screen, everything stopping with the window.
 - **AI-vs-AI soak test:** start the engine with `BOT_AUTOPLAY_HUMANS=true BOT_ACTION_DELAY_MS=0`, then
   `node scripts/bot-selfplay.js --games 20 --format premier` (or `eternal`; `--format twinSuns --players 4` and
   `--doubles` exist for tables of more players, but the AI is tested on 1 v 1 games). That mode makes the AI play **your** seat too, so run it on a second engine

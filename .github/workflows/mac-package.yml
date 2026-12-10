@@ -1,0 +1,130 @@
+# Builds SWU Desktop for the Mac, for Apple silicon and Intel, the way the release computer does
+# (tools/package/build-mac-package.js, on Windows), then opens each on a real Mac of its kind: a first start from the
+# unzipped download, the window made and signed, the game server and interface up, the game on screen, and everything
+# stopping with the window (tools/package/check-mac-package.js). The zips, a screenshot of each Mac and the app's logs
+# are kept as the run's artifacts for a week.
+#
+# It publishes nothing: releases are made and signed on the release computer, whose signing keys never come here
+# (tools/update/release.js, then tools/update/release-mac.js).
+name: Mac packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build on Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.14.0'
+
+      - name: Node for the packaging scripts (tools\node26 on the release computer)
+        shell: bash
+        run: cp -r "$(dirname "$(which node)")" tools/node26
+
+      - name: Game server
+        working-directory: engine
+        shell: bash
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          # the AI's sandbox builds games with the test tools' GameStateBuilder while the app runs
+          npx tsc -p ./test/tsconfig.json || test -f build/test/helpers/GameStateBuilder.js
+
+      - name: Interface
+        working-directory: client
+        shell: bash
+        env:
+          NEXT_DIST_DIR: .next-prod
+          SWU_LOCAL_BUILD: 'true'
+          SWU_BUILD_CPUS: '2'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          # the development defaults (.env.local.example); each installed copy makes its own session secret
+          printf 'NEXT_PUBLIC_ROOT_URL=http://localhost:9500\nNEXTAUTH_URL=http://localhost:3000\nNEXTAUTH_SECRET=verysecret\n' > .env.local
+          npm ci --no-audit --no-fund
+          node node_modules/next/dist/bin/next build
+
+      - name: Electron's downloader (the Mac builds are fetched by the packaging)
+        working-directory: tools/app-window
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Mac packages
+        run: node tools/package/build-mac-package.js --no-personal-data
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SWU-Desktop-mac-arm64
+          path: dist/SWU-Desktop-mac-arm64.zip
+          compression-level: 0
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SWU-Desktop-mac-x64
+          path: dist/SWU-Desktop-mac-x64.zip
+          compression-level: 0
+          retention-days: 7
+
+  check:
+    name: Check on ${{ matrix.name }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Apple silicon
+            runner: macos-15
+            arch: arm64
+          - name: Intel
+            runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/package
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: SWU-Desktop-mac-${{ matrix.arch }}
+
+      - name: Unzip it as a download from the browser is
+        run: |
+          # marked as downloaded, as Safari marks it, so the app's own copy must take that mark off its programs
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "SWU-Desktop-mac-${{ matrix.arch }}.zip"
+          ditto -x -k "SWU-Desktop-mac-${{ matrix.arch }}.zip" "$RUNNER_TEMP/apps"
+
+      - name: First start, the game on screen, then close
+        run: |
+          app="$RUNNER_TEMP/apps/SWU Desktop.app"
+          "$app/Contents/Resources/payload/tools/node26/node" tools/package/check-mac-package.js "$app" \
+            --screenshot "$RUNNER_TEMP/out/screenshot-${{ matrix.arch }}.png"
+
+      - name: The app's logs
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          cp -R "$HOME/Library/Application Support/SWU Desktop/logs" "$RUNNER_TEMP/out/logs" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-mac-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7

@@ -7,10 +7,19 @@
 // a browser's profile. Links to other sites open in your normal browser.
 
 const { app, BrowserWindow, screen, session, shell } = require('electron');
+const { spawn } = require('child_process');
 const path = require('path');
 
 // the app's folder: given by tools\launcher.js; in this folder's layout it is two folders up
 const root = process.env.SWU_ROOT ? path.resolve(process.env.SWU_ROOT) : path.resolve(__dirname, '..', '..');
+
+// On a Mac the window is an app of its own (tools/mac/window-app.js) that can be kept in the Dock and opened from there,
+// without the launcher: it then starts the app the way "SWU Desktop.app" does, and the launcher opens it again.
+const isMac = process.platform === 'darwin';
+if (isMac && app.isPackaged && !process.env.SWU_ROOT) {
+    spawn(path.join(root, 'tools', 'node26', 'node'), [path.join(root, 'tools', 'mac', 'starter.js')], { cwd: root, detached: true, stdio: 'ignore' }).unref();
+    process.exit(0);
+}
 const appOrigin = 'http://localhost:3000';
 const loadingPage = path.join(root, 'tools', 'loading.html');
 const iconFile = path.join(root, 'tools', 'app-window', 'icon.ico');
@@ -94,23 +103,25 @@ function createWindow() {
     });
 
     // the keys a browser window would have: full screen, reload, zoom, and the developer tools for finding faults
+    // (Ctrl on Windows, Cmd on a Mac)
     window.webContents.on('before-input-event', (event, input) => {
         if (input.type !== 'keyDown') {
             return;
         }
         const key = input.key.toLowerCase();
+        const command = isMac ? input.meta : input.control;
         const contents = window.webContents;
         if (key === 'f11') {
             window.setFullScreen(!window.isFullScreen());
-        } else if (key === 'f5' || (input.control && key === 'r')) {
+        } else if (key === 'f5' || (command && key === 'r')) {
             contents.reload();
-        } else if (input.control && (key === '=' || key === '+')) {
+        } else if (command && (key === '=' || key === '+')) {
             contents.setZoomLevel(contents.getZoomLevel() + 0.5);
-        } else if (input.control && key === '-') {
+        } else if (command && key === '-') {
             contents.setZoomLevel(contents.getZoomLevel() - 0.5);
-        } else if (input.control && key === '0') {
+        } else if (command && key === '0') {
             contents.setZoomLevel(0);
-        } else if (allowsDevTools && (key === 'f12' || (input.control && input.shift && key === 'i'))) {
+        } else if (allowsDevTools && (key === 'f12' || (command && input.shift && key === 'i'))) {
             contents.toggleDevTools();
         } else {
             return;
@@ -131,6 +142,10 @@ if (!app.requestSingleInstanceLock()) {
         if (mainWindow) {
             if (mainWindow.isMinimized()) {
                 mainWindow.restore();
+            }
+            if (isMac) {
+                // a Mac brings a window forward only with its app
+                app.focus({ steal: true });
             }
             mainWindow.focus();
         }

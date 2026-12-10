@@ -2,7 +2,7 @@
 // source (.app-data\update-source.txt: a folder, or later a web address), and if there is a release later than the copy
 // it is, with both signatures good (see signing.js), it fetches the parts that changed, checks each one's hash, and
 // unpacks them into .update\new. "SWU Desktop.exe --apply-update" then swaps them in once nothing of the app runs
-// (tools\package\Launcher.cs), keeping what it replaced in .update\old until the new copy has started; if it does not
+// (tools\package\Launcher.cs; on a Mac, tools/mac/starter.js), keeping what it replaced in .update\old until the new copy has started; if it does not
 // start, the starter puts the old parts back and that release is not taken again.
 //
 // Nothing happens in the development copy: only an installed copy has version.json.
@@ -20,7 +20,15 @@ const { pipeline } = require('stream/promises');
 const components = require('./components');
 const signing = require('./signing');
 
-const tar = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : '/usr/bin/tar';
+
+/**
+ * The signed manifest of the latest release for this copy: latest.json for Windows, latest-<platform>.json for the
+ * others (a Mac copy's version.json says "mac-arm64" or "mac-x64", see tools/package/build-mac-package.js).
+ */
+function manifestName(installed) {
+    return installed.platform ? `latest-${installed.platform}.json` : 'latest.json';
+}
 
 function paths(root) {
     const updateDir = path.join(root, '.update');
@@ -134,9 +142,13 @@ async function prepareUpdate(root, log, progress = () => {}) {
 
     let manifest;
     try {
-        manifest = signing.verify(JSON.parse(await fetchText(source, 'latest.json')));
+        manifest = signing.verify(JSON.parse(await fetchText(source, manifestName(installed))));
     } catch (error) {
         log(`update: no release taken from ${source} (${error.message})`);
+        return false;
+    }
+    if ((manifest.platform ?? null) !== (installed.platform ?? null)) {
+        log(`update: the release at ${source} is for ${manifest.platform ?? 'Windows'}, not this copy (${installed.platform ?? 'Windows'})`);
         return false;
     }
     if (manifest.app !== components.appName || manifest.format !== 1 || !(manifest.sequence > installed.sequence)) {
@@ -191,7 +203,8 @@ async function prepareUpdate(root, log, progress = () => {}) {
                 units.add(unit);
             }
         }
-        const nextVersion = { app: components.appName, format: 1, version: manifest.version, sequence: manifest.sequence, components: {} };
+        const nextVersion = { app: components.appName, format: 1, version: manifest.version, sequence: manifest.sequence,
+            ...(manifest.platform ? { platform: manifest.platform } : {}), components: {} };
         for (const [name, part] of Object.entries(manifest.components)) {
             nextVersion.components[name] = { hash: part.hash, units: part.units };
         }
