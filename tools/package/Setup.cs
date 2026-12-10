@@ -1,25 +1,43 @@
-// "SWU-Desktop-Setup.exe": installs SWU Desktop on a Windows computer. The app's files are a zip archive added to the
-// end of this program by tools\package\build-package.js; this unpacks them into the folder chosen, makes the
-// shortcuts, lists the app under Settings > Apps (for the person installing it, so its Uninstall button runs
-// Uninstall.exe in that folder) and offers to start the app. Nothing is downloaded and nothing is written outside that
-// folder, the shortcuts and that entry. Built with the C# compiler that is part of Windows, so it is written for that
-// compiler (C# 5).
+// "SWU-Desktop-Setup.exe": installs SWU Desktop on a Windows computer. It unpacks the app's files into the folder
+// chosen, makes the shortcuts, lists the app under Settings > Apps (for the person installing it, so its Uninstall
+// button runs Uninstall.exe in that folder) and offers to start the app. Nothing is written outside that folder, the
+// shortcuts and that entry. Built with the C# compiler that is part of Windows, so it is written for that compiler
+// (C# 5).
+//
+// The same program comes in two kinds, told apart by what tools\package\build-package.js or tools\update\release.js
+// added to its end:
+//
+//   - the full setup (from build-package.js, and "SWU-Desktop-Setup-Offline.exe" on GitHub) carries the app's files:
+//     <zip archive> <32 bytes: SHA-256 of the archive> <8 bytes: length of the archive> <8 bytes: "SWUDPKG2">.
+//     The archive is checked against that hash before anything is changed on the computer.
+//
+//   - the small setup (the "SWU-Desktop-Setup.exe" of a release on GitHub) carries the list of that release's parts:
+//     <list, UTF-8> <8 bytes: length of the list> <8 bytes: "SWUDWEB1">. It downloads each part from GitHub and
+//     checks it against the size and SHA-256 the list gives, so it installs exactly the release it was made with, and
+//     only then changes anything in the folder. The list is plain lines:
+//         version <version>
+//         part <name> <bytes> <sha256 in hex> <https address>      (one per part)
+//         version.json
+//         <the text of the installed copy's version.json, to the end>
+//     A small file opens at once: Windows checks a downloaded program before it starts it, which for the full setup
+//     (hundreds of MB, thousands of files inside) took close to a minute with nothing on the screen.
 //
 // Installing over an earlier copy closes it if it is running and replaces its files, keeping the person's decks,
 // settings, game history and simulation reports (see AppFolder.cs).
-//
-// The end of the file is: <zip archive> <32 bytes: SHA-256 of the archive> <8 bytes: length of the archive>
-// <8 bytes: "SWUDPKG2">. The archive is checked against that hash before anything is changed on the computer.
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Security.Cryptography;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -73,12 +91,154 @@ internal sealed class WindowStream : Stream
     public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
 }
 
+/// <summary>A part of a release that the small setup downloads.</summary>
+internal sealed class ReleasePart
+{
+    public string Name;
+    public long Size;
+    public string Sha256;
+    public string Url;
+}
+
+/// <summary>The app could not be downloaded (as opposed to a file in the folder that could not be written).</summary>
+internal sealed class DownloadException : Exception
+{
+    public DownloadException(string message) : base(message) { }
+}
+
+/// <summary>What this setup installs: the archive at its end (a full setup), or the release its list names (a small one).</summary>
+internal sealed class Payload
+{
+    public const string FullMarker = "SWUDPKG2";
+    public const string WebMarker = "SWUDWEB1";
+
+    public bool Downloads;
+
+    // a full setup
+    public long ArchiveStart;
+    public long ArchiveLength;
+    public byte[] ArchiveHash;
+
+    // a small setup
+    public string Version;
+    public List<ReleasePart> Parts = new List<ReleasePart>();
+    public string VersionFile;
+
+    public long DownloadSize
+    {
+        get
+        {
+            long total = 0;
+            foreach (ReleasePart part in this.Parts)
+            {
+                total += part.Size;
+            }
+            return total;
+        }
+    }
+
+    public static Payload Read(string setupFile)
+    {
+        using (FileStream setup = new FileStream(setupFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            if (setup.Length < 16)
+            {
+                throw new InvalidDataException("This setup file is incomplete.");
+            }
+            byte[] end = new byte[16];
+            setup.Position = setup.Length - 16;
+            ReadFully(setup, end);
+            string marker = Encoding.ASCII.GetString(end, 8, 8);
+            long length = BitConverter.ToInt64(end, 0);
+            Payload payload = new Payload();
+
+            if (marker == FullMarker)
+            {
+                long tailLength = 32 + 8 + 8;
+                if (length <= 0 || length > setup.Length - tailLength)
+                {
+                    throw new InvalidDataException("This setup file is incomplete.");
+                }
+                payload.ArchiveLength = length;
+                payload.ArchiveStart = setup.Length - tailLength - length;
+                payload.ArchiveHash = new byte[32];
+                setup.Position = setup.Length - tailLength;
+                ReadFully(setup, payload.ArchiveHash);
+                return payload;
+            }
+
+            if (marker == WebMarker)
+            {
+                if (length <= 0 || length > 1024 * 1024 || length > setup.Length - 16)
+                {
+                    throw new InvalidDataException("This setup file is incomplete.");
+                }
+                byte[] list = new byte[length];
+                setup.Position = setup.Length - 16 - length;
+                ReadFully(setup, list);
+                payload.Downloads = true;
+                payload.ParseList(Encoding.UTF8.GetString(list));
+                return payload;
+            }
+
+            throw new InvalidDataException("This setup file holds no app files: it is incomplete, or was not built by build-package.js or release.js.");
+        }
+    }
+
+    private void ParseList(string text)
+    {
+        Regex partLine = new Regex(@"^part ([A-Za-z0-9_-]+) (\d+) ([0-9a-f]{64}) (https://\S+)$");
+        string[] lines = text.Replace("\r\n", "\n").Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            if (line.StartsWith("version ", StringComparison.Ordinal))
+            {
+                this.Version = line.Substring(8);
+                continue;
+            }
+            if (line == "version.json")
+            {
+                this.VersionFile = string.Join("\n", lines, i + 1, lines.Length - i - 1);
+                break;
+            }
+            Match match = partLine.Match(line);
+            if (!match.Success)
+            {
+                throw new InvalidDataException("This setup file's list of the app's parts is damaged.");
+            }
+            ReleasePart part = new ReleasePart();
+            part.Name = match.Groups[1].Value;
+            part.Size = long.Parse(match.Groups[2].Value);
+            part.Sha256 = match.Groups[3].Value;
+            part.Url = match.Groups[4].Value;
+            this.Parts.Add(part);
+        }
+        if (this.Version == null || this.VersionFile == null || this.Parts.Count == 0)
+        {
+            throw new InvalidDataException("This setup file's list of the app's parts is incomplete.");
+        }
+    }
+
+    public static void ReadFully(Stream stream, byte[] buffer)
+    {
+        int offset = 0;
+        while (offset < buffer.Length)
+        {
+            int read = stream.Read(buffer, offset, buffer.Length - offset);
+            if (read <= 0)
+            {
+                throw new InvalidDataException("This setup file is incomplete.");
+            }
+            offset += read;
+        }
+    }
+}
+
 internal sealed class SetupForm : Form
 {
     private const string AppName = AppFolder.AppName;
-    private const string Marker = "SWUDPKG2";
-    private const int TailLength = 32 + 8 + 8;
-
+    private const string DownloadFolder = ".setup-download";
 
     private readonly TextBox folderBox = new TextBox();
     private readonly Button browseButton = new Button();
@@ -108,10 +268,24 @@ internal sealed class SetupForm : Form
             // the default icon will do
         }
 
+        Payload payload = null;
+        try
+        {
+            payload = Payload.Read(Assembly.GetExecutingAssembly().Location);
+        }
+        catch (Exception)
+        {
+            // said when Install is pressed
+        }
+
         Label intro = new Label();
-        intro.Text = "This installs SWU Desktop: Star Wars: Unlimited on this computer, against local AI players.\n"
-            + "Everything it needs is in this file; nothing is downloaded. It needs about 1 GB of disk space\n"
-            + "and runs in a window of its own (no web browser is used).";
+        intro.Text = payload != null && payload.Downloads
+            ? "This installs SWU Desktop " + payload.Version + ": Star Wars: Unlimited on this computer, against local AI players.\n"
+                + "It downloads the app from GitHub (" + (payload.DownloadSize / (1024 * 1024)) + " MB) and needs about 1 GB of disk space.\n"
+                + "It runs in a window of its own (no web browser is used)."
+            : "This installs SWU Desktop: Star Wars: Unlimited on this computer, against local AI players.\n"
+                + "Everything it needs is in this file; nothing is downloaded. It needs about 1 GB of disk space\n"
+                + "and runs in a window of its own (no web browser is used).";
         intro.SetBounds(16, 14, 528, 62);
         this.Controls.Add(intro);
 
@@ -162,7 +336,7 @@ internal sealed class SetupForm : Form
         this.worker.ProgressChanged += delegate(object sender, ProgressChangedEventArgs e)
         {
             this.progress.Value = Math.Min(100, Math.Max(0, e.ProgressPercentage));
-            this.status.Text = "Installing... " + e.ProgressPercentage + "%";
+            this.status.Text = e.UserState as string ?? "Installing... " + e.ProgressPercentage + "%";
         };
         this.worker.RunWorkerCompleted += this.Finished;
     }
@@ -213,126 +387,244 @@ internal sealed class SetupForm : Form
 
     private void Unpack(object sender, DoWorkEventArgs e)
     {
-        UnpackArchive((string)e.Argument, this.worker.ReportProgress);
+        Install((string)e.Argument, delegate(int percent, string text) { this.worker.ReportProgress(percent, text); });
     }
 
     /// <summary>
-    /// Installs the app in `folder`, telling `report` each percent done: checks the archive at the end of this program,
-    /// closes and clears out an earlier copy there (keeping the person's data), then unpacks the archive.
+    /// Installs the app in `folder`, telling `report` each percent done and what is happening (null: "Installing...").
+    /// A full setup checks the archive at its end; a small one downloads its release's parts and checks each. Only then
+    /// is an earlier copy there closed and cleared out (keeping the person's data), and the new files unpacked.
     /// </summary>
-    public static void UnpackArchive(string folder, Action<int> report)
+    public static void Install(string folder, Action<int, string> report)
     {
         folder = Path.GetFullPath(folder);
-        string prefix = folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         string self = Assembly.GetExecutingAssembly().Location;
+        Payload payload = Payload.Read(self);
 
-        using (FileStream setup = new FileStream(self, FileMode.Open, FileAccess.Read, FileShare.Read))
+        // a folder that holds something else than an installed copy is left alone
+        bool replaces = false;
+        if (File.Exists(Path.Combine(folder, AppName + ".exe")))
         {
-            byte[] tail = new byte[TailLength];
-            if (setup.Length < TailLength)
+            string reason = AppFolder.ReasonItIsNotAnInstall(folder);
+            if (reason != null && Directory.Exists(Path.Combine(folder, "engine")))
             {
-                throw new InvalidDataException("This setup file is incomplete.");
+                throw new InvalidOperationException(reason);
             }
-            setup.Position = setup.Length - TailLength;
-            ReadFully(setup, tail);
-            long archiveLength = BitConverter.ToInt64(tail, 32);
-            if (Encoding.ASCII.GetString(tail, 40, 8) != Marker || archiveLength <= 0 || archiveLength > setup.Length - TailLength)
+            replaces = reason == null;
+        }
+
+        if (!payload.Downloads)
+        {
+            using (FileStream setup = new FileStream(self, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                throw new InvalidDataException("This setup file holds no app files: it is incomplete, or was not built by build-package.js.");
+                // 0-20%: the archive is exactly what was built (a file damaged in copying is caught before anything changes)
+                if (!SameBytes(Hash(new WindowStream(setup, payload.ArchiveStart, payload.ArchiveLength), delegate(int percent) { report(percent / 5, null); }), payload.ArchiveHash))
+                {
+                    throw new InvalidDataException("This setup file is damaged (its contents do not match what was built). Copy it again and run the new copy.");
+                }
+                using (ZipArchive archive = new ZipArchive(new WindowStream(setup, payload.ArchiveStart, payload.ArchiveLength), ZipArchiveMode.Read))
+                {
+                    List<ZipArchive> archives = new List<ZipArchive>();
+                    archives.Add(archive);
+                    // 20-30%: an earlier copy goes; 30-100%: the new files
+                    PutInPlace(folder, archives, replaces, self, 20, report);
+                }
             }
-            long archiveStart = setup.Length - TailLength - archiveLength;
+            return;
+        }
 
-            // 0-20%: the archive is exactly what was built (a file damaged in copying is caught before anything changes)
-            byte[] expected = new byte[32];
-            Array.Copy(tail, 0, expected, 0, 32);
-            if (!SameBytes(Hash(new WindowStream(setup, archiveStart, archiveLength), delegate(int percent) { report(percent / 5); }), expected))
+        // 0-70%: the release's parts, downloaded into the folder (next to an earlier copy, which still works if this fails)
+        string downloadDir = Path.Combine(folder, DownloadFolder);
+        List<ZipArchive> opened = new List<ZipArchive>();
+        try
+        {
+            Directory.CreateDirectory(downloadDir);
+            long free = new DriveInfo(Path.GetPathRoot(folder)).AvailableFreeSpace;
+            long total = payload.DownloadSize;
+            if (free < total * 4 + 100L * 1024 * 1024)
             {
-                throw new InvalidDataException("This setup file is damaged (its contents do not match what was built). Copy it again and run the new copy.");
+                throw new InvalidOperationException("There is not enough free space on that drive: the app needs about " + (total * 4 / (1024 * 1024) + 100)
+                    + " MB while it installs, and " + (free / (1024 * 1024)) + " MB are free.");
+            }
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            long before = 0;
+            foreach (ReleasePart part in payload.Parts)
+            {
+                string file = Path.Combine(downloadDir, part.Name + ".zip");
+                long start = before;
+                Download(part, file, delegate(long received)
+                {
+                    long got = start + received;
+                    report((int)(got * 70 / Math.Max(1, total)), "Downloading the app: " + (got / (1024 * 1024)) + " of " + (total / (1024 * 1024)) + " MB");
+                });
+                before += part.Size;
             }
 
-            using (ZipArchive archive = new ZipArchive(new WindowStream(setup, archiveStart, archiveLength), ZipArchiveMode.Read))
+            // 70-75%: an earlier copy goes; 75-100%: the new files
+            foreach (ReleasePart part in payload.Parts)
             {
-                long needed = 0;
-                foreach (ZipArchiveEntry entry in archive.Entries)
+                opened.Add(ZipFile.OpenRead(Path.Combine(downloadDir, part.Name + ".zip")));
+            }
+            PutInPlace(folder, opened, replaces, downloadDir, 70, report);
+            File.WriteAllText(Path.Combine(folder, "version.json"), payload.VersionFile, new UTF8Encoding(false));
+        }
+        finally
+        {
+            foreach (ZipArchive archive in opened)
+            {
+                archive.Dispose();
+            }
+            try
+            {
+                Directory.Delete(downloadDir, true);
+            }
+            catch (Exception)
+            {
+                // left for the next install over this copy, which clears the folder
+            }
+        }
+    }
+
+    /// <summary>
+    /// Closes and clears out the copy in `folder` if `replaces` (all but the person's data and `keep`), then unpacks
+    /// `archives` there; progress runs from `from` percent: a tenth of what is left for clearing, the rest unpacking.
+    /// </summary>
+    private static void PutInPlace(string folder, List<ZipArchive> archives, bool replaces, string keep, int from, Action<int, string> report)
+    {
+        string prefix = folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        int span = 100 - from;
+        int clearing = span / 10;
+
+        long needed = 0;
+        int count = 0;
+        foreach (ZipArchive archive in archives)
+        {
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                needed += entry.Length;
+                count++;
+            }
+        }
+        Directory.CreateDirectory(folder);
+        long free = new DriveInfo(Path.GetPathRoot(folder)).AvailableFreeSpace;
+        if (free < needed + 100L * 1024 * 1024)
+        {
+            throw new InvalidOperationException("There is not enough free space on that drive: the app needs about " + (needed / (1024 * 1024) + 100)
+                + " MB and " + (free / (1024 * 1024)) + " MB are free.");
+        }
+
+        // an earlier copy in the folder is closed and its files removed, all but the person's data, so nothing of the
+        // old version is left among the new one's files
+        if (replaces)
+        {
+            AppFolder.CloseApp(folder);
+            int failed = AppFolder.RemoveFiles(folder, true, keep, delegate(int percent) { report(from + percent * clearing / 100, null); });
+            if (failed > 0)
+            {
+                throw new IOException(failed + " file(s) of the copy already in that folder are in use.");
+            }
+        }
+
+        // the new version's files
+        int done = 0;
+        int lastPercent = -1;
+        foreach (ZipArchive archive in archives)
+        {
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                string name = entry.FullName.Replace('\\', '/');
+                while (name.StartsWith("./", StringComparison.Ordinal))
                 {
-                    needed += entry.Length;
+                    name = name.Substring(2);
                 }
-                Directory.CreateDirectory(folder);
-                long free = new DriveInfo(Path.GetPathRoot(folder)).AvailableFreeSpace;
-                if (free < needed + 100L * 1024 * 1024)
+                string target = Path.GetFullPath(Path.Combine(folder, name.Replace('/', Path.DirectorySeparatorChar)));
+                if (name.Length > 0 && target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new InvalidOperationException("There is not enough free space on that drive: the app needs about " + (needed / (1024 * 1024) + 100)
-                        + " MB and " + (free / (1024 * 1024)) + " MB are free.");
+                    if (name.EndsWith("/", StringComparison.Ordinal))
+                    {
+                        Directory.CreateDirectory(target);
+                    }
+                    else if (!(IsKept(name) && File.Exists(target)))
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(target));
+                        entry.ExtractToFile(target, true);
+                    }
                 }
 
-                // 20-30%: an earlier copy in the folder is closed and its files removed, all but the person's data, so
-                // nothing of the old version is left among the new one's files
-                if (File.Exists(Path.Combine(folder, AppName + ".exe")))
+                done++;
+                int percent = from + clearing + (int)(done * (long)(span - clearing) / Math.Max(1, count));
+                if (percent != lastPercent)
                 {
-                    string reason = AppFolder.ReasonItIsNotAnInstall(folder);
-                    if (reason != null && Directory.Exists(Path.Combine(folder, "engine")))
-                    {
-                        throw new InvalidOperationException(reason);
-                    }
-                    if (reason == null)
-                    {
-                        AppFolder.CloseApp(folder);
-                        int failed = AppFolder.RemoveFiles(folder, true, self, delegate(int percent) { report(20 + percent / 10); });
-                        if (failed > 0)
-                        {
-                            throw new IOException(failed + " file(s) of the copy already in that folder are in use.");
-                        }
-                    }
-                }
-
-                // 30-100%: the new version's files
-                int done = 0;
-                int lastPercent = -1;
-                foreach (ZipArchiveEntry entry in archive.Entries)
-                {
-                    string name = entry.FullName.Replace('\\', '/');
-                    while (name.StartsWith("./", StringComparison.Ordinal))
-                    {
-                        name = name.Substring(2);
-                    }
-                    string target = Path.GetFullPath(Path.Combine(folder, name.Replace('/', Path.DirectorySeparatorChar)));
-                    if (name.Length > 0 && target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (name.EndsWith("/", StringComparison.Ordinal))
-                        {
-                            Directory.CreateDirectory(target);
-                        }
-                        else if (!(IsKept(name) && File.Exists(target)))
-                        {
-                            Directory.CreateDirectory(Path.GetDirectoryName(target));
-                            entry.ExtractToFile(target, true);
-                        }
-                    }
-
-                    done++;
-                    int percent = 30 + (int)(done * 70L / archive.Entries.Count);
-                    if (percent != lastPercent)
-                    {
-                        lastPercent = percent;
-                        report(percent);
-                    }
+                    lastPercent = percent;
+                    report(percent, null);
                 }
             }
         }
     }
 
-    private static void ReadFully(Stream stream, byte[] buffer)
+    /// <summary>
+    /// Downloads `part` into `file`, telling `received` how many of its bytes have arrived, and checks it is exactly the
+    /// part the release names (its size and SHA-256). Tries three times before it gives up.
+    /// </summary>
+    private static void Download(ReleasePart part, string file, Action<long> received)
     {
-        int offset = 0;
-        while (offset < buffer.Length)
+        for (int attempt = 1; ; attempt++)
         {
-            int read = stream.Read(buffer, offset, buffer.Length - offset);
-            if (read <= 0)
+            try
             {
-                throw new InvalidDataException("This setup file is incomplete.");
+                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(part.Url);
+                request.UserAgent = "SWU-Desktop-Setup";
+                request.Timeout = 30000;
+                request.ReadWriteTimeout = 60000;
+                request.AllowAutoRedirect = true;
+                using (WebResponse response = request.GetResponse())
+                using (Stream body = response.GetResponseStream())
+                using (FileStream output = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (SHA256 sha = SHA256.Create())
+                {
+                    byte[] buffer = new byte[1024 * 1024];
+                    long got = 0;
+                    int read;
+                    while ((read = body.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        got += read;
+                        if (got > part.Size)
+                        {
+                            break;
+                        }
+                        output.Write(buffer, 0, read);
+                        sha.TransformBlock(buffer, 0, read, null, 0);
+                        received(got);
+                    }
+                    sha.TransformFinalBlock(buffer, 0, 0);
+                    if (got != part.Size || Hex(sha.Hash) != part.Sha256)
+                    {
+                        throw new DownloadException("the " + part.Name + " part that arrived is not the one this release names");
+                    }
+                }
+                return;
             }
-            offset += read;
+            catch (Exception error)
+            {
+                received(0);
+                if (attempt == 3)
+                {
+                    throw new DownloadException("The app could not be downloaded from GitHub (" + error.Message + ").\n\n"
+                        + "Check the internet connection and try again. To install without downloading, use SWU-Desktop-Setup-Offline.exe from the same release page.");
+                }
+                Thread.Sleep(2000 * attempt);
+            }
         }
+    }
+
+    private static string Hex(byte[] bytes)
+    {
+        StringBuilder text = new StringBuilder(bytes.Length * 2);
+        foreach (byte b in bytes)
+        {
+            text.Append(b.ToString("x2"));
+        }
+        return text.ToString();
     }
 
     private static byte[] Hash(Stream stream, Action<int> report)
@@ -394,6 +686,17 @@ internal sealed class SetupForm : Form
         if (e.Error != null)
         {
             bool inUse = (e.Error is IOException && !(e.Error is InvalidDataException)) || e.Error is UnauthorizedAccessException;
+            if (e.Error is DownloadException)
+            {
+                this.status.Text = "Not installed: the app could not be downloaded.";
+                MessageBox.Show(this, e.Error.Message, this.Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                this.folderBox.Enabled = true;
+                this.browseButton.Enabled = true;
+                this.desktopBox.Enabled = true;
+                this.startMenuBox.Enabled = true;
+                this.installButton.Enabled = true;
+                return;
+            }
             this.status.Text = "Not installed.";
             MessageBox.Show(this,
                 (inUse ? "A file could not be written. If SWU Desktop is running from that folder, close it and try again.\n\n" : "The app could not be installed.\n\n") + e.Error.Message,
@@ -415,22 +718,25 @@ internal sealed class SetupForm : Form
         {
             problem = "it is not listed under Settings > Apps (" + error.Message + ")";
         }
+        string exe = Path.Combine(this.folderBox.Text, AppName + ".exe");
+        string desktopShortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppName + ".lnk");
+        string startMenuShortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppName + ".lnk");
         try
         {
-            string exe = Path.Combine(this.folderBox.Text, AppName + ".exe");
             if (this.desktopBox.Checked)
             {
-                MakeShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppName + ".lnk"), exe);
+                MakeShortcut(desktopShortcut, exe);
             }
             if (this.startMenuBox.Checked)
             {
-                MakeShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppName + ".lnk"), exe);
+                MakeShortcut(startMenuShortcut, exe);
             }
         }
         catch (Exception error)
         {
             problem = (problem == null ? "" : problem + "; ") + "a shortcut could not be made (" + error.Message + ")";
         }
+        AppFolder.RefreshIcons(exe, desktopShortcut, startMenuShortcut);
 
         this.installed = true;
         this.progress.Value = 100;
@@ -495,15 +801,18 @@ internal static class Program
         {
             try
             {
-                SetupForm.UnpackArchive(args[1], delegate(int percent) { });
+                SetupForm.Install(args[1], delegate(int percent, string text) { });
                 if (args.Length == 3)
                 {
                     SetupForm.RegisterApp(args[1]);
+                    AppFolder.RefreshIcons(Path.Combine(Path.GetFullPath(args[1]), AppFolder.AppName + ".exe"));
                 }
                 return 0;
             }
-            catch (Exception)
+            catch (Exception error)
             {
+                // seen only when the caller collects it (this program has no console of its own)
+                Console.Error.WriteLine(error.Message);
                 return 1;
             }
         }

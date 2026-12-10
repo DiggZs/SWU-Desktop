@@ -283,6 +283,13 @@ internal static class Program
         File.Delete(ready);
         DeleteFolder(newDir);
         Log("update: release " + version + " swapped in");
+        if (units.Exists(delegate(string unit) { return string.Equals(unit, AppFolder.AppName + ".exe", StringComparison.OrdinalIgnoreCase); }))
+        {
+            AppFolder.RefreshIcons(
+                Path.Combine(root, AppFolder.AppName + ".exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppFolder.AppName + ".lnk"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppFolder.AppName + ".lnk"));
+        }
     }
 
     /// <summary>Moves the release's parts out and the old ones back, for `units` (in reverse order).</summary>

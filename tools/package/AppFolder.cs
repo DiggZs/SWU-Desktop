@@ -1,12 +1,14 @@
 // What the setup and the uninstaller both need to know about an installed copy of SWU Desktop: whether a folder holds
 // one, which of its folders are the person's own data, closing the app running from it, and removing its files.
-// Compiled into Setup.cs and Uninstall.cs by tools\package\build-package.js (C# 5, for the compiler in Windows).
+// Compiled into Setup.cs, Uninstall.cs and Launcher.cs by tools\package\build-package.js (C# 5, for the compiler in
+// Windows).
 
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Management;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 internal static class AppFolder
@@ -112,19 +114,21 @@ internal static class AppFolder
     }
 
     /// <summary>
-    /// Removes the files in `folder` except `keep` (a file, or null) and, with `keepData`, the person's data. Folders
-    /// left empty are removed too. Returns how many files could not be removed.
+    /// Removes the files in `folder` except `keep` (a file or a folder, or null) and, with `keepData`, the person's data.
+    /// Folders left empty are removed too. Returns how many files could not be removed.
     /// </summary>
     public static int RemoveFiles(string folder, bool keepData, string keep, Action<int> report)
     {
         string prefix = folder.TrimEnd('\\') + "\\";
+        string keptFolder = keep == null ? null : keep.TrimEnd('\\') + "\\";
         string[] files = Directory.GetFiles(folder, "*", SearchOption.AllDirectories);
         int failed = 0;
         int lastPercent = -1;
         for (int i = 0; i < files.Length; i++)
         {
             string file = files[i];
-            bool kept = (keep != null && string.Equals(file, keep, StringComparison.OrdinalIgnoreCase)) || (keepData && IsData(file.Substring(prefix.Length)));
+            bool kept = (keep != null && (string.Equals(file, keep, StringComparison.OrdinalIgnoreCase) || file.StartsWith(keptFolder, StringComparison.OrdinalIgnoreCase)))
+                || (keepData && IsData(file.Substring(prefix.Length)));
             if (!kept && !DeleteFile(file))
             {
                 failed++;
@@ -182,5 +186,42 @@ internal static class AppFolder
             }
         }
         return false;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern void SHChangeNotify(int eventId, int flags, string item1, IntPtr item2);
+
+    /// <summary>
+    /// Makes Windows show the icon of the app as it is now. Explorer keeps the icon it last drew for a path, so a new
+    /// "SWU Desktop.exe" in the same folder (a reinstall or an update) kept showing the old icon on its shortcuts.
+    /// `paths` are the files whose icons may have changed: the program and its shortcuts.
+    /// </summary>
+    public static void RefreshIcons(params string[] paths)
+    {
+        try
+        {
+            foreach (string path in paths)
+            {
+                SHChangeNotify(0x00002000 /* SHCNE_UPDATEITEM */, 0x0005 /* SHCNF_PATHW */, path, IntPtr.Zero);
+            }
+            SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0x1000 /* SHCNF_IDLIST | SHCNF_FLUSH */, null, IntPtr.Zero);
+
+            // what Windows itself runs to redraw its icons from the files, not from what it remembers of them
+            string refresher = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "ie4uinit.exe");
+            if (File.Exists(refresher))
+            {
+                ProcessStartInfo info = new ProcessStartInfo(refresher, "-show");
+                info.UseShellExecute = false;
+                info.CreateNoWindow = true;
+                using (Process process = Process.Start(info))
+                {
+                    process.WaitForExit(10000);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // an old icon on a shortcut is not worth failing an install or an update for
+        }
     }
 }

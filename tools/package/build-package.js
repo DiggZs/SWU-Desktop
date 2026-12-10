@@ -43,6 +43,9 @@ const stageDir = path.resolve(argumentAfter('--stage-dir') ?? path.join(distDir,
 const workDir = path.dirname(stageDir);
 // --setup <file>: with --stage-dir, also make the setup file, there (a release published for others carries one)
 const setupFile = path.resolve(argumentAfter('--setup') ?? path.join(distDir, 'SWU-Desktop-Setup.exe'));
+// --setup-stub <file>: also keep the setup program without the app's files, there (the release command makes the small
+// setup of a release from it: tools\update\web-setup.js)
+const setupStub = argumentAfter('--setup-stub') ? path.resolve(argumentAfter('--setup-stub')) : null;
 const clientBuild = path.join(root, 'client', '.next-prod');
 const withPersonalData = !process.argv.includes('--no-personal-data');
 const folderOnly = process.argv.includes('--folder-only') || (argumentAfter('--stage-dir') !== undefined && argumentAfter('--setup') === undefined);
@@ -436,6 +439,9 @@ tail.writeBigInt64LE(BigInt(archiveLength), 32);
 tail.write('SWUDPKG2', 40, 'ascii');
 fs.writeSync(output, tail);
 fs.closeSync(output);
+if (setupStub) {
+    fs.copyFileSync(stub, setupStub);
+}
 fs.rmSync(stub, { force: true });
 fs.rmSync(archive, { force: true });
 
