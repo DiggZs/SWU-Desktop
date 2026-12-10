@@ -8,6 +8,18 @@ It is built on the open-source Karabast simulator (engine `forceteki`, client `f
 extended here with AI players, 3-4 player Twin Suns and 2 v 2 Doubles in the rules engine, a multiplayer table, a
 deck simulator and game history. See *Licence* at the end.
 
+## What is in the app
+
+| | |
+| --- | --- |
+| ![The New game screen: the format, the AI's difficulty and a map of the table](.github/screenshots/new-game.png) | ![The Deck selection screen: a seat for each player, each with its deck](.github/screenshots/deck-selection.png) |
+| **New game** - pick the format (Premier, Eternal, Twin Suns for 3-4 players, Doubles 2 v 2) and how hard the AI plays. | **Deck selection** - a deck for every seat: one you kept, a deck link, or a sample deck; then one click on **Play**. |
+| ![A game in progress against the Normal AI](.github/screenshots/table.png) | ![The Deck simulator: two decks, played by the AI against each other](.github/screenshots/simulator.png) |
+| **The table** - a game against the AI, with the game log beside it. | **Deck simulator** - two decks played by the AI against each other, as many games as you like, with a report. |
+
+The pictures leave the card art and table backgrounds out (plain tiles in their place); in the app they show as usual.
+**My games** (every finished game, with win rates by deck, mode and AI level) is under *My games* below.
+
 ## Download
 
 **[Download SWU-Desktop-Setup.exe](https://github.com/DiggZs/SWU-Desktop/releases/latest/download/SWU-Desktop-Setup.exe)**
