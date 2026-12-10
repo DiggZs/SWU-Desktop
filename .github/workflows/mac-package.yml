@@ -40,6 +40,8 @@ jobs:
         working-directory: engine
         shell: bash
         run: |
+          # the game server's settings, which every package carries: the development defaults, as npm run dev makes them
+          cp .env.example .env
           npm ci --no-audit --no-fund
           npm run build
           # the AI's sandbox builds games with the test tools' GameStateBuilder while the app runs
