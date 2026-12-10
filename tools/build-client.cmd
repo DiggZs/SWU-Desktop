@@ -9,6 +9,9 @@ set NEXT_DIST_DIR=.next-prod
 set SWU_LOCAL_BUILD=true
 set SWU_BUILD_CPUS=2
 set NEXT_TELEMETRY_DISABLED=1
+rem the app's own game server address is built into the interface (tools\app-ports.js), over the development one
+for /f "delims=" %%U in ('node -p "require('../tools/app-ports').gameServerUrl"') do set "NEXT_PUBLIC_ROOT_URL=%%U"
+for /f "delims=" %%U in ('node -p "require('../tools/app-ports').interfaceOrigin"') do set "NEXTAUTH_URL=%%U"
 call node node_modules\next\dist\bin\next build
 if errorlevel 1 (
   echo The build failed. The app keeps using the development server.

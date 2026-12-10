@@ -66,7 +66,8 @@ export function buildGameNodeConfigFromEnvironment(): IGameNodeConfig {
         enforceRematchCooldown: !isDevelopment,
         matchmakingPreferencePolicy: { ...defaultMatchmakingPreferencePolicy },
         actionTimersEnabled: !isDevelopment || process.env.USE_LOCAL_ACTION_TIMER === 'true',
-        clientBaseUrl: isDevelopment ? 'http://localhost:3000' : 'https://karabast.net',
+        // SWU Desktop's launcher gives its own interface's address (tools/app-ports.js)
+        clientBaseUrl: isDevelopment ? (process.env.CLIENT_BASE_URL || 'http://localhost:3000') : 'https://karabast.net',
         metricsLoggingEnabled: !isDevelopment || process.env.FORCE_ENABLE_STATS_LOGGING === 'true',
     };
 }

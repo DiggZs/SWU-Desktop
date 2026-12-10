@@ -382,8 +382,8 @@ Limits for hosting (`engine\simulator-settings.json`, read again on every reques
 
 | Folder | What |
 | --- | --- |
-| `engine\` | Rules engine and game server (port 9500). AI lives in `server\gamenode\ai\`. |
-| `client\` | The app's interface (port 3000). Card images are not part of the app: the window loads them from Karabast's public image store (`karabast-data.s3.amazonaws.com`), as Karabast does, and keeps each one in its cache (`.app-data`), so cards seen once show offline too. |
+| `engine\` | Rules engine and game server (port 38918 in the app, 9500 with npm run dev). AI lives in `server\gamenode\ai\`. |
+| `client\` | The app's interface (port 38917 in the app, 3000 with npm run dev; the app's ports are in `tools\app-ports.js`). Card images are not part of the app: the window loads them from Karabast's public image store (`karabast-data.s3.amazonaws.com`), as Karabast does, and keeps each one in its cache (`.app-data`), so cards seen once show offline too. |
 | `rules\` | The official rules documents (Fantasy Flight Games' PDFs), for reference while developing. Kept locally: not in the repository or in any package. |
 | `tools\` | Launcher, bundled Node (`node26\`, not in the repository), image downloader, stop script, the list of AI benchmark decklists (`bench-decks\sources.json`; `fetch-bench-decks.js` downloads the lists), the interface build command, the packaging script (`package\`) and the updater and release command (`update\`). |
 | `dist\` | What the packaging script and the release command make: the setup file, the app as a folder, and releases (`updates\`). |

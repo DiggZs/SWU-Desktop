@@ -225,6 +225,18 @@ function walk(dir, relative, visit) {
 if (!fs.existsSync(path.join(clientBuild, 'standalone', 'server.js'))) {
     fail('the interface has not been built for everyday use yet. Run tools\\build-client.cmd first.');
 }
+// the game server's address is built into the interface: it must be the app's own (tools\app-ports.js), not the
+// development one an ordinary next build takes from the .env files
+{
+    const { gameServerUrl } = require(path.join(root, 'tools', 'app-ports.js'));
+    const chunks = path.join(clientBuild, 'static', 'chunks');
+    const holdsIt = (dir) => fs.readdirSync(dir, { withFileTypes: true }).some((entry) => (entry.isDirectory()
+        ? holdsIt(path.join(dir, entry.name))
+        : entry.name.endsWith('.js') && fs.readFileSync(path.join(dir, entry.name), 'utf8').includes(gameServerUrl)));
+    if (!fs.existsSync(chunks) || !holdsIt(chunks)) {
+        fail(`the interface was built for another game server than the app's (${gameServerUrl}). Run tools\\build-client.cmd again.`);
+    }
+}
 if (!fs.existsSync(path.join(root, 'engine', 'build', 'server', 'gamenode'))) {
     fail('the game server has not been built (engine\\build is missing).');
 }

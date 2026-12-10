@@ -4,7 +4,7 @@
 // computer; nothing is published anywhere.
 //
 //     tools\node26\node.exe tools\launcher.js            (normal start; "SWU_Desktop.vbs" runs this without a console)
-//     tools\node26\node.exe tools\launcher.js --no-window  (servers only: open http://localhost:3000 yourself)
+//     tools\node26\node.exe tools\launcher.js --no-window  (servers only: open http://localhost:38917 yourself)
 //     tools\node26\node.exe tools\launcher.js --dev-client (the client's development server, even when its build is current)
 //
 // Logs go to logs\engine.log, logs\client.log and logs\launcher.log.
@@ -36,9 +36,11 @@ const usesElectron = fs.existsSync(electronExe);
 const edgeProfileDir = path.join(root, '.app-profile');
 const profileDir = usesElectron ? path.join(root, '.app-data') : edgeProfileDir;
 const nodeExe = process.execPath;
-const enginePort = 9500;
-const clientPort = 3000;
-const appUrl = `http://localhost:${clientPort}/`;
+// the app's own ports, unusual ones (tools\app-ports.js); the development servers keep 9500 and 3000
+const appPorts = require('./app-ports');
+const enginePort = appPorts.gameServerPort;
+const clientPort = appPorts.interfacePort;
+const appUrl = `${appPorts.interfaceOrigin}/`;
 const noWindow = process.argv.includes('--no-window');
 // an installed copy updates itself before it starts (tools\update\updater.js); "SWU Desktop.exe" swaps the parts in
 const updater = require('./update/updater');
@@ -159,15 +161,24 @@ const childEnv = {
     GAME_NODE_LISTEN_ADDRESS: '127.0.0.1',
     // the client's and engine's own scripts expect `node` on the PATH
     PATH: `${path.dirname(nodeExe)}${path.delimiter}${process.env.PATH ?? ''}`,
+    // the app's ports (tools\app-ports.js), over the development ones in the .env files: the game server listens on its
+    // own and takes the interface's address as its own (invites, which pages may use it); the interface is told the
+    // game server's (its build has it built in, see tools\build-client.cmd)
+    GAME_NODE_SOCKET_IO_PORT: String(enginePort),
+    ADDITIONAL_CORS_ORIGINS: appPorts.interfaceOrigin,
+    CLIENT_BASE_URL: appPorts.interfaceOrigin,
+    NEXT_PUBLIC_ROOT_URL: appPorts.gameServerUrl,
+    NEXTAUTH_URL: appPorts.interfaceOrigin,
 };
 
 /**
  * What the loading page (tools\loading.html) shows while the app starts: a card data download the start waits for
  * ({ step, value, total }, see tools\card-data.js), an update downloading ({ value, total } in bytes) or being
  * installed ({ installing: true }), and an error that stops the start. It reads it from
- * http://127.0.0.1:9499/start-status, which answers this computer only and closes once the app is ready.
+ * http://127.0.0.1:38919/start-status (tools\app-ports.js), which answers this computer only and closes once the app is
+ * ready.
  */
-const startStatusPort = 9499;
+const startStatusPort = appPorts.startStatusPort;
 const startStatus = { cardData: null, update: null, error: null };
 let startStatusServer = null;
 

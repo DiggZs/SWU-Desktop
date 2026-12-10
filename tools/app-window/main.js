@@ -1,13 +1,14 @@
 /* eslint-disable no-console */
 // The SWU Desktop window: a program of its own (Electron, with its own copy of the Chromium engine), not a browser.
 // tools\launcher.js starts it once the game server and the interface are starting, and stops them when it closes.
-// It shows tools\loading.html until the interface answers, then the game at http://localhost:3000/.
+// It shows tools\loading.html until the interface answers, then the game at http://localhost:38917/ (tools\app-ports.js).
 //
 // What the app keeps (decks, settings, the name you play under) lives in the app's own folder, in .app-data, never in
 // a browser's profile. Links to other sites open in your normal browser.
 
-const { app, BrowserWindow, screen, session, shell } = require('electron');
+const { app, BrowserWindow, protocol, screen, session, shell } = require('electron');
 const { spawn } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 
 // the app's folder: given by tools\launcher.js; in this folder's layout it is two folders up
@@ -20,7 +21,9 @@ if (isMac && app.isPackaged && !process.env.SWU_ROOT) {
     spawn(path.join(root, 'tools', 'node26', 'node'), [path.join(root, 'tools', 'mac', 'starter.js')], { cwd: root, detached: true, stdio: 'ignore' }).unref();
     process.exit(0);
 }
-const appOrigin = 'http://localhost:3000';
+// the app's ports, from the app's folder (in an installed copy on Windows this file is built into the window program)
+const appPorts = require(path.join(root, 'tools', 'app-ports.js'));
+const appOrigin = appPorts.interfaceOrigin;
 const loadingPage = path.join(root, 'tools', 'loading.html');
 const iconFile = path.join(root, 'tools', 'app-window', 'icon.ico');
 
@@ -129,8 +132,64 @@ function createWindow() {
         event.preventDefault();
     });
 
-    window.loadFile(loadingPage);
+    window.loadFile(loadingPage, {
+        query: { interface: String(appPorts.interfacePort), gameServer: String(appPorts.gameServerPort), startStatus: String(appPorts.startStatusPort) },
+    });
     return window;
+}
+
+/**
+ * What the app keeps in the window (saved decks, settings, the name you play under: the pages' localStorage) belongs
+ * to the address the app is shown at. Releases before the app's own ports showed it at http://localhost:3000, so the
+ * first start at the new address copies what was kept there, once: every entry the new address does not have yet. The
+ * old address keeps its copy, so a copy that goes back to an older release still finds it. Both addresses are served
+ * a blank page by this window for the copy, so it needs no server, and another program on port 3000 changes nothing.
+ * It is done when .app-data\storage-moved.txt says so; if it fails, the next start tries again.
+ */
+let movingKeptData = false;
+
+async function moveKeptDataToTheAppsAddress() {
+    const done = path.join(app.getPath('userData'), 'storage-moved.txt');
+    if (appPorts.oldInterfaceOrigin === appOrigin || fs.existsSync(done)) {
+        return;
+    }
+    // its hidden window is the only one open, and closing the last window ends the app (see window-all-closed)
+    movingKeptData = true;
+    const page = '/swu-desktop-moving-kept-data';
+    // never cached: a cached answer to an address this window serves itself fails to load
+    protocol.handle('http', (request) => {
+        const url = new URL(request.url);
+        return url.pathname === page && [appPorts.oldInterfaceOrigin, appOrigin].includes(url.origin)
+            ? new Response('<!DOCTYPE html><title>SWU Desktop</title>', { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' } })
+            : new Response('', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+    });
+    const helper = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    try {
+        await helper.loadURL(`${appPorts.oldInterfaceOrigin}${page}`);
+        const entries = await helper.webContents.executeJavaScript('Object.entries(localStorage)');
+        let copied = 0;
+        if (entries.length > 0) {
+            await helper.loadURL(`${appOrigin}${page}`);
+            copied = await helper.webContents.executeJavaScript(`(${(kept) => {
+                let count = 0;
+                for (const [key, value] of kept) {
+                    if (localStorage.getItem(key) === null) {
+                        localStorage.setItem(key, value);
+                        count++;
+                    }
+                }
+                return count;
+            }})(${JSON.stringify(entries)})`);
+            await session.defaultSession.flushStorageData();
+        }
+        fs.writeFileSync(done, `${new Date().toISOString()}: ${copied} of ${entries.length} kept entries copied from ${appPorts.oldInterfaceOrigin} to ${appOrigin}\n`);
+    } catch (error) {
+        console.error(`kept data not moved to ${appOrigin} (the next start tries again): ${error.stack ?? error}`);
+    } finally {
+        protocol.unhandle('http');
+        helper.destroy();
+        movingKeptData = false;
+    }
 }
 
 // one window: starting the app again brings the open one to the front
@@ -150,9 +209,15 @@ if (!app.requestSingleInstanceLock()) {
             mainWindow.focus();
         }
     });
-    app.whenReady().then(() => {
+    app.whenReady().then(async () => {
         limitPermissions();
+        await moveKeptDataToTheAppsAddress();
         mainWindow = createWindow();
     });
-    app.on('window-all-closed', () => app.quit());
+    app.on('window-all-closed', () => {
+        // not for the hidden window of moveKeptDataToTheAppsAddress, which may report after the app's window is open
+        if (!movingKeptData && BrowserWindow.getAllWindows().length === 0) {
+            app.quit();
+        }
+    });
 }

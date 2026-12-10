@@ -37,10 +37,12 @@
     <p id="detail"></p>
     <p id="hint" hidden>Still starting. The first start downloads the card data from FFG, which needs an internet connection. If this goes on for more than a few minutes, look at the files in the <b>logs</b> folder next to the app.</p>
 <script>
-    const app = 'http://localhost:3000/';
-    const engine = 'http://localhost:9500/api/ongoing-games';
+    // the app's ports: the window passes them (tools\app-ports.js); these are the same, for a page opened without them
+    const ports = new URLSearchParams(location.search);
+    const app = `http://localhost:${ports.get('interface') ?? 38917}/`;
+    const engine = `http://localhost:${ports.get('gameServer') ?? 38918}/api/ongoing-games`;
     // what the launcher (tools\launcher.js) tells this page while the app starts: a card data download, or an error
-    const startStatus = 'http://127.0.0.1:9499/start-status';
+    const startStatus = `http://127.0.0.1:${ports.get('startStatus') ?? 38919}/start-status`;
     const status = document.getElementById('status');
     const detail = document.getElementById('detail');
     const bar = document.getElementById('bar');
