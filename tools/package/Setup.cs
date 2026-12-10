@@ -7,7 +7,7 @@
 // The same program comes in two kinds, told apart by what tools\package\build-package.js or tools\update\release.js
 // added to its end:
 //
-//   - the full setup (from build-package.js, and "SWU-Desktop-Setup-Offline.exe" on GitHub) carries the app's files:
+//   - the full setup (from build-package.js, for copying the app to another computer) carries the app's files:
 //     <zip archive> <32 bytes: SHA-256 of the archive> <8 bytes: length of the archive> <8 bytes: "SWUDPKG2">.
 //     The archive is checked against that hash before anything is changed on the computer.
 //
@@ -610,7 +610,7 @@ internal sealed class SetupForm : Form
                 if (attempt == 3)
                 {
                     throw new DownloadException("The app could not be downloaded from GitHub (" + error.Message + ").\n\n"
-                        + "Check the internet connection and try again. To install without downloading, use SWU-Desktop-Setup-Offline.exe from the same release page.");
+                        + "Check the internet connection and try again.");
                 }
                 Thread.Sleep(2000 * attempt);
             }

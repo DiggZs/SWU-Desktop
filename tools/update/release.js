@@ -11,10 +11,10 @@
 //     tools\node26\node.exe tools\update\release.js --publish --notes "<one sentence>" [--point "<detail>" ...]   (also publish it on GitHub, for everyone)
 //
 // Without --publish a release stays on this computer: only the installed copies pointed at dist\updates take it.
-// --publish also makes the two setups and puts the release on GitHub (githubRepo below), where every copy installed
-// from a published setup looks (tools\update\source.txt). SWU-Desktop-Setup.exe is the small one people download: it
-// opens at once and downloads this release's parts (tools\update\web-setup.js); SWU-Desktop-Setup-Offline.exe has the
-// whole app inside, for a computer without internet. It needs the GitHub command line (gh) signed in
+// --publish also makes SWU-Desktop-Setup.exe and puts the release on GitHub (githubRepo below), where every copy
+// installed from a published setup looks (tools\update\source.txt). That setup is a small file that opens at once and
+// downloads this release's parts (tools\update\web-setup.js); there is no setup with the whole app inside on GitHub,
+// as the app needs the internet anyway (card data and images). It needs the GitHub command line (gh) signed in
 // to an account that may make releases there. Each release on GitHub carries only the parts that changed: a part that
 // did not change stays in the release that first had it, and the signed manifest says where each part is (so those
 // older releases must not be deleted while a later one still refers to them). It is put up as a draft and made the
@@ -72,10 +72,7 @@ const githubRepo = 'DiggZs/SWU-Desktop';
 const publish = process.argv.includes('--publish');
 const publishedFile = path.join(releaseDir, 'published.json');
 const setupName = 'SWU-Desktop-Setup.exe';
-const offlineSetupName = 'SWU-Desktop-Setup-Offline.exe';
 const stagedSetup = path.join(path.dirname(stageDir), setupName);
-const stagedOfflineSetup = path.join(path.dirname(stageDir), offlineSetupName);
-// (not "setup-stub.exe": build-package.js compiles the program under that name next to the stage and removes it)
 const stagedSetupStub = path.join(path.dirname(stageDir), 'setup-program.exe');
 
 /** Runs the GitHub command line; its output, or the reason it failed. */
@@ -128,8 +125,7 @@ async function stillPublished(url) {
 
 /** The line each release on GitHub opens with: which of its files a person downloads (the others are for updates). */
 function downloadLine(tag) {
-    return `**Windows:** download [${setupName}](https://github.com/${githubRepo}/releases/download/${tag}/${setupName}) and run it to install (it downloads the app). `
-        + `For a computer without internet: [${offlineSetupName}](https://github.com/${githubRepo}/releases/download/${tag}/${offlineSetupName}), the whole app in one file.`;
+    return `**Windows:** download [${setupName}](https://github.com/${githubRepo}/releases/download/${tag}/${setupName}) and run it to install.`;
 }
 
 /** A release's notes on GitHub: a one-sentence summary (--notes), then every detail as a bullet (--point), the download first. */
@@ -180,7 +176,7 @@ async function main() {
     console.log(`Releasing SWU Desktop ${version} to ${releaseDir}${publish ? ` and to GitHub (${githubRepo})` : ''}\n`);
 
     const packaged = spawnSync(nodeExe, [path.join(root, 'tools', 'package', 'build-package.js'), '--no-personal-data', '--stage-dir', stageDir,
-        '--version', version, '--sequence', String(sequence), ...(publish ? ['--setup', stagedOfflineSetup, '--setup-stub', stagedSetupStub] : [])], { stdio: 'inherit', windowsHide: true });
+        '--version', version, '--sequence', String(sequence), ...(publish ? ['--setup-stub', stagedSetupStub] : [])], { stdio: 'inherit', windowsHide: true });
     if (packaged.status !== 0) {
         fail('the app could not be packaged (see above)');
     }
@@ -258,7 +254,7 @@ async function main() {
     // ------------------------------------------------------------ on GitHub: a draft with every file, then the latest
     if (publish) {
         const notes = releaseNotes(tag, version);
-        const files = [...uploads, latestFile, stagedSetup, stagedOfflineSetup];
+        const files = [...uploads, latestFile, stagedSetup];
         const total = files.reduce((sum, file) => sum + fs.statSync(file).size, 0);
         console.log(`\nPublishing ${tag} on GitHub: ${files.length} files, ${megabytes(total)} (this takes a while)`);
         const created = gh(['release', 'create', tag, '--repo', githubRepo, '--target', commit, '--draft',

@@ -43,8 +43,8 @@ const stageDir = path.resolve(argumentAfter('--stage-dir') ?? path.join(distDir,
 const workDir = path.dirname(stageDir);
 // --setup <file>: with --stage-dir, also make the setup file, there (a release published for others carries one)
 const setupFile = path.resolve(argumentAfter('--setup') ?? path.join(distDir, 'SWU-Desktop-Setup.exe'));
-// --setup-stub <file>: also keep the setup program without the app's files, there (the release command makes the small
-// setup of a release from it: tools\update\web-setup.js)
+// --setup-stub <file>: also make the setup program without the app's files, there (the release command makes the small
+// setup of a release from it: tools\update\web-setup.js); with --stage-dir and no --setup, nothing is compressed
 const setupStub = argumentAfter('--setup-stub') ? path.resolve(argumentAfter('--setup-stub')) : null;
 const clientBuild = path.join(root, 'client', '.next-prod');
 const withPersonalData = !process.argv.includes('--no-personal-data');
@@ -392,6 +392,19 @@ if (longest.length > longestPathAllowed) {
 }
 console.log(`  folder ready: ${files} files, ${megabytes(bytes)}`);
 
+/** Compiles the setup program (Setup.cs) to `output`, without any app files at its end. */
+function compileSetupProgram(output) {
+    compile(compiler, [path.join(__dirname, 'Setup.cs'), path.join(__dirname, 'AppFolder.cs')], output,
+        ['System.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Management.dll', 'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll'], icon,
+        'SWU Desktop Setup', 'Installs SWU Desktop: Star Wars: Unlimited against local AI players');
+}
+
+if (setupStub) {
+    // for the small setup of a release, which downloads the app (tools\update\web-setup.js adds the list of its parts)
+    console.log('  the setup program');
+    compileSetupProgram(setupStub);
+}
+
 if (folderOnly) {
     console.log(`\nDone: ${stageDir}\nCopy that folder to the other computer and start "SWU Desktop.exe" in it.`);
     process.exit(0);
@@ -413,9 +426,7 @@ try {
 
 console.log('  SWU-Desktop-Setup.exe');
 const stub = path.join(workDir, 'setup-stub.exe');
-compile(compiler, [path.join(__dirname, 'Setup.cs'), path.join(__dirname, 'AppFolder.cs')], stub,
-    ['System.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Management.dll', 'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll'], icon,
-    'SWU Desktop Setup', 'Installs SWU Desktop: Star Wars: Unlimited against local AI players');
+compileSetupProgram(stub);
 
 // the setup program, then the archive, then the archive's SHA-256, its length and a marker (see Setup.cs)
 const archiveLength = fs.statSync(archive).size;
@@ -439,9 +450,6 @@ tail.writeBigInt64LE(BigInt(archiveLength), 32);
 tail.write('SWUDPKG2', 40, 'ascii');
 fs.writeSync(output, tail);
 fs.closeSync(output);
-if (setupStub) {
-    fs.copyFileSync(stub, setupStub);
-}
 fs.rmSync(stub, { force: true });
 fs.rmSync(archive, { force: true });
 

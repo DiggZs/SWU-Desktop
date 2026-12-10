@@ -12,9 +12,7 @@ deck simulator and game history. See *Licence* at the end.
 
 **[Download SWU-Desktop-Setup.exe](https://github.com/DiggZs/SWU-Desktop/releases/latest/download/SWU-Desktop-Setup.exe)**
 (Windows 10 or 11), the newest version, and run it to install. It is a small file that opens at once and downloads
-the app (about 220 MB). It keeps itself up to date from then on. For a computer without internet, each release
-also has `SWU-Desktop-Setup-Offline.exe`, the whole app in one file (Windows checks a file that size for up to a
-minute before its window appears). Earlier versions are on the
+the app (about 220 MB). It keeps itself up to date from then on. Earlier versions are on the
 [releases page](https://github.com/DiggZs/SWU-Desktop/releases); the other files there are for the app's own updates.
 
 ## What is in the app
