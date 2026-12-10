@@ -59,9 +59,9 @@ jobs:
           npm ci --no-audit --no-fund
           node node_modules/next/dist/bin/next build
 
-      - name: Electron's downloader (the Mac builds are fetched by the packaging)
+      - name: App window (Electron; build-package.js stages its Windows build, the Mac builds are fetched later)
         working-directory: tools/app-window
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Mac packages
         run: node tools/package/build-mac-package.js --no-personal-data
