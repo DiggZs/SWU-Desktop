@@ -216,6 +216,11 @@ export class SnapshotManager {
         this.snapshotFactory.capturesState = value;
     }
 
+    /** Simulations only: see {@link SnapshotFactory.recaptureCurrentSnapshot}. */
+    public recaptureCurrentSnapshot(): void {
+        this.snapshotFactory.recaptureCurrentSnapshot();
+    }
+
     private takeManualSnapshot(settings: IManualSnapshotSettings): number {
         Contract.assertTrue(this.currentSnapshotId == null || this.snapshotFactory.currentSnapshotIsCaptured, 'A manual snapshot was taken at a timepoint whose snapshot holds no game state (taken while a simulation had snapshot capture off)');
 

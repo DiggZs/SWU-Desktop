@@ -181,6 +181,22 @@ export class SnapshotFactory {
         this.currentActionSnapshot = snapshot;
     }
 
+    /**
+     * Takes the game's state again for the snapshot of the current timepoint, which keeps its id. For a simulation that
+     * has changed the game since the timepoint began without reaching a new one (a copy of a game being brought up to
+     * date with the live one): every snapshot container holds this same snapshot, so rolling back to the timepoint
+     * keeps the change.
+     */
+    public recaptureCurrentSnapshot(): void {
+        const snapshot = this.getCurrentActionSnapshot();
+        Contract.assertTrue(this.capturesState, 'Cannot take the game state again while snapshots are taken without it');
+
+        snapshot.lastGameObjectId = this.gameStateManager.lastGameObjectId;
+        snapshot.gameState = v8.serialize(this.game.state);
+        snapshot.states = this.gameStateManager.buildGameStateForSnapshot();
+        snapshot.rngState = this.game.randomGenerator.rngState;
+    }
+
     public setNextSnapshotIsSamePlayer(value: boolean) {
         if (this.currentActionSnapshot) {
             this.currentActionSnapshot.nextSnapshotIsSamePlayer = value;

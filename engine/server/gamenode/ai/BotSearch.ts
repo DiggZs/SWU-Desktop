@@ -130,6 +130,13 @@ export interface ISearchResult {
 export interface IRootLine {
     steps: IPlanStep[];
     score: number;
+
+    /**
+     * Whether the score is what the look found the line to come to (looked into further, played out, or the end of the
+     * round or game), rather than only what the position right after its first action looks like. Scores of the two
+     * kinds cannot be weighed against each other: a line that was not looked into may be one the opponent wins from.
+     */
+    lookedInto: boolean;
 }
 
 enum LeafKind {
@@ -349,7 +356,8 @@ export class BotSearch {
     private rootLinesOfLook(): IRootLine[] {
         return (this.linesByPath.get('') ?? []).map((leaf) => {
             const scores = this.lookRootScores.get(leaf.id) ?? leaf.playedOutScores ?? leaf.staticScores;
-            return { steps: leaf.steps, score: scores[this.meIndex] };
+            const lookedInto = this.lookRootScores.has(leaf.id) || leaf.playedOutScores != null || leaf.kind !== LeafKind.NextAction;
+            return { steps: leaf.steps, score: scores[this.meIndex], lookedInto };
         });
     }
 

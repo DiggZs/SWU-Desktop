@@ -543,7 +543,10 @@ export class BotBrain {
 
         const keyOf = (run: ISearchRun, steps: IPlanStep[]) => this.lineKey(run, steps, player);
         const bestKey = keyOf(plain, plain.steps);
-        const candidates = [...plain.result.rootLines]
+        // only lines either look has looked into are weighed: one scored only by where its first action leaves the
+        // board may be one the opponent wins from
+        const candidates = plain.result.rootLines
+            .filter((line) => line.lookedInto)
             .sort((a, b) => b.score - a.score)
             .slice(0, BotBrain.recheckedFirstActions);
         if (candidates.length < 2 || !candidates.some((line) => keyOf(plain, line.steps) === bestKey)) {
@@ -562,7 +565,7 @@ export class BotBrain {
             return plain;
         }
         const guessedScores = new Map<string, number>();
-        for (const line of guessed.result.rootLines) {
+        for (const line of guessed.result.rootLines.filter((candidate) => candidate.lookedInto)) {
             guessedScores.set(keyOf(guessed, line.steps), line.score);
         }
         // the plain pick is only set aside for a line that both looks have scored
@@ -622,8 +625,9 @@ export class BotBrain {
                 return `${played}${owner}${titleOf(card)}`;
             })
             .join(' -> ');
+        // the lines looked into first: a score of a line that was not is only what its first action leaves on the board
         return [...run.result.rootLines]
-            .sort((a, b) => b.score - a.score)
+            .sort((a, b) => Number(b.lookedInto) - Number(a.lookedInto) || b.score - a.score)
             .slice(0, 3)
             .map((line) => ({ text: describe(line.steps), score: line.score, chosen: this.lineKey(run, line.steps, player) === chosen }));
     }

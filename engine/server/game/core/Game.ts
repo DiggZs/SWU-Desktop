@@ -2744,6 +2744,19 @@ export class Game extends EventEmitter {
         this._snapshotManager.capturesState = enabled;
     }
 
+    /**
+     * Simulations only: takes the game's state again for the snapshot of the current timepoint, so that a rollback to
+     * the timepoint (and a manual snapshot, which marks it) holds what was changed in the game since the timepoint
+     * began. A copy of a game is set up and only then brought up to date with the live one (how often its limited
+     * abilities have been used, ...): without this, the first rollback would undo that.
+     */
+    public recaptureCurrentSnapshot(): void {
+        Contract.assertTrue(this.isSimulation, 'Only a simulation may take the state of a timepoint again');
+        if (this.isUndoEnabled) {
+            this._snapshotManager.recaptureCurrentSnapshot();
+        }
+    }
+
     public reportSevereRollbackFailure(error: Error): void {
         if (process.env.NODE_ENV === 'test') {
             throw error;

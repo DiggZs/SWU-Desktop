@@ -267,6 +267,10 @@ export class BotSandbox {
             for (const [playerId, hidden] of hiddenByPlayerId) {
                 sandbox.markUnknownCards(game.getPlayerById(playerId), hidden);
             }
+
+            // the copy was brought up to date after the snapshot of its first timepoint was taken: rewinding to that
+            // timepoint (the search's starting mark) would otherwise undo it, such as which deploys were spent
+            game.recaptureCurrentSnapshot();
             return sandbox;
         } catch (error) {
             if (process.env.BOT_SEARCH_DEBUG === 'true') {
