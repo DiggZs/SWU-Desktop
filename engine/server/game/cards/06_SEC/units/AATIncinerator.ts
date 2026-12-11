@@ -25,7 +25,8 @@ export default class AATIncinerator extends NonLeaderUnitCard {
             }),
             then: (thenContext) => ({
                 title: 'If no friendly units were damaged, deal 2 damage to your base',
-                thenCondition: (context) => !thenContext.events.some((event) => (event.lastKnownInformation?.controller ?? event.card?.controller) === context.source.controller),
+                // SWU Desktop: in Doubles a "friendly" unit includes the teammate's
+                thenCondition: (context) => !thenContext.events.some((event) => event.isResolved && context.source.controller.isFriendlyTo(event.lastKnownInformation.controller)),
                 immediateEffect: AbilityHelper.immediateEffects.damage({ amount: 2, target: thenContext.player.base }),
             }),
         });
