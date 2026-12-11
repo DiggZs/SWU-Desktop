@@ -1,8 +1,11 @@
 import type { Game } from '../../game/core/Game';
 import type { Player } from '../../game/core/Player';
 import type { Card } from '../../game/core/card/Card';
-import { AbilityRestriction, CardType, Duration, EffectName, KeywordName, PhaseName, RelativePlayer } from '../../game/core/Constants';
+import { AbilityRestriction, CardType, Duration, EffectName, KeywordName, PhaseName, RelativePlayer, ZoneName } from '../../game/core/Constants';
 import { EnumHelpers } from '../../game/core/utils/EnumHelpers';
+import { EpicActionAbility } from '../../game/abilities/EpicActionAbility';
+import { DefeatCardSystem } from '../../game/gameSystems/DefeatCardSystem';
+import { SelectCardSystem } from '../../game/gameSystems/SelectCardSystem';
 import { BotCredits } from './BotCredits';
 import { BotDiscard } from './BotDiscard';
 import { BotCounters } from './BotCounters';
@@ -470,7 +473,8 @@ export class BotEvaluator {
             }
         }
 
-        value += resourceCount * 1.5;
+        // (a resource an effect will defeat at the regroup phase is one they have for this round only)
+        value += (resourceCount - this.resourcesToBeDefeated(player, resourceCount)) * 1.5;
         if (stillActing) {
             value += this.numberFrom(() => player.readyResourceCount, 0) * 0.2;
         }
@@ -754,6 +758,44 @@ export class BotEvaluator {
             return 0;
         }
         return BotDiscounts.pendingDiscountCounted(player) * (seesHand ? 0.2 : 1);
+    }
+
+    /** Whether `player`'s base has an Epic Action they have not used yet. */
+    public hasEpicActionLeft(player: Player): boolean {
+        try {
+            const base = player.base as unknown as { owner: Player; getActionAbilities: () => unknown[] };
+            return base.getActionAbilities().some((ability) => ability instanceof EpicActionAbility && !ability.isSpent(base.owner));
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * How many of `player`'s resources an effect that waits for the regroup phase will defeat then: the price of the
+     * resources Sundari Palace's Epic Action lends them. At most the `resourceCount` they have.
+     */
+    private resourcesToBeDefeated(player: Player, resourceCount: number): number {
+        let count = 0;
+        try {
+            const effects = (player.game as Game).ongoingEffectEngine.effects as unknown as any[];
+            for (const effect of effects) {
+                if (effect.type !== EffectName.DelayedEffect || effect.source?.controller !== player || effect.isEffectActive?.() === false) {
+                    continue;
+                }
+                const choice = effect.impl?.getValue?.(undefined)?.immediateEffect;
+                if (!(choice instanceof SelectCardSystem)) {
+                    continue;
+                }
+                const properties = choice.generatePropertiesFromContext(effect.context) as unknown as
+                    { zoneFilter?: unknown; controller?: unknown; immediateEffect?: unknown; numCardsFunc?: (context: unknown) => number };
+                if (properties.zoneFilter === ZoneName.Resource && properties.controller === RelativePlayer.Self && properties.immediateEffect instanceof DefeatCardSystem) {
+                    count += Math.max(0, Number(properties.numCardsFunc?.(effect.context) ?? 1) || 0);
+                }
+            }
+        } catch {
+            return 0;
+        }
+        return Math.min(count, resourceCount);
     }
 
     /** What a unit in play is worth to its controller. */

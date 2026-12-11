@@ -807,6 +807,7 @@ export class BotSearch {
     private expand(mark: number, holderId: string, depth: number, partnerId: string | null): ILeaf[] {
         const game = this.sandbox.game;
         const startSignature = this.signatureOf(game);
+        const startEpicActions = this.epicActionsLeft(game);
         const maxLines = maxLinesPerNode[Math.min(depth, maxLinesPerNode.length - 1)];
         const leaves: ILeaf[] = [];
         const actorId = partnerId ?? holderId;
@@ -855,9 +856,12 @@ export class BotSearch {
                 const lineIsOver = game.isEnded || game.currentPhase !== PhaseName.Action || atActionWindow;
 
                 if (steps.length > lead.length && lineIsOver) {
-                    // an action that was called off part-way has done nothing: not a line worth keeping
-                    const calledOff = atActionWindow && waitingOn.id === actorId && this.signatureOf(game) === startSignature;
-                    if (!calledOff) {
+                    // an action that was called off part-way has done nothing: not a line worth keeping. Nor is a base's
+                    // Epic Action used with nothing to show for it (no card chosen): it is gone for the rest of the game
+                    const boardUnchanged = this.signatureOf(game) === startSignature;
+                    const calledOff = atActionWindow && waitingOn.id === actorId && boardUnchanged;
+                    const epicActionWasted = boardUnchanged && this.epicActionsLeft(game) < startEpicActions;
+                    if (!calledOff && !epicActionWasted) {
                         this.linesTried++;
                         const exposure = depth === 0 && !game.isEnded ? this.evaluator.exposedAttackValue(game, this.sandbox.me, this.settings.removalThreats ?? null) : 0;
                         const staticScores = this.scoresOf(game);
@@ -1073,6 +1077,11 @@ export class BotSearch {
     private promptFingerprint(player: Player): string {
         const state = player.promptState;
         return `${state.promptUuid}|${(state.selectedCards ?? []).length}|${state.selectableCards.length}|${state.buttons.length}`;
+    }
+
+    /** How many players still have their base's Epic Action to use. */
+    private epicActionsLeft(game: Game): number {
+        return game.getPlayers().filter((player) => this.evaluator.hasEpicActionLeft(player)).length;
     }
 
     /** A summary of the board that changes whenever an action has really done something. */
