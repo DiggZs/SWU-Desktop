@@ -17,8 +17,10 @@ describe('AI player with a unit that does not ready at the regroup phase', funct
             const builder = new GameStateBuilder();
             tools = { builder, cardDataGetter: builder.cardDataGetter };
 
+            // time enough to look as deep as Hard looks: with the 4 seconds of a real game the look ahead below is cut
+            // short on a busy machine (it takes about that long here), and what it finds then depends on the clock
             savedBudget = process.env.BOT_SEARCH_MS;
-            process.env.BOT_SEARCH_MS = '4000';
+            process.env.BOT_SEARCH_MS = '20000';
         });
 
         afterAll(function () {
@@ -125,8 +127,11 @@ describe('AI player with a unit that does not ready at the regroup phase', funct
             const rampart = (bot.getArenaUnits() as any[]).find((unit) => unit.internalName === 'rampart#enjoy-the-exit');
             expect(rampart.getPower()).toBe(3);
 
-            // the round, until Kylo Ren has given his token: the AI player looks ahead, its opponent plays by rule of thumb
-            const brain = new BotBrain(BotDifficulty.Hard);
+            // the round, until Kylo Ren has given his token: the AI player looks ahead, its opponent plays by rule of thumb.
+            // What it pictures in the opponent's hand is dealt the same way every run: dealt at random, a hand now and
+            // then has the opponent play Kylo's TIE Silencer (4/4) next, and against that the token is better on the
+            // shielded Patroller, which then defeats it
+            const brain = new BotBrain(BotDifficulty.Hard, () => 0.5);
             const opponentBrain = new BotBrain(BotDifficulty.Normal, () => 0.5, { search: false });
             for (let commands = 0; commands < 60 && game.currentPhase === 'action'; commands++) {
                 const botActs = BotBrain.needsToAct(game, bot);
