@@ -6,7 +6,7 @@
 // What the app keeps (decks, settings, the name you play under) lives in the app's own folder, in .app-data, never in
 // a browser's profile. Links to other sites open in your normal browser.
 
-const { app, BrowserWindow, protocol, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, protocol, screen, session, shell } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -69,6 +69,27 @@ function openExternally(url) {
     if (/^https?:\/\//i.test(url)) {
         shell.openExternal(url).catch(() => undefined);
     }
+}
+
+/**
+ * The right-click menu of a text field (a deck link box, a search box, the chat): Cut, Copy, Paste and Select all. A
+ * browser brings this menu itself; this window has only what is made here. Anywhere else a right-click opens no menu,
+ * as before, so the game table keeps its own right-click.
+ */
+function showTextFieldMenu(contents, params) {
+    if (!params.isEditable) {
+        return;
+    }
+    const can = params.editFlags;
+    // the keys are shown beside each entry; they work in the field already, so the menu does not take them over
+    const entry = (label, key, enabled, click) => ({ label, accelerator: `CmdOrCtrl+${key}`, registerAccelerator: false, enabled, click });
+    Menu.buildFromTemplate([
+        entry('Cut', 'X', can.canCut, () => contents.cut()),
+        entry('Copy', 'C', can.canCopy, () => contents.copy()),
+        entry('Paste', 'V', can.canPaste, () => contents.paste()),
+        { type: 'separator' },
+        entry('Select all', 'A', can.canSelectAll, () => contents.selectAll()),
+    ]).popup({ window: BrowserWindow.fromWebContents(contents) ?? undefined });
 }
 
 function createWindow() {
@@ -208,6 +229,10 @@ if (!app.requestSingleInstanceLock()) {
             }
             mainWindow.focus();
         }
+    });
+    // every window the app opens, not only the first
+    app.on('web-contents-created', (event, contents) => {
+        contents.on('context-menu', (menuEvent, params) => showTextFieldMenu(contents, params));
     });
     app.whenReady().then(async () => {
         limitPermissions();
