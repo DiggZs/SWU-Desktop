@@ -1,7 +1,7 @@
 import type { Game } from '../../game/core/Game';
 import type { Player } from '../../game/core/Player';
 import type { Card } from '../../game/core/card/Card';
-import { PhaseName } from '../../game/core/Constants';
+import { PhaseName, ZoneName } from '../../game/core/Constants';
 import { PromptType } from '../../game/core/gameSteps/PromptInterfaces';
 import type { IButton } from '../../game/core/gameSteps/PromptInterfaces';
 import { GameCommand } from '../SocketCommands';
@@ -65,7 +65,6 @@ export interface IBotSearchSettings {
 
     /** See {@link BotEvaluator.lastingEffects}; on unless set to false. */
     lastingEffects?: boolean;
-
 }
 
 /** Plays a line on by rule of thumb, to the end of the round. */
@@ -137,6 +136,12 @@ export interface IRootLine {
      * kinds cannot be weighed against each other: a line that was not looked into may be one the opponent wins from.
      */
     lookedInto: boolean;
+
+    /**
+     * Whether the score is still that of the first look (the round played out by rule of thumb from the first action),
+     * while the look went on deeper from other first actions: it was not among the few that looked best then.
+     */
+    firstLookOnly: boolean;
 }
 
 enum LeafKind {
@@ -199,6 +204,29 @@ const defaultBeamWidth = 2;
 
 /** How many of the AI player's own first actions are played out to the end of the round, at least. */
 const rootPlayoutWidth = 8;
+
+/**
+ * In a lost position, each kind of first action that still loses is scored within a band of its own this wide, above a
+ * game lost outright (see {@link BotSearch.lastStand}). Three of them stay below what {@link BotEvaluator.isLostNow} takes
+ * for a loss, so such a score still reads as one.
+ */
+const lastStandBand = 80;
+
+/** What a round that ends won counts for within such a band: more than any position that is not decided. */
+const lastStandWin = 1000;
+
+/** How a first action of a lost position stands once the opponent has replied to it (see {@link BotSearch.lastStand}), worst first. */
+enum LastStandKind {
+
+    /** A reply wins, and the game is lost by the end of the round even when the opponent does not find it. */
+    LostEitherWay = 0,
+
+    /** A reply wins, but the round is got through when the opponent does not find it. */
+    HoldsIfMissed = 1,
+
+    /** No reply wins at once, but the game is lost by the end of the round as it is played out. */
+    LostLater = 2,
+}
 
 /** A line that is played out stops after this many answers, wherever the round then stands. */
 const maxPlayoutCommands = 160;
@@ -292,6 +320,12 @@ export class BotSearch {
         this.sandbox.game.setSnapshotCapture(false);
         try {
             ({ best, depthReached, rootLines } = this.deepen(rootMark, picks));
+            if (best && depthReached > 1 && BotEvaluator.isLostNow(best.scores[this.meIndex])) {
+                best = this.lastStand(rootMark, rootLines) ?? best;
+            }
+            if (best) {
+                best = this.actRatherThanPass(best, rootLines);
+            }
         } finally {
             this.sandbox.game.setSnapshotCapture(true);
         }
@@ -343,6 +377,12 @@ export class BotSearch {
                 rootLines = this.rootLinesOfLook();
             }
 
+            // Lost to the opponent's reply, whatever the first action: a deeper look goes on from the same first actions
+            // and finds the same, so what time is left goes to telling them apart (see lastStand)
+            if (best && depthLimit > 1 && BotEvaluator.isLostNow(best.scores[this.meIndex])) {
+                break;
+            }
+
             // no line goes on any further, or there is no time for another look (it takes at least as long as the last)
             const now = Date.now();
             if (!this.couldGoDeeper || this.ranOutOfTime || this.deadline - now < now - lookStartedAt) {
@@ -357,8 +397,172 @@ export class BotSearch {
         return (this.linesByPath.get('') ?? []).map((leaf) => {
             const scores = this.lookRootScores.get(leaf.id) ?? leaf.playedOutScores ?? leaf.staticScores;
             const lookedInto = this.lookRootScores.has(leaf.id) || leaf.playedOutScores != null || leaf.kind !== LeafKind.NextAction;
-            return { steps: leaf.steps, score: scores[this.meIndex], lookedInto };
+            const firstLookOnly = this.depthLimit > 1 && leaf.kind === LeafKind.NextAction && leaf.playedOutScores != null && !this.lookRootScores.has(leaf.id);
+            return { steps: leaf.steps, score: scores[this.meIndex], lookedInto, firstLookOnly };
         });
+    }
+
+    /**
+     * A pass that comes to the same as an action is not the same: the look took the opponent to go on acting, after
+     * which the action is still there to take, but an opponent who passes as well ends the round with it not taken.
+     * So when the best line is a pass, an action the look found as good (see {@link BotSearch.sameScore}) is taken
+     * instead: the best of them.
+     */
+    private actRatherThanPass(best: INodeResult, rootLines: IRootLine[]): INodeResult {
+        if (!best.steps || !BotSearch.isPass(best.steps)) {
+            return best;
+        }
+        const bestScore = best.scores[this.meIndex];
+        const action = rootLines
+            .filter((line) => line.lookedInto && !line.firstLookOnly && !BotSearch.isPass(line.steps) && BotSearch.sameScore(line.score, bestScore))
+            .sort((a, b) => b.score - a.score)[0];
+        if (!action) {
+            return best;
+        }
+        const scores = [...best.scores];
+        scores[this.meIndex] = action.score;
+        return { scores, steps: action.steps };
+    }
+
+    /** Whether a line is a plain pass (after leaving the action to a teammate, if it does): the round goes on without the action. */
+    public static isPass(steps: IPlanStep[]): boolean {
+        return steps.find((step) => step.buttonArg !== handoffButton)?.buttonArg === 'pass';
+    }
+
+    /** Whether two scores of first actions are the same for the purpose of choosing between them: as far as the AI review shows them. */
+    public static sameScore(a: number, b: number): boolean {
+        return Math.abs(a - b) < 0.05;
+    }
+
+    /**
+     * A look that found the game lost to the opponent's reply, whatever the AI player does, has scored every first
+     * action it looked into alike, and would take the one with least left to lose: ending its round. But a game is only
+     * lost once the opponent has found the reply that wins it, and they may not: they miss it, or do not hold the card
+     * (the copy of the game pictures what the AI player cannot see of theirs). And the look went on only from the few
+     * first actions that looked best: one of the others may not lose.
+     *
+     * So every first action is weighed here by what it leaves the AI player with if the opponent does not win on the
+     * spot: their replies that win are set aside, and of the rest they are taken to make the one that is best for
+     * them, judged like any reply at the edge of a look (the round played out from it by rule of thumb, where lines
+     * are played out, and the position it leaves otherwise). The replies the look did not find are worked out now,
+     * for as long as there is time; a first action there was no time for is not weighed.
+     *
+     * From best to worst, a first action then is one that
+     * - no reply wins against, and that holds to the end of the round: scored as the look scores any line;
+     * - no reply wins against at once, but that is lost by the end of the round as played out (the AI player gets
+     *   another action first, and looks again before it);
+     * - a reply wins against, but that gets through the round if the opponent does not find it: by where the round
+     *   then ends (a win of its own first);
+     * - a reply wins against, and that is lost by the end of the round all the same: by the position right after the
+     *   opponent's best other reply, as is the second kind.
+     * Ending the round is a first action like any other in this: neither kept for last nor preferred.
+     *
+     * Gives the scores to `rootLines` and returns the best line, if any is left.
+     */
+    private lastStand(rootMark: number, rootLines: IRootLine[]): INodeResult | null {
+        const leaves = this.linesByPath.get('') ?? [];
+        if (this.freeForAll || leaves.length !== rootLines.length) {
+            return null;
+        }
+        const me = this.sandbox.me;
+        const repliesKnown = (leaf: ILeaf) => this.linesByPath.has(`/${leaf.id}`);
+        const positionOf = (leaf: ILeaf) => leaf.staticScores[this.meIndex] + leaf.exposure;
+
+        // There may not be time for every one. Those the look went on from come first (their replies are known), then
+        // the others by the position each leaves, but every card's best way of acting before any card's second: the
+        // ways of choosing one card's targets are many, and mostly come to the same.
+        const byPosition = leaves.map((_leaf, index) => index).sort((a, b) => positionOf(leaves[b]) - positionOf(leaves[a]));
+        const waysSeen = new Map<string, number>();
+        const wayOf = new Map<number, number>();
+        for (const index of byPosition) {
+            const first = leaves[index].steps.find((step) => step.buttonArg !== handoffButton);
+            const action = `${first?.playerId}:${first?.cardUuid ?? first?.buttonArg}`;
+            wayOf.set(index, waysSeen.get(action) ?? 0);
+            waysSeen.set(action, wayOf.get(index) + 1);
+        }
+        const order = [...byPosition].sort((a, b) => (Number(repliesKnown(leaves[b])) - Number(repliesKnown(leaves[a]))) || (wayOf.get(a) - wayOf.get(b)));
+        for (const index of order) {
+            const leaf = leaves[index];
+            const line = rootLines[index];
+            const answeredByOpponent = leaf.kind === LeafKind.NextAction && leaf.nextActorId != null &&
+              leaf.nextActorId !== me.id && leaf.nextActorId !== me.teammate?.id;
+            if (!answeredByOpponent) {
+                continue;
+            }
+
+            const score = this.lastStandScore(rootMark, leaf);
+            line.lookedInto = score != null;
+            if (score != null) {
+                line.score = score;
+                line.firstLookOnly = false;
+            }
+            if (process.env.BOT_SEARCH_DEBUG === 'true') {
+                // eslint-disable-next-line no-console
+                console.log(`last stand ${score?.toFixed(1) ?? 'no time'}: ${this.nameOfAction(leaf.steps)}`);
+            }
+        }
+
+        let best: number | null = null;
+        rootLines.forEach((line, index) => {
+            if (line.lookedInto && (best == null || line.score > rootLines[best].score)) {
+                best = index;
+            }
+        });
+        if (best == null) {
+            return null;
+        }
+        const scores = this.sandbox.game.getPlayers().map(() => 0);
+        scores[this.meIndex] = rootLines[best].score;
+        return { scores, steps: rootLines[best].steps };
+    }
+
+    /**
+     * What `leaf`, a first action of the AI player's that an opponent replies to, comes to in a lost position (see
+     * {@link lastStand}). Null when there was no time to find out.
+     */
+    private lastStandScore(rootMark: number, leaf: ILeaf): number | null {
+        if (this.timeIsUp() || !this.sandbox.rewind(rootMark) || !this.replayToLookFurther(leaf.steps)) {
+            return null;
+        }
+        const mark = this.sandbox.mark();
+        this.ranOutOfTime = false;
+        const replies = this.linesAt(mark, leaf.nextActorId, 1, `/${leaf.id}`);
+        if (this.ranOutOfTime) {
+            return null;
+        }
+
+        const others = replies.filter((reply) => !(reply.kind === LeafKind.GameOver && BotEvaluator.isLostNow(reply.staticScores[this.meIndex])));
+        if (others.length === 0) {
+            // nothing but replies that win: as good as lost outright
+            return -BotEvaluator.win;
+        }
+        const winIsThere = others.length < replies.length;
+
+        // their best other reply: where lines are played out, by where the round ends (of two that end alike, the one
+        // that looked better for them to start with: the order they are in)
+        others.sort((a, b) => this.valueFor(b.staticScores, leaf.nextActorId) - this.valueFor(a.staticScores, leaf.nextActorId));
+        if (this.playout) {
+            this.playOutEdge(mark, others, leaf.nextActorId, 1);
+            if (this.ranOutOfTime) {
+                return null;
+            }
+        }
+        const reply = others[0];
+        const roundEnd = (reply.playedOutScores ?? reply.staticScores)[this.meIndex];
+        const lostLater = BotEvaluator.isLostNow(roundEnd);
+        if (!winIsThere && !lostLater) {
+            return roundEnd - leaf.exposure;
+        }
+
+        const kind = !winIsThere ? LastStandKind.LostLater : (lostLater ? LastStandKind.LostEitherWay : LastStandKind.HoldsIfMissed);
+        // a round that ends decided says no more than that: such lines are told apart by the position right after the
+        // reply (two attacks that each leave a win for the next action: the one that leaves the opponent's base lower)
+        const wonLater = BotEvaluator.isWon(roundEnd);
+        const position = Math.max(-lastStandBand, Math.min(lastStandBand, BotEvaluator.positionPart(reply.staticScores[this.meIndex])));
+        const value = lostLater ? position : (wonLater ? lastStandWin + position : roundEnd);
+        // within its band, by that value: squeezed into the band's width, whatever its size
+        const half = lastStandBand / 2;
+        return -BotEvaluator.win + (lastStandBand * kind) + half + ((half * value) / (half + Math.abs(value)));
     }
 
     /** What a line's action is, in a few words: the card it starts with (after leaving the action to a teammate, if it does). */
@@ -428,25 +632,8 @@ export class BotSearch {
         this.depthSeen = Math.max(this.depthSeen, depth + 1);
 
         // an earlier, shallower look has usually been here already
-        let leaves = this.linesByPath.get(path);
-        const isNew = leaves == null;
-        if (!leaves) {
-            const game = this.sandbox.game;
-            const actor = game.getPlayerById(actorId);
-            const partner = actor ? this.handoffPartnerOf(game, actor, depth) : null;
-
-            leaves = this.expand(mark, actorId, depth, null);
-            if (partner && !this.ranOutOfTime && this.sandbox.rewind(mark)) {
-                // the same action, taken by the teammate instead
-                leaves.push(...this.expand(mark, actorId, depth, partner.id));
-            }
-
-            // either member of a team picks for the team, so the lines of both are ranked as the actor's own
-            leaves.sort((a, b) => this.valueFor(b.staticScores, actorId) - this.valueFor(a.staticScores, actorId));
-            if (!this.ranOutOfTime) {
-                this.linesByPath.set(path, leaves);
-            }
-        }
+        const isNew = !this.linesByPath.has(path);
+        const leaves = this.linesAt(mark, actorId, depth, path);
         if (leaves.length === 0) {
             const scores = this.sandbox.rewind(mark) ? this.scoresOf(this.sandbox.game) : this.sandbox.game.getPlayers().map(() => 0);
             return { scores, steps: null };
@@ -491,6 +678,34 @@ export class BotSearch {
             }
         }
         return best ?? { scores: leaves[0].staticScores, steps: leaves[0].steps };
+    }
+
+    /**
+     * The lines from the position at `mark`, where `actorId` is to act, best for them first by the position each leaves:
+     * as an earlier look found them, or worked out now (and kept, unless time ran out on the way). The sandbox must stand
+     * at `mark` when this is called. `path` names the position by the way to it from the start.
+     */
+    private linesAt(mark: number, actorId: string, depth: number, path: string): ILeaf[] {
+        const found = this.linesByPath.get(path);
+        if (found) {
+            return found;
+        }
+        const game = this.sandbox.game;
+        const actor = game.getPlayerById(actorId);
+        const partner = actor ? this.handoffPartnerOf(game, actor, depth) : null;
+
+        const leaves = this.expand(mark, actorId, depth, null);
+        if (partner && !this.ranOutOfTime && this.sandbox.rewind(mark)) {
+            // the same action, taken by the teammate instead
+            leaves.push(...this.expand(mark, actorId, depth, partner.id));
+        }
+
+        // either member of a team picks for the team, so the lines of both are ranked as the actor's own
+        leaves.sort((a, b) => this.valueFor(b.staticScores, actorId) - this.valueFor(a.staticScores, actorId));
+        if (!this.ranOutOfTime) {
+            this.linesByPath.set(path, leaves);
+        }
+        return leaves;
     }
 
     /**
@@ -720,7 +935,12 @@ export class BotSearch {
         // another player's choice in the middle of the action, and prompts with too many answers to try each: one answer
         const isSimpleChoice = state.distributeAmongTargets == null && state.displayCards.length === 0 && state.selectNumber == null &&
           state.dropdownListOptions.length === 0 && state.promptType !== PromptType.Resource && (state.selectedCards ?? []).length === 0;
-        if (!isActor || !isSimpleChoice) {
+        // so is the card to give up from their own hand: a position tells the cards of a hand apart by their cost only,
+        // and the rule of thumb knows which of them the resources still ready can pay for
+        const selectable = state.selectableCards as Card[];
+        const isDiscardFromHand = (/discard/i).test(String(state.menuTitle ?? '')) &&
+          selectable.length > 1 && selectable.every((card) => card.controller === player && card.zoneName === ZoneName.Hand);
+        if (!isActor || !isSimpleChoice || isDiscardFromHand) {
             return this.advisor(game, player) ? [advice] : [];
         }
 

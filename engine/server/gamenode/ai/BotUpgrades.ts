@@ -102,7 +102,34 @@ function isUpgradeCard(card: Card): boolean {
     }
 }
 
+/**
+ * A unit that makes more of the upgrades it carries than their stats, by its own text: "for each upgrade on him" (Axe
+ * Woves), "When you play an upgrade on this unit" (Gar Saxon, General Grievous), "While this unit is upgraded" (Zam Wesell).
+ */
+const paysOffOnUpgradesPattern = /\bupgrades? on (?:this unit|him|her|it|them)\b|\bwhile (?:this unit|he|she|it|they) (?:is|are) upgraded\b/i;
+
+/** Whether a unit's text makes more of its upgrades, by card; worked out once per card. */
+const paysOffByCard = new Map<string, boolean>();
+
 export const BotUpgrades = {
+
+    /** An upgrade made for a unit of one's own: an upgrade card that does not belong on an enemy unit. */
+    isOwnUnitUpgrade(card: Card): boolean {
+        return isUpgradeCard(card) && !BotUpgrades.isHarmfulUpgrade(card);
+    },
+
+    /** Whether a unit gets more out of an upgrade than the upgrade's own stats and abilities, as its text says. */
+    paysOffOnUpgrades(unit: Card): boolean {
+        const key = keyOf(unit);
+        let paysOff = key ? paysOffByCard.get(key) : undefined;
+        if (paysOff == null) {
+            paysOff = !isUpgradeCard(unit) && paysOffOnUpgradesPattern.test(printedTextOf(unit));
+            if (key) {
+                paysOffByCard.set(key, paysOff);
+            }
+        }
+        return paysOff;
+    },
 
     /** Whether an upgrade belongs on an enemy unit: its text hurts the unit carrying it, or its stats are negative. */
     isHarmfulUpgrade(card: Card): boolean {

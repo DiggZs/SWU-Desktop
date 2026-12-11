@@ -68,5 +68,116 @@ describe('AI player passes a "may" ability it would only turn against itself', f
             expect(context.wampa).toHaveExactUpgradeNames([]);
             expect(context.player2).toBeActivePlayer();
         });
+
+        /** The rules of thumb answer every prompt in front of player 1 until it is back at its action, or its turn is over. */
+        const answerPrompts = (context: any) => {
+            const player = context.player1Object;
+            const brain = new BotBrain(BotDifficulty.Hard, () => 0.5);
+            for (let i = 0; i < 6 && BotBrain.needsToAct(context.game, player) && player.promptState.promptType !== 'actionWindow'; i++) {
+                const [name, ...args] = brain.chooseCommand(context.game, player) as string[];
+                context.game[name](player.id, ...args);
+                context.game.continue();
+            }
+        };
+
+        // A penalty that reads like a gift: Huyang's On Attack, "you may give an upgraded unit -4/-0 for this phase".
+        // Game 7b0a4bdd, position 219: the AI player's Huyang, carrying Chewbacca's Bowcaster, was the only upgraded
+        // unit as it attacked Obi-Wan Kenobi, and it took the -4/-0 itself.
+        const huyangAttacks = async (enemyUnits: any[], autoSingleTarget: boolean) => {
+            await contextRef.setupTestAsync({
+                phase: 'action',
+                player1: {
+                    leader: 'chewbacca#relentless-rebel',
+                    base: 'kachirho',
+                    groundArena: [{ card: 'huyang#your-aptitude-falls-short', upgrades: ['chewbaccas-bowcaster#handcrafted-tradition'] }],
+                    autoSingleTarget,
+                },
+                player2: { groundArena: enemyUnits },
+            });
+            const { context } = contextRef;
+            const power = context.huyang.getPower();
+
+            context.player1.clickCard(context.huyang);
+            context.player1.clickCard(context.obiwanKenobi);
+            answerPrompts(context);
+            return { context, power };
+        };
+
+        it('does not give its own attacking unit a stat penalty', async function () {
+            const { context, power } = await huyangAttacks(['gungi#finding-himself', 'obiwan-kenobi#protective-padawan'], false);
+            expect(context.huyang.getPower()).toBe(power);
+            expect(context.player2).toBeActivePlayer();
+        });
+
+        it('does not give its own attacking unit a stat penalty when asked "You may trigger this ability"', async function () {
+            const { context, power } = await huyangAttacks(['gungi#finding-himself', 'obiwan-kenobi#protective-padawan'], true);
+            expect(context.huyang.getPower()).toBe(power);
+            expect(context.player2).toBeActivePlayer();
+        });
+
+        it('gives the stat penalty to an enemy unit when one can take it', async function () {
+            const { context, power } = await huyangAttacks([{ card: 'gungi#finding-himself', upgrades: ['experience'] }, 'obiwan-kenobi#protective-padawan'], false);
+            expect(context.huyang.getPower()).toBe(power);
+            expect(context.gungi.getPower()).toBe(0);
+            expect(context.player2).toBeActivePlayer();
+        });
+
+        // In a real game the bot remembers what it answered a prompt with, and answers something else when asked again
+        // (the first answer was refused). A look ahead asks about each prompt more than once, and used to play its lines
+        // with the second answer: here the weaker enemy unit, then no unit at all.
+        it('answers a prompt the same way however often a look ahead asks', async function () {
+            await contextRef.setupTestAsync({
+                phase: 'action',
+                player1: { groundArena: [{ card: 'huyang#your-aptitude-falls-short', upgrades: ['chewbaccas-bowcaster#handcrafted-tradition'] }], autoSingleTarget: false },
+                player2: { groundArena: [{ card: 'gungi#finding-himself', upgrades: ['experience'] }, { card: 'wampa', upgrades: ['experience'] }] },
+            });
+            const { context } = contextRef;
+            context.player1.clickCard(context.huyang);
+            context.player1.clickCard(context.gungi);
+
+            const advisor = new BotBrain(BotDifficulty.Hard, () => 0.5, { search: false });
+            const first = advisor.adviseAfresh(context.game, context.player1Object);
+            expect(first).toEqual(['cardClicked', context.wampa.uuid]);
+            expect(advisor.adviseAfresh(context.game, context.player1Object)).toEqual(first);
+            expect(advisor.adviseAfresh(context.game, context.player1Object)).toEqual(first);
+
+            context.ignoreUnresolvedActionPhasePrompts = true;
+        });
+
+        // An ability with two targets says in each prompt which one it is choosing: Mislead gives one unit a Shield
+        // token and another -3/-0
+        it('gives each of the two effects of an event to the side it is meant for', async function () {
+            await contextRef.setupTestAsync({
+                phase: 'action',
+                player1: { hand: ['mislead'], groundArena: ['wampa'], autoSingleTarget: false },
+                player2: { groundArena: ['atst'] },
+            });
+            const { context } = contextRef;
+
+            context.player1.clickCard(context.mislead);
+            answerPrompts(context);
+
+            expect(context.wampa).toHaveExactUpgradeNames(['shield']);
+            expect(context.wampa.getPower()).toBe(4);
+            expect(context.atst).toHaveExactUpgradeNames([]);
+            expect(context.atst.getPower()).toBe(3);
+        });
+
+        // "Heal 2 damage" names damage and deals none
+        it('heals its own unit, not an enemy unit', async function () {
+            await contextRef.setupTestAsync({
+                phase: 'action',
+                player1: { groundArena: ['21b-surgical-droid', { card: 'wampa', damage: 3 }], autoSingleTarget: false },
+                player2: { groundArena: [{ card: 'atst', damage: 4 }] },
+            });
+            const { context } = contextRef;
+
+            context.player1.clickCard(context.player1.findCardByName('21b-surgical-droid'));
+            context.player1.clickCard(context.p2Base);
+            answerPrompts(context);
+
+            expect(context.wampa.damage).toBe(1);
+            expect(context.atst.damage).toBe(4);
+        });
     });
 });

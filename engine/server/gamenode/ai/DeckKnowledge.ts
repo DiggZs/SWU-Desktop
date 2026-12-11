@@ -1,12 +1,30 @@
 import type { Player } from '../../game/core/Player';
 import type { Card } from '../../game/core/card/Card';
+import { BotDiscounts } from './BotDiscounts';
 import { BotSandbox } from './BotSandbox';
+import { BotUpgrades } from './BotUpgrades';
 
 /** A card as an opening hand is rated: what it costs, and whether it is a unit. */
 export interface IOpeningCard {
     cost: number;
     isUnit: boolean;
 }
+
+/** What a player's leader and deck make of the upgrades meant for their own units (see {@link DeckKnowledge.keepValue}). */
+export interface IUpgradePlan {
+
+    /** How many resources less an upgrade costs when their leader plays it from their hand, while it can. */
+    leaderDiscount: number;
+
+    /** The share of the units they have still to play (in hand and deck) that make more of an upgrade than it gives by itself. */
+    payoffUnits: number;
+}
+
+/**
+ * A leader's action that plays an upgrade from hand for less, in the words of its title: "Play an upgrade from your
+ * hand on a friendly non-Vehicle unit. It costs 1 resource less." (Lama Su).
+ */
+const leaderPlaysUpgradeForLess = /\bplay an upgrade from your hand\b[^.]*\.\s*It costs (?:\{resource:)?(\d+)\}?(?: resources?)? less\b/i;
 
 /**
  * What a player knows about their own deck: which cards are still in it (they built it, and have seen everything that
@@ -20,10 +38,76 @@ export class DeckKnowledge {
     private readonly hand: Card[];
     private readonly resourceCount: number;
 
+    /** How many resources each of the player's leaders needs to deploy, of those that have not deployed yet. */
+    private readonly leaderDeployCosts: number[];
+
+    /** What the player's leader and deck make of upgrades. */
+    private readonly upgradePlan: IUpgradePlan;
+
+    /** How many resources less than printed the player's own leader and units make a card in their hand cost (see {@link BotDiscounts}). */
+    private readonly discountOf: (card: Card) => number;
+
     public constructor(player: Player) {
         this.deck = (player.deckZone.cards as Card[]).slice();
         this.hand = (player.handZone.cards as Card[]).slice();
         this.resourceCount = DeckKnowledge.numberFrom(() => player.resources.length, 0);
+        this.leaderDeployCosts = DeckKnowledge.deployCostsOf(player);
+        this.upgradePlan = DeckKnowledge.upgradePlanOf(player, [...this.hand, ...this.deck]);
+        this.discountOf = DeckKnowledge.discountsOf(player);
+    }
+
+    /** What `player`'s leader and units take off the cost of a card in their hand, worked out once for each card. */
+    private static discountsOf(player: Player): (card: Card) => number {
+        const known = new Map<Card, number>();
+        return (card) => {
+            if (!known.has(card)) {
+                known.set(card, BotDiscounts.plannedDiscount(player, card));
+            }
+            return known.get(card);
+        };
+    }
+
+    /**
+     * What `player`'s leader and the cards they have still to play (`cards`: their hand and deck) make of upgrades: a
+     * leader whose action plays one from hand for less (while it has that action: on its leader side), and the units
+     * that pay off on the upgrades they carry.
+     */
+    private static upgradePlanOf(player: Player, cards: Card[]): IUpgradePlan {
+        const plan: IUpgradePlan = { leaderDiscount: 0, payoffUnits: 0 };
+        try {
+            for (const leader of player.getAllDeckLeaders() as unknown as { deployed?: boolean; getActionAbilities: () => { getTitle?: () => string; title?: string }[] }[]) {
+                if (leader.deployed === true) {
+                    continue;
+                }
+                for (const ability of leader.getActionAbilities()) {
+                    const discount = Number(leaderPlaysUpgradeForLess.exec(String(ability.getTitle?.() ?? ability.title ?? ''))?.[1] ?? 0);
+                    plan.leaderDiscount = Math.max(plan.leaderDiscount, discount);
+                }
+            }
+            const units = cards.filter((card) => card.isUnit());
+            if (units.length > 0) {
+                plan.payoffUnits = units.filter((unit) => BotUpgrades.paysOffOnUpgrades(unit)).length / units.length;
+            }
+        } catch {
+            // a deck it cannot read is one it makes no plans for
+        }
+        return plan;
+    }
+
+    /**
+     * The resources each leader of `player` still to be deployed needs for it. A leader deploys once a game: one that
+     * is deployed, or was and has been defeated, needs none. Nor does a leader that never deploys.
+     */
+    private static deployCostsOf(player: Player): number[] {
+        try {
+            type Leader = Card & { isDeployableLeader?: () => boolean; deployed?: boolean; getSummary: (viewer: Player) => { epicDeployActionSpent?: boolean } };
+            return (player.getAllDeckLeaders() as unknown as Leader[])
+                .filter((leader) => leader.isDeployableLeader?.() === true && leader.deployed !== true && leader.getSummary(player).epicDeployActionSpent !== true)
+                .map((leader) => DeckKnowledge.costOf(leader))
+                .filter((cost) => cost > 0);
+        } catch {
+            return [];
+        }
     }
 
     public static costOf(card: Card): number {
@@ -61,7 +145,9 @@ export class DeckKnowledge {
     private static readonly extraResourceRounds = 2;
 
     /**
-     * Whether one more resource is worth a card from hand. It is while the hand, or what the deck is likely to deal over
+     * Whether one more resource is worth a card from hand. It is while a leader still to be deployed needs more
+     * resources than are down (a leader is the strongest card of most decks, and deploying it costs no card and no
+     * resource to pay). It is while the hand, or what the deck is likely to deal over
      * the next two rounds, holds cards that cost more than the resources already down, or while two cards in hand could
      * be played in one round with it. Past that, as long as it lets the rest of the hand play more in one round (a big
      * unit and an event, two units) and the card it costs is one the hand would miss little (a cheap card late in the
@@ -70,6 +156,12 @@ export class DeckKnowledge {
     public wantsAnotherResource(handAfterChoosing: Card[]): boolean {
         const resources = this.resourceCount;
         if (resources < 4) {
+            return true;
+        }
+
+        // a leader waits for its resources; the last card in hand goes down only for the one that deploys it next round
+        const short = this.leaderDeployCosts.filter((cost) => cost > resources).map((cost) => cost - resources);
+        if (short.length > 0 && (handAfterChoosing.length > 1 || short.includes(1))) {
             return true;
         }
         if (handAfterChoosing.length <= 1) {
@@ -117,19 +209,41 @@ export class DeckKnowledge {
     /**
      * How much the hand would miss `card` if it were put down as a resource: little for a card that cannot be played for
      * rounds yet, for a spare copy, or for a cheap card late in the game; a lot for the play of the coming round.
+     *
+     * An upgrade for the player's own units is rated by what their leader and deck make of it: one the leader plays
+     * for less is in play that much sooner, and in a deck whose units pay off on their upgrades it is worth more than
+     * it costs, by the share of the units still to come that do.
+     *
+     * A card that the player's own deck plays for less than it says (a leader whose action or unit side takes
+     * resources off it, a unit in play whose attacks do) waits for what it will cost them, not for its printed cost:
+     * the dearest cards of such a deck are the ones it is built to reach. And a unit whose attacks save resources is
+     * worth more to the hand than its cost says.
      */
     public keepValue(card: Card, hand: Card[]): number {
-        return DeckKnowledge.keepValueAt(card, hand, this.resourceCount, this.deck);
+        return DeckKnowledge.keepValueAt(card, hand, this.resourceCount, this.deck, this.upgradePlan, this.discountOf);
     }
 
-    /** {@link keepValue} for a player with `resourceCount` resources down and the cards `deck` still to draw from. */
-    private static keepValueAt(card: Card, hand: Card[], resourceCount: number, deck: Card[]): number {
-        const cost = DeckKnowledge.costOf(card);
+    /**
+     * {@link keepValue} for a player with `resourceCount` resources down and the cards `deck` still to draw from. Without
+     * `upgradePlan` an upgrade is rated like any other card.
+     */
+    private static keepValueAt(
+        card: Card, hand: Card[], resourceCount: number, deck: Card[], upgradePlan: IUpgradePlan | null = null, discountOf: ((card: Card) => number) | null = null
+    ): number {
+        const printedCost = DeckKnowledge.costOf(card);
+        const plannedUpgrade = upgradePlan != null && BotUpgrades.isOwnUnitUpgrade(card) ? upgradePlan : null;
+        // what it takes to get the card into play, which is what it waits for
+        const cost = Math.max(0, printedCost - Math.max(plannedUpgrade?.leaderDiscount ?? 0, discountOf?.(card) ?? 0));
         const resourcesNextRound = resourceCount + 1;
 
         // a card is worth roughly what it costs, and less for every round it has to wait
         const roundsToWait = Math.max(0, cost - resourcesNextRound);
-        let value = (1 + cost) * Math.pow(0.55, roundsToWait);
+        let value = (1 + printedCost) * (1 + (plannedUpgrade?.payoffUnits ?? 0)) * Math.pow(0.55, roundsToWait);
+
+        // a unit whose attacks save resources is where what the deck plays ahead of its resources starts
+        if (discountOf != null) {
+            value += BotDiscounts.engineWorth(card);
+        }
 
         // the card that uses next round's resources exactly is the one to hold on to
         if (cost === resourcesNextRound || cost === resourcesNextRound - 1) {
@@ -164,9 +278,12 @@ export class DeckKnowledge {
      * resources was the opponent's choice, made a round at a time: from the 6 cards of the opening hand (2 resources)
      * and 2 more cards each round after (1 resource), they put down the card they would miss least with the resources
      * they had then ({@link keepValue}, with some leeway: people do not all choose alike). What is left is the hand,
-     * which so leans to the cards that fit their curve, as the expensive ones and spare copies go down early.
+     * which so leans to the cards that fit their curve, as the expensive ones and spare copies go down early. What
+     * their own leader and units take off a card counts for them as it does for the AI player's own hand: the dear
+     * cards of a deck built to play them for less are kept, not put down.
      */
     public static likelyHand(unseen: Card[], handSize: number, resourcesChosen: number, random: () => number): Card[] {
+        const discountOf = unseen.length > 0 && unseen[0].owner != null ? DeckKnowledge.discountsOf(unseen[0].owner) : null;
         const shuffled = BotSandbox.shuffle(unseen, random);
         const drawn = shuffled.slice(0, handSize + resourcesChosen);
         const deck = shuffled.slice(drawn.length);
@@ -182,7 +299,7 @@ export class DeckKnowledge {
                 break;
             }
             // the card they would miss least is the likeliest to go, by how much less they would miss it
-            const weights = held.map((card) => Math.exp(-DeckKnowledge.keepValueAt(card, held, chosen, deck) / DeckKnowledge.choiceLeeway));
+            const weights = held.map((card) => Math.exp(-DeckKnowledge.keepValueAt(card, held, chosen, deck, null, discountOf) / DeckKnowledge.choiceLeeway));
             let pick = random() * weights.reduce((total, weight) => total + weight, 0);
             let index = 0;
             while (index < held.length - 1 && pick >= weights[index]) {
