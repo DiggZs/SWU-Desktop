@@ -23,7 +23,7 @@ interface IProps {
 function EndGameOptions({ gameType }: IProps) {
     const router = useRouter();
     const { sendLobbyMessage, sendMessage, lobbyState, connectedPlayer, ownPlayerId, isSpectator, statsSubmitNotification, gameState, getOpponent } = useGame();
-    const { gamesEnabled, maintenanceMessage, hasLoaded } = useServerSettings();
+    const { gamesEnabled, maintenanceMessage, hasLoaded, ifGamesEnabled } = useServerSettings();
     const [karabastStatsMessage, setKarabastStatsMessage] = useState<{ type: string; message: string } | null>(null);
     const [swuStatsMessage, setSwuStatsMessage] = useState<{ type: string; message: string } | null>(null);
     const [swuBaseStatsMessage, setSwuBaseStatsMessage] = useState<{ type: string; message: string } | null>(null);
@@ -286,7 +286,7 @@ function EndGameOptions({ gameType }: IProps) {
                         <PreferenceButton
                             variant={'standard'}
                             text={readyForNextGameButtonText}
-                            buttonFnc={handleProceedToNextGame}
+                            buttonFnc={ifGamesEnabled(handleProceedToNextGame)}
                             disabled={readyForNextGameButtonDisabled}
                             sx={hasConfirmedNextGame ? {
                                 minWidth: '140px',
@@ -334,7 +334,7 @@ function EndGameOptions({ gameType }: IProps) {
                         <PreferenceButton
                             variant={'standard'}
                             text={newBo3ButtonText}
-                            buttonFnc={handleNewBo3RequestOrConfirm}
+                            buttonFnc={ifGamesEnabled(handleNewBo3RequestOrConfirm)}
                             disabled={newBo3ButtonDisabled}
                         />
                         <Typography sx={styles.typeographyStyle}>
@@ -384,7 +384,7 @@ function EndGameOptions({ gameType }: IProps) {
                                 <PreferenceButton
                                     variant={'standard'}
                                     text={resetButtonText}
-                                    buttonFnc={handleResetRequestOrConfirm}
+                                    buttonFnc={ifGamesEnabled(handleResetRequestOrConfirm)}
                                     disabled={resetButtonDisabled}
                                 />
                                 <Typography sx={styles.typeographyStyle}>
@@ -398,7 +398,7 @@ function EndGameOptions({ gameType }: IProps) {
                             <PreferenceButton
                                 variant={'standard'}
                                 text={regularButtonText}
-                                buttonFnc={handleRegularRequestOrConfirm}
+                                buttonFnc={ifGamesEnabled(handleRegularRequestOrConfirm)}
                                 disabled={regularButtonDisabled}
                             />
                             <Typography sx={styles.typeographyStyle}>
@@ -415,7 +415,7 @@ function EndGameOptions({ gameType }: IProps) {
                             <PreferenceButton
                                 variant={'standard'}
                                 text={convertToBo3ButtonText}
-                                buttonFnc={handleConvertToBo3RequestOrConfirm}
+                                buttonFnc={ifGamesEnabled(handleConvertToBo3RequestOrConfirm)}
                                 disabled={convertToBo3ButtonDisabled}
                             />
                             <Typography sx={styles.typeographyStyle}>

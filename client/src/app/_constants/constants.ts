@@ -226,6 +226,19 @@ export enum ZoneName {
 }
 
 /**
+ * Where a resource revealed to be played using Plot stands. The server sends it as the card's `revealedForPlot`, and
+ * sends the card face up to everyone, from the reveal until the triggers of the leader's deploy are all done.
+ */
+export enum PlotRevealStatus {
+
+    /** Its controller has yet to play it or pass on it */
+    Pending = 'pending',
+
+    /** Its controller passed on it, or could not play it */
+    Passed = 'passed',
+}
+
+/**
  * In the regroup phase's resource step, what the opponent who has the initiative has chosen. The server sends it in the
  * prompt state of the player without the initiative only, as `opponentResourceChoice`.
  */
@@ -245,6 +258,11 @@ export enum OpponentMulliganChoice {
     Keep = 'keep',
 }
 
+/**
+ * What an undo would do now, as the server reports it for each player: the quick undo in
+ * `availableSnapshots.quickSnapshotAvailable`, and an undo to the start of the latest action or regroup phase in
+ * `availableSnapshots.phaseSnapshotsAvailable`. The server takes an undo that is free or a request; it refuses any other.
+ */
 export enum QuickUndoAvailableState {
     NoSnapshotAvailable = 'noSnapshotAvailable',
     UndoRequestsBlocked = 'undoRequestsBlocked',
