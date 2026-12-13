@@ -1480,7 +1480,7 @@ export class Lobby {
 
             // AI players always agree to a rematch
             if (this.humanUsers.every((u) => u.id === user.id)) {
-                this.rematch();
+                this.startRematch();
                 return;
             }
         }
@@ -1493,6 +1493,14 @@ export class Lobby {
         rejectCommandUnless(this.rematchRequest != null, CommandRejectionReason.NotAllowed, 'no rematch has been asked for');
         rejectCommandUnless(this.rematchRequest.initiator !== socket.user.getId(), CommandRejectionReason.NotAllowed, 'a rematch is accepted by the other player');
 
+        this.startRematch();
+    }
+
+    /**
+     * SWU Desktop: starts the rematch that was asked for. The `rematch` command calls it once the other player accepts;
+     * a lobby whose other players are all AI players calls it at once, as they always agree.
+     */
+    private startRematch() {
         const mode = this.rematchRequest.mode;
 
         // Clear the rematch request and reset the game.
