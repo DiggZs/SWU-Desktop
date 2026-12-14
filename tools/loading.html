@@ -19,7 +19,7 @@
     }
     @keyframes slide { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
     @media (prefers-reduced-motion: reduce) { .bar::after { animation: none; width: 100%; opacity: 0.5; } }
-    /* a step whose share done is known (the card data download): the bar fills to that share */
+    /* a step whose share done is known (an update downloading): the bar fills to that share */
     .bar.measured::after { animation: none; margin-left: 0; width: var(--done, 0%); transition: width 0.4s ease-out; }
     .bar[hidden] { display: none; }
     #status { min-height: 1.5em; transition: opacity 0.25s ease-in-out; }
@@ -41,8 +41,8 @@
     const ports = new URLSearchParams(location.search);
     const app = `http://localhost:${ports.get('interface') ?? 38917}/`;
     const engine = `http://localhost:${ports.get('gameServer') ?? 38918}/api/ongoing-games`;
-    // what the launcher (tools\launcher.js) tells this page while the app starts: a card data download, or an error;
-    // it picks the port at each start
+    // what the launcher (tools\launcher.js) tells this page while the app starts: an update downloading, or an error;
+    // it picks the port at each start. A card data download shows as the game server starting (the phrases).
     const startStatusPort = ports.get('startStatus');
     const startStatus = startStatusPort ? `http://127.0.0.1:${startStatusPort}/start-status` : null;
     const status = document.getElementById('status');
@@ -125,28 +125,6 @@
         bar.setAttribute('aria-valuenow', String(percent));
     }
 
-    /**
-     * The card data download the first start after an update waits for: the pages of cards from FFG are most of it
-     * (the first 95% of the bar), writing the card files the rest.
-     */
-    function showCardData(progress) {
-        bar.setAttribute('aria-label', 'Downloading card data');
-        const { step, value, total } = progress;
-        if (step === 'download' && total > 0) {
-            showBar(0.95 * value / total);
-            showStatus(`Downloading card data from FFG… ${Math.round(95 * value / total)}%`);
-            detail.textContent = `${value} of ${total} pages of cards`;
-        } else if (step === 'write' && total > 0) {
-            showBar(0.95 + 0.05 * value / total);
-            showStatus(`Downloading card data from FFG… ${Math.round(95 + 5 * value / total)}%`);
-            detail.textContent = `${value} of ${total} card files saved`;
-        } else {
-            showBar(null);
-            showStatus('Downloading card data from FFG…');
-            detail.textContent = 'Only after an update. It needs an internet connection.';
-        }
-    }
-
     /** An update of the app downloading before it starts ({ value, total } in bytes), or being installed. */
     function showUpdate(update) {
         bar.setAttribute('aria-label', 'Updating SWU Desktop');
@@ -178,27 +156,24 @@
         document.getElementById('hint').hidden = true;
     }
 
-    let shownDownload = false;
+    let shownUpdate = false;
     async function checkStartStatus() {
         if (failed || engineIsUp || !startStatus) {
             return;
         }
         try {
             const response = await fetch(startStatus, { cache: 'no-store' });
-            const { cardData, update, error } = await response.json();
+            const { update, error } = await response.json();
             if (error) {
                 showError(error);
                 return;
             }
             if (update) {
-                shownDownload = true;
+                shownUpdate = true;
                 showUpdate(update);
-            } else if (cardData) {
-                shownDownload = true;
-                showCardData(cardData);
-            } else if (shownDownload) {
-                // the download is done: back to the game server starting
-                shownDownload = false;
+            } else if (shownUpdate) {
+                // the update is in: back to the game server starting
+                shownUpdate = false;
                 showBar(null);
                 bar.setAttribute('aria-label', 'Starting');
                 showStarting();

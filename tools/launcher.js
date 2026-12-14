@@ -194,13 +194,12 @@ function guardEnv(appHost) {
 }
 
 /**
- * What the loading page (tools\loading.html) shows while the app starts: a card data download the start waits for
- * ({ step, value, total }, see tools\card-data.js), an update downloading ({ value, total } in bytes) or being
- * installed ({ installing: true }), and an error that stops the start. It reads it from
+ * What the loading page (tools\loading.html) shows while the app starts: an update downloading ({ value, total } in
+ * bytes) or being installed ({ installing: true }), and an error that stops the start. It reads it from
  * http://127.0.0.1:<port>/start-status (the window gives the page the port), which answers this computer only and
  * closes once the app is ready.
  */
-const startStatus = { cardData: null, update: null, error: null };
+const startStatus = { update: null, error: null };
 let startStatusServer = null;
 
 function serveStartStatus() {
@@ -300,10 +299,7 @@ async function startEngine() {
         log('building the engine (first start only)');
         execFileSync(nodeExe, ['scripts/build-server.js'], { cwd: engineDir, env: childEnv, stdio: 'ignore' });
     }
-    const cards = await cardData.prepare(root, engineDir, log, (progress) => {
-        startStatus.cardData = progress;
-    });
-    startStatus.cardData = null;
+    const cards = await cardData.prepare(root, engineDir, log);
     if (!cards) {
         startStatus.error = 'The card data could not be downloaded from FFG. Check the internet connection, then close this window and start SWU Desktop again. (Details: logs\\card-data.log next to the app.)';
         return false;

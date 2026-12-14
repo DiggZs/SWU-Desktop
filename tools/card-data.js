@@ -24,8 +24,6 @@ const fingerprintFile = 'ffg-fingerprint.json';
 const fingerprintUrl = `https://admin.starwarsunlimited.com/api/cards?${new URLSearchParams({
     'pagination[pageSize]': '1', sort: 'updatedAt:desc', 'fields[0]': 'updatedAt', populate: 'false',
 })}`;
-// tells the launcher how far a download is (see that file)
-const progressHook = path.join(__dirname, 'card-data-progress.js');
 
 function folders(root) {
     const dir = path.join(root, '.app-data', 'card-data');
@@ -132,12 +130,8 @@ function stop() {
     return running?.done ?? Promise.resolve();
 }
 
-/**
- * Downloads the card data into the `-new` folder; true if a finished download is there, null if it was stopped.
- * `onProgress`, if given, hears how far it is: { step: 'download' (pages of cards from FFG) or 'write' (card files
- * written), value, total }.
- */
-async function download(root, engineDir, log, onProgress) {
+/** Downloads the card data into the `-new` folder; true if a finished download is there, null if it was stopped. */
+async function download(root, engineDir, log) {
     await stop();
     const { newDir, logFile } = folders(root);
     fs.rmSync(newDir, { recursive: true, force: true });
@@ -145,17 +139,11 @@ async function download(root, engineDir, log, onProgress) {
     const out = fs.openSync(logFile, 'w');
     const entry = { child: null, done: null, stopped: false };
     entry.done = new Promise((resolve) => {
-        const child = spawn(process.execPath, ['--require', progressHook, 'scripts/fetchdata.js'], {
+        const child = spawn(process.execPath, ['scripts/fetchdata.js'], {
             cwd: engineDir,
             env: { ...process.env, SWU_CARD_DATA_DIR: newDir },
-            stdio: ['ignore', out, out, 'ipc'],
+            stdio: ['ignore', out, out],
             windowsHide: true,
-        });
-        child.on('message', (message) => {
-            const progress = message?.cardDataProgress;
-            if (onProgress && progress && Number.isFinite(progress.value) && Number.isFinite(progress.total)) {
-                onProgress(progress);
-            }
         });
         const timer = setTimeout(() => {
             log('card data: the download took too long and was stopped');
@@ -210,10 +198,9 @@ function swapInNew(root, log) {
 /**
  * The card data folder for the game server to start with, downloading it first if this copy has none for its
  * engine; null if there is none and it could not be downloaded. `refresh()` downloads a newer copy for the next start
- * when the one in use is more than a day old; call it once the app is up. `onProgress` hears how far a download the
- * start waits for is (see download()); { step: 'start' } when it begins.
+ * when the one in use is more than a day old; call it once the app is up.
  */
-async function prepare(root, engineDir, log, onProgress = () => {}) {
+async function prepare(root, engineDir, log) {
     const { dir } = folders(root);
     const expected = expectedHash(engineDir);
     // a copy downloaded while the app last ran, made by this engine's script; anything else there is left over
@@ -232,11 +219,10 @@ async function prepare(root, engineDir, log, onProgress = () => {}) {
 
     log(current ? 'card data: this engine needs a new download from FFG' : 'card data: downloading from FFG (first start)');
     const startedAt = Date.now();
-    onProgress({ step: 'start', value: 0, total: 0 });
     // asked alongside the download, and before it ends: a card changed while it ran is downloaded at the next check
     const fingerprint = ffgFingerprint(log);
     const { newDir } = folders(root);
-    const downloaded = await download(root, engineDir, log, onProgress);
+    const downloaded = await download(root, engineDir, log);
     if (downloaded) {
         keepFingerprint(newDir, await fingerprint, log);
     }
