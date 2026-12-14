@@ -1,6 +1,5 @@
 import * as React from 'react';
 import Box from '@mui/material/Box';
-import { autoStartKey } from '@/app/_components/LocalHome/localHomeTheme';
 import Typography from '@mui/material/Typography';
 import { Divider } from '@mui/material';
 import PreferenceButton from '@/app/_components/_sharedcomponents/Preferences/_subComponents/PreferenceButton';
@@ -102,40 +101,18 @@ function EndGameOptions({ gameType }: IProps) {
     //   then confirm by sending the actual reset command.
     const handleResetRequestOrConfirm = () => {
         if (!rematchRequest) {
-            // SWU Desktop: against AI players only, a quick rematch goes straight into the next game; the lobby readies
-            // up and starts it by itself, as it does for a game set up on the home screen
-            const others = (lobbyState?.users ?? []).filter((lobbyUser: { id: string }) => lobbyUser.id !== ownPlayerId);
-            if (others.length > 0 && others.every((lobbyUser: { isBot?: boolean }) => lobbyUser.isBot === true)) {
-                sessionStorage.setItem(autoStartKey, '1');
-            }
+            // SWU Desktop: the AI players agree at once, and the lobby page starts the next game with no lobby screen
             sendLobbyMessage(['requestRematch', RematchMode.Reset]);
         } else if (rematchRequest.mode === RematchMode.Reset && !isRequestInitiator) {
             sendLobbyMessage(['startGameAsync']);
         }
     };
 
-    // For the Regular Rematch:
-    // - If no request active, send a request with mode "regular".
-    // - If a regular rematch request is active and the user is not the initiator,
-    //   then confirm it.
-    const handleRegularRequestOrConfirm = () => {
-        if (!rematchRequest) {
-            sendLobbyMessage(['requestRematch', RematchMode.Regular]);
-        } else if (rematchRequest.mode === RematchMode.Regular && !isRequestInitiator) {
-            sendLobbyMessage(['rematch']);
-        }
-    };
-
-    // For Convert to Bo3 (Bo1 only):
-    // - If no request active, send a request with mode "bo1ConvertToBo3".
-    // - If a bo1ConvertToBo3 request is active and the user is not the initiator,
-    //   then confirm it.
-    const handleConvertToBo3RequestOrConfirm = () => {
-        if (!rematchRequest) {
-            sendLobbyMessage(['requestRematch', RematchMode.Bo1ConvertToBo3]);
-        } else if (rematchRequest.mode === RematchMode.Bo1ConvertToBo3 && !isRequestInitiator) {
-            sendLobbyMessage(['rematch']);
-        }
+    // SWU Desktop has no lobby screen to change decks in between games (nor between the games of a best of three, so
+    // there is no converting to one): a rematch with other decks goes back to the deck screen, set up as before
+    const handleChangeDecks = () => {
+        sendMessage('manualDisconnect');
+        router.push('/play');
     };
 
     // For New Bo3 Set (Bo3 only, after set completes):
@@ -182,40 +159,6 @@ function EndGameOptions({ gameType }: IProps) {
                 resetButtonDisabled = true;
             } else {
                 resetButtonText = 'Confirm Reset';
-            }
-        }
-    }
-
-    // For Regular Rematch (Bo1 only):
-    let regularButtonText = isQuickMatch ? 'Request Rematch' : 'Regular Rematch';
-    let regularButtonDisabled = false;
-    if (rematchRequest) {
-        if (rematchRequest.mode !== RematchMode.Regular) {
-            regularButtonDisabled = true;
-            regularButtonText = 'Disabled';
-        } else {
-            if (isRequestInitiator) {
-                regularButtonText = 'Waiting for confirmation...';
-                regularButtonDisabled = true;
-            } else {
-                regularButtonText = 'Confirm Rematch';
-            }
-        }
-    }
-
-    // For Convert to Bo3 (Bo1 only):
-    let convertToBo3ButtonText = 'Convert to Best of 3';
-    let convertToBo3ButtonDisabled = false;
-    if (rematchRequest) {
-        if (rematchRequest.mode !== RematchMode.Bo1ConvertToBo3) {
-            convertToBo3ButtonDisabled = true;
-            convertToBo3ButtonText = 'Disabled';
-        } else {
-            if (isRequestInitiator) {
-                convertToBo3ButtonText = 'Waiting for confirmation...';
-                convertToBo3ButtonDisabled = true;
-            } else {
-                convertToBo3ButtonText = 'Confirm Convert to Bo3';
             }
         }
     }
@@ -393,37 +336,15 @@ function EndGameOptions({ gameType }: IProps) {
                             </Box>
                         )}
 
-                        {/* Regular Rematch */}
+                        {/* Change decks: back to the deck screen */}
                         <Box sx={styles.contentContainer}>
                             <PreferenceButton
                                 variant={'standard'}
-                                text={regularButtonText}
-                                buttonFnc={ifGamesEnabled(handleRegularRequestOrConfirm)}
-                                disabled={regularButtonDisabled}
+                                text={'Change Decks'}
+                                buttonFnc={handleChangeDecks}
                             />
                             <Typography sx={styles.typeographyStyle}>
-                                {rematchRequest
-                                    ? isRequestInitiator
-                                        ? 'Waiting for your opponent to confirm rematch.'
-                                        : 'Confirm you wish to rematch with your opponent.'
-                                    : 'Back to the lobby to change your deck, then play the same opponents again.'}
-                            </Typography>
-                        </Box>
-
-                        {/* Convert to Best of 3 */}
-                        <Box sx={styles.contentContainer}>
-                            <PreferenceButton
-                                variant={'standard'}
-                                text={convertToBo3ButtonText}
-                                buttonFnc={ifGamesEnabled(handleConvertToBo3RequestOrConfirm)}
-                                disabled={convertToBo3ButtonDisabled}
-                            />
-                            <Typography sx={styles.typeographyStyle}>
-                                {rematchRequest && rematchRequest.mode === RematchMode.Bo1ConvertToBo3
-                                    ? isRequestInitiator
-                                        ? 'Waiting for your opponent to confirm conversion to Bo3.'
-                                        : 'Confirm you wish to convert this match to a best of 3.'
-                                    : 'Convert this match to a best of 3, counting this game as game 1.'}
+                                Back to the deck screen to change any seat&apos;s deck, then play again.
                             </Typography>
                         </Box>
                     </Box>

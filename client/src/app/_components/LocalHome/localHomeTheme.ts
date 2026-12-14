@@ -70,8 +70,6 @@ export const otherFormats: IFormatInfo[] = [
 
 export const allFormats: IFormatInfo[] = [...featuredFormats, ...otherFormats];
 
-/** Set in session storage by the home screen so the lobby readies up and starts a game against AI players by itself. */
-export const autoStartKey = 'swuDesktop.autoStart';
 
 /**
  * The rules, on FFG's own site (opened in the browser): the rules documents are FFG's and are not shipped with the

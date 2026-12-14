@@ -7,7 +7,6 @@ import { IUser } from '@/app/_contexts/UserTypes';
 import { IErrorFooterLink } from '@/app/_hooks/useDeckErrors';
 import { rememberDeckRules } from '@/app/_hooks/useDeckRules';
 import { IDeckValidationFailures } from '@/app/_validators/DeckValidation/DeckValidationTypes';
-import { autoStartKey } from './localHomeTheme';
 
 /**
  * SWU Desktop's two-step way into a game: the Play screen (home) sets up the table (format, seats, AI difficulty),
@@ -159,8 +158,8 @@ export const fetchSampleDeckAsync = async (format: SwuGameFormat, cardPool: Card
 };
 
 /**
- * Creates the game on the local game server with the player's deck and the AI seats, and marks it to start by itself:
- * the lobby page readies the player up and starts it, so the next thing the player sees is the board.
+ * Creates the game on the local game server with the player's deck and the AI seats. The lobby page then readies the
+ * player up and starts it with no lobby screen, so the next thing the player sees is the board.
  * `aiDecks` holds each AI seat's deck in seat order; a missing one means a copy of the player's deck.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -205,6 +204,4 @@ export const createLocalGameAsync = async (setup: IGameSetup, deck: any, aiDecks
         const errors = result?.errors && Object.keys(result.errors).length > 0 ? result.errors : (result?.message ?? 'The game server refused this game.');
         throw new LocalGameError(result?.message ?? `This deck cannot be played in ${formatName}.`, errors, 'Cannot start the game');
     }
-
-    sessionStorage.setItem(autoStartKey, '1');
 };
