@@ -135,10 +135,18 @@ class GameStateBuilder {
         }
         await this.setupGameStateAsync(context, setupOptions);
 
-        /** The nth unit called `name` that `playerId` controls in `arena`, in the order they were set up. */
-        const unitInPlay = (playerId, arena, name, nth) => game[arena]
-            .getCards({ controller: game.getPlayerById(playerId) })
-            .filter((card) => card.internalName === name && card.isUnit() && !card.isLeader())[nth - 1];
+        /**
+         * The nth unit called `name` that `playerId` controls in `arena`, in the order they were set up. The player's own
+         * leaders are not among them; a unit that an upgrade has made a leader unit (The Darksaber, a leader as its
+         * Pilot) is.
+         */
+        const unitInPlay = (playerId, arena, name, nth) => {
+            const player = game.getPlayerById(playerId);
+            const deckLeaders = player.getAllDeckLeaders();
+            return game[arena]
+                .getCards({ controller: player })
+                .filter((card) => card.internalName === name && card.isUnit() && !deckLeaders.includes(card))[nth - 1];
+        };
 
         // leaders that are in play as the Pilot of a vehicle (a board description has no way of saying that)
         for (const pilot of position.pilotLeaders ?? []) {

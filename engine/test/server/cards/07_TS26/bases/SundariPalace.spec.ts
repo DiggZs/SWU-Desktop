@@ -20,7 +20,8 @@ describe('Sundari Palace', function() {
                 const { context } = contextRef;
 
                 context.player1.clickCard(context.sundariPalace);
-                expect(context.player1).toBeAbleToSelectExactly([context.wampa, context.battlefieldMarine, context.mastery, context.fulcrum, context.awing]);
+                // only the cards of their own hand: "resource a card from your hand"
+                expect(context.player1).toBeAbleToSelectExactly([context.wampa, context.battlefieldMarine, context.mastery, context.fulcrum]);
                 expect(context.player1).toHaveChooseNothingButton();
                 context.player1.clickCard(context.wampa);
                 context.player1.clickPrompt('Done');

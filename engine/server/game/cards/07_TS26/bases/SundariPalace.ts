@@ -20,6 +20,7 @@ export default class SundariPalace extends BaseCard {
             },
             targetResolver: {
                 mode: TargetMode.UpToVariable,
+                controller: RelativePlayer.Self,
                 zoneFilter: ZoneName.Hand,
                 numCardsFunc: (context) => context.player.getFriendlyArenaUnits({ condition: (c) => c.isLeaderUnit() }).length,
                 canChooseNoCards: true,

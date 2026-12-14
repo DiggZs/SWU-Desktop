@@ -1,7 +1,7 @@
 import type { Game } from '../../game/core/Game';
 import type { Player } from '../../game/core/Player';
 import type { Card } from '../../game/core/card/Card';
-import { KeywordName, ZoneName } from '../../game/core/Constants';
+import { KeywordName, PhaseName, ZoneName } from '../../game/core/Constants';
 import { DisplayCardSelectionState, PromptType, StatefulPromptType } from '../../game/core/gameSteps/PromptInterfaces';
 import type { IButton } from '../../game/core/gameSteps/PromptInterfaces';
 import { GameCommand } from '../SocketCommands';
@@ -15,7 +15,7 @@ import { BotUpgrades } from './BotUpgrades';
 import { BotMemory } from './BotMemory';
 import { BotSearch } from './BotSearch';
 import { PlanStepKind } from './BotSearch';
-import type { IBotSearchSettings, IPlanStep, ISearchResult } from './BotSearch';
+import type { IBotSearchSettings, IPlanStep, IRootLine, ISearchResult } from './BotSearch';
 import type { IAiReviewLine, IAiReviewSearch } from '../history/AiReviewLog';
 import { DeckKnowledge } from './DeckKnowledge';
 import { BotRemoval } from './BotRemoval';
@@ -88,6 +88,15 @@ interface IAttackEstimate {
 
 const harmfulWords = /(damage|defeat|exhaust|capture|return .* to (its|their) owner|bounce|discard|lose|loses|can't|cannot|take control|-\d|gets? -|destroy|remove)/i;
 const beneficialWords = /(heal|shield|experience|ready|\+\d|gets? \+|gain|give|rescue|attack with|restore|protect|sentinel|advantage)/i;
+
+/**
+ * A penalty to a unit's stats that an effect hands out: "give a unit -4/-0" (with a hyphen, or the dash card texts
+ * use). Not "this unit gets -1/-0", which is no choice of whom.
+ */
+const statPenaltyGiven = /\bgive\b(?! this unit)[^.]*?[-\u2013\u2212]\d+\/[-\u2013\u2212]\d+/i;
+
+/** "Heal 2 damage from a unit" names damage, and deals none. */
+const healedDamage = /\bheal\b[^.]*?\bdamage\b/gi;
 
 /** How a bot is set up, beyond its difficulty. */
 export interface IBotBrainOptions {
@@ -574,6 +583,7 @@ export class BotBrain {
             return plain;
         }
 
+        // (a pass gives way to an action that does as well: see BotSearch.actRatherThanPass)
         let best: { steps: IPlanStep[]; value: number } | null = null;
         for (const line of candidates) {
             const withGuesses = guessedScores.get(keyOf(plain, line.steps));
@@ -581,7 +591,9 @@ export class BotBrain {
                 continue;
             }
             const value = ((1 - BotBrain.dealtHandsWeight) * line.score) + (BotBrain.dealtHandsWeight * withGuesses);
-            if (!best || value > best.value) {
+            const actsInstead = best != null && BotSearch.isPass(best.steps) && !BotSearch.isPass(line.steps) && BotSearch.sameScore(value, best.value);
+            const passesInstead = best != null && !BotSearch.isPass(best.steps) && BotSearch.isPass(line.steps) && BotSearch.sameScore(value, best.value);
+            if (!best || actsInstead || (value > best.value && !passesInstead)) {
                 best = { steps: line.steps, value };
             }
         }
@@ -626,11 +638,13 @@ export class BotBrain {
                 return `${played}${owner}${titleOf(card)}`;
             })
             .join(' -> ');
+        // a score of the first look is not one to hold against the scores of the deeper look the others got
+        const noteOf = (line: IRootLine) => (line.firstLookOnly ? ' (scored by the first look only, not looked into further)' : '');
         // the lines looked into first: a score of a line that was not is only what its first action leaves on the board
         return [...run.result.rootLines]
             .sort((a, b) => Number(b.lookedInto) - Number(a.lookedInto) || b.score - a.score)
             .slice(0, 3)
-            .map((line) => ({ text: describe(line.steps), score: line.score, chosen: this.lineKey(run, line.steps, player) === chosen }));
+            .map((line) => ({ text: `${describe(line.steps)}${noteOf(line)}`, score: line.score, chosen: this.lineKey(run, line.steps, player) === chosen }));
     }
 
     /**
@@ -674,7 +688,7 @@ export class BotBrain {
         if (offered.length > 0 || firstCards != null) {
             settings.rootCardUuids = new Set(offered);
         }
-        const search = new BotSearch(sandbox, settings, (simGame, simPlayer) => advisor.adviseForPrompt(simGame, simPlayer), BotBrain.needsToAct, playout);
+        const search = new BotSearch(sandbox, settings, (simGame, simPlayer) => advisor.adviseAfresh(simGame, simPlayer), BotBrain.needsToAct, playout);
         const result = search.run();
         playoutBrain.ignoresCard = null;
         if (!result) {
@@ -721,6 +735,17 @@ export class BotBrain {
         } catch {
             return this.lastResort(game, player, 1);
         }
+    }
+
+    /**
+     * {@link adviseForPrompt} for a look ahead. In a real game the bot remembers what it answered a prompt with, so as
+     * to try something else when the answer is refused. A look ahead asks about one prompt several times (whether there
+     * is an answer, then for the answer, and again each time it plays the line over), and must be told the same every
+     * time: the answer the bot will give when the real game gets there.
+     */
+    public adviseAfresh(game: Game, player: Player): BotCommand | null {
+        this.forgetPrompts();
+        return this.adviseForPrompt(game, player);
     }
 
     /**
@@ -1431,10 +1456,27 @@ export class BotBrain {
                 tried.add(notLost.uuid);
                 return [GameCommand.CardClicked, notLost.uuid];
             }
+            // then the one the rest of the hand needs least to use up the resources still ready this round
+            const spare = this.leastNeededThisRound(game, player, selectable);
+            if (spare) {
+                tried.add(spare.uuid);
+                return [GameCommand.CardClicked, spare.uuid];
+            }
+            // then one that the resources still ready cannot pay for, before one that can still be played this round
+            const stuck = this.stuckInHand(player, selectable);
+            if (stuck) {
+                tried.add(stuck.uuid);
+                return [GameCommand.CardClicked, stuck.uuid];
+            }
         }
 
         const polarity = this.polarityOf(game, player);
-        const choice = this.bestTarget(player, selectable, polarity, selected.length > 0 || doneButton != null || passButton != null);
+        // an Experience token goes to a unit of ours that its own rule keeps exhausted, if there is one: the power is
+        // what lets Rampart (Enjoy the Exit) ready, which is worth more than +1/+1 on any other unit
+        const held = polarity === Polarity.Beneficial && (/\bexperience\b/i).test(this.promptText(game, player))
+            ? selectable.filter((card) => player.isFriendlyTo(card.controller) && this.isInPlay(card) && this.evaluator.doesNotReady(card))
+            : [];
+        const choice = this.bestTarget(player, held.length > 0 ? held : selectable, polarity, selected.length > 0 || doneButton != null || passButton != null);
 
         if (choice) {
             tried.add(choice.uuid);
@@ -1480,6 +1522,41 @@ export class BotBrain {
      * The card to pick from `cards` for an effect of the given polarity. When `mayDecline` is set, returns null rather
      * than pick a card the effect would be wasted or turned against us on.
      */
+    /**
+     * Of the cards of its own hand that it is to give one up from, during a round it can still play cards in: the one
+     * whose loss leaves the rest of the hand using up the most of its resources still ready (Chancellor Palpatine, 3,
+     * rather than one of two 2-cost cards with 4 resources ready: the two together use all 4, either of them beside
+     * Palpatine only 3). Of several that come to the same, the one worth least. Null when every card comes to the same,
+     * and when the choice is not among cards of its hand.
+     */
+    private leastNeededThisRound(game: Game, player: Player, cards: Card[]): Card | null {
+        if (cards.length < 2 || cards.some((card) => card.controller !== player || card.zoneName !== ZoneName.Hand)) {
+            return null;
+        }
+        if (game.currentPhase !== PhaseName.Action || player.passedActionPhase === true) {
+            return null;
+        }
+        const ready = Number(player.readyResourceCount) || 0;
+        const hand = player.handZone.cards as Card[];
+        const spentWithout = new Map(cards.map((card) => [card, DeckKnowledge.mostSpent(hand.filter((other) => other !== card).map((other) => this.costOf(other)), ready)]));
+        const most = Math.max(...spentWithout.values());
+        const spare = cards.filter((card) => spentWithout.get(card) === most);
+        return spare.length < cards.length ? this.minBy(spare, (card) => this.cardValue(card)) : null;
+    }
+
+    /**
+     * Of the cards of its own hand that it is to give one up from: the cheapest that costs more than its resources
+     * still ready, when the others can still be played this round. Null when every card is of its hand's one kind.
+     */
+    private stuckInHand(player: Player, cards: Card[]): Card | null {
+        if (cards.length < 2 || cards.some((card) => card.controller !== player || card.zoneName !== ZoneName.Hand)) {
+            return null;
+        }
+        const ready = Number(player.readyResourceCount) || 0;
+        const stuck = cards.filter((card) => this.costOf(card) > ready);
+        return stuck.length > 0 && stuck.length < cards.length ? this.minBy(stuck, (card) => this.cardValue(card)) : null;
+    }
+
     private bestTarget(player: Player, cards: Card[], polarity: Polarity, mayDecline: boolean): Card | null {
         if (cards.length === 0) {
             return null;
@@ -1520,8 +1597,11 @@ export class BotBrain {
         return prompt?.context ?? prompt?.properties?.context;
     }
 
-    /** What the prompt in front of `player` says it is for: its title, and the effect and ability it belongs to. */
-    private promptText(game: Game, player: Player): string {
+    /**
+     * What the prompt in front of `player` says it is for: its title and the effect it chooses for, and (unless
+     * `ownWordsOnly`) the title of the ability it belongs to.
+     */
+    private promptText(game: Game, player: Player, ownWordsOnly = false): string {
         const prompt = game.getCurrentOpenPrompt() as any;
         const words: string[] = [player.promptState.menuTitle ?? ''];
         try {
@@ -1530,7 +1610,7 @@ export class BotBrain {
                 words.push(String(effectName));
             }
             const context = BotBrain.contextOf(prompt);
-            const abilityTitle = context?.ability?.getTitle?.(context) ?? context?.ability?.title;
+            const abilityTitle = ownWordsOnly ? null : context?.ability?.getTitle?.(context) ?? context?.ability?.title;
             if (abilityTitle) {
                 words.push(String(abilityTitle));
             }
@@ -1560,16 +1640,37 @@ export class BotBrain {
             return Polarity.Harmful;
         }
 
-        const harmful = harmfulWords.test(text);
-        const beneficial = beneficialWords.test(text);
+        // what the prompt itself says comes first: an ability with two targets (Mislead: a Shield token for one unit,
+        // -3/-0 for another) says in each prompt which of the two it is choosing
+        const ofPrompt = BotBrain.polarityOfWords(this.promptText(game, player, true));
+        if (ofPrompt !== Polarity.Unknown) {
+            return ofPrompt;
+        }
+        const ofAbility = BotBrain.polarityOfWords(text);
+        if (ofAbility !== Polarity.Unknown) {
+            return ofAbility;
+        }
 
+        // an upgrade being attached; not an effect that asks for "an upgraded unit"
+        if ((/attach|\bupgrades?\b/i).test(text)) {
+            return Polarity.Beneficial;
+        }
+        return Polarity.Unknown;
+    }
+
+    /** Whether `text` describes something done to an enemy's card, to one of our own, or does not say. */
+    private static polarityOfWords(text: string): Polarity {
+        // "give a unit -4/-0" reads as help by its verb too
+        if (statPenaltyGiven.test(text)) {
+            return Polarity.Harmful;
+        }
+
+        const harmful = harmfulWords.test(text.replace(healedDamage, 'heal'));
+        const beneficial = beneficialWords.test(text);
         if (harmful && !beneficial) {
             return Polarity.Harmful;
         }
         if (beneficial && !harmful) {
-            return Polarity.Beneficial;
-        }
-        if ((/attach|upgrade/i).test(text)) {
             return Polarity.Beneficial;
         }
         return Polarity.Unknown;
@@ -1685,9 +1786,11 @@ export class BotBrain {
                 }
             }
 
+            // of cards that cost about the same, the one that takes a unit off the table (an event, an upgrade's When
+            // Played) before a unit: it costs the other player a card as well as its own price
             const valueOf = (uuid: string) => {
                 const card = cardByUuid.get(uuid);
-                return card ? this.cardValue(card) : 0;
+                return card ? this.cardValue(card) + (this.takesOffUnit(card) ? 1.5 : 0) : 0;
             };
             const choice = this.maxBy(selectable, (card) => valueOf(card.cardUuid));
             tried.add(choice.cardUuid);
@@ -1762,6 +1865,23 @@ export class BotBrain {
             this.triedByPrompt.set(promptUuid, tried);
         }
         return tried;
+    }
+
+    /** Whether a card that is not in play says it damages or defeats an enemy unit when it is played: an event, or an upgrade's When Played. */
+    private takesOffUnit(card: Card): boolean {
+        try {
+            if (this.isInPlay(card) || card.isUnit()) {
+                return false;
+            }
+            if (BotRemoval.removalOf(card) != null) {
+                return true;
+            }
+            const abilities = ((card as any).getTriggeredAbilities?.() ?? []) as { getTitle?: () => string; title?: string }[];
+            return abilities.some((ability) =>
+                (/\b(?:deal (?:\d+ )?damage to|defeat) an? (?:enemy |non-leader )*unit\b/i).test(String(ability.getTitle?.() ?? ability.title ?? '')));
+        } catch {
+            return false;
+        }
     }
 
     private cardValue(card: Card): number {

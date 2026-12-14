@@ -9,6 +9,7 @@ import OngoingEffectLibrary from '../../game/ongoingEffects/OngoingEffectLibrary
 import type { CardDataGetter } from '../../utils/cardData/CardDataGetter';
 import type { BotCommand } from './BotBrain';
 import { BotEntryAbilities } from './BotEntryAbilities';
+import { BotLastingEffects } from './BotLastingEffects';
 import type { BotMemory } from './BotMemory';
 
 /** Where in the round a simulation starts: what a description of the board does not say. */
@@ -191,6 +192,7 @@ export class BotSandbox {
                     setup[key] = state;
                     return;
                 }
+                BotSandbox.addUnitsMadeLeaders(live, player, state);
                 pilotLeaders.push(...BotSandbox.takeOutPilotLeaders(player, state));
                 BotSandbox.nameCapturedUnitOwners(live, player, state);
                 BotSandbox.replaceClones(live, player, state, copyNames);
@@ -259,7 +261,8 @@ export class BotSandbox {
             sandbox.copyAbilityUses(live);
             const copiedHistory = sandbox.copyPhaseHistory(live);
             const copiedPermissions = sandbox.copyDiscardPlayPermissions(live);
-            if (copiedHistory || copiedPermissions) {
+            const copiedEffects = sandbox.copyLastingEffects(live);
+            if (copiedHistory || copiedPermissions || copiedEffects) {
                 // put what was copied in force, and let the action window offer what it now allows
                 game.resolveGameState(true);
                 game.continue();
@@ -330,6 +333,40 @@ export class BotSandbox {
             return cardState;
         }
         return (cardState as { card?: string } | null)?.card ?? undefined;
+    }
+
+    /**
+     * The description of a player's arenas leaves out every leader unit, as the player's leaders are described apart.
+     * A unit that an upgrade has made a leader unit (The Darksaber) is one of them, and is no leader of the player's:
+     * without this it would be missing from the copy, upgrades and all. Puts each such unit of `player` into the
+     * description where it stands in its arena. A vehicle with a leader for its Pilot is left to
+     * {@link takeOutPilotLeaders}.
+     */
+    private static addUnitsMadeLeaders(live: Game, player: Player, state: Record<string, unknown>): void {
+        const deckLeaders = new Set(player.getAllDeckLeaders() as unknown as Card[]);
+        const isAttached = (card: Card) => card.isUpgrade() && (card as unknown as { isAttached: () => boolean }).isAttached();
+        const isMadeLeader = (card: Card) => card.isLeaderUnit() &&
+          !((card as unknown as { upgrades?: Card[] }).upgrades ?? []).some((upgrade) => deckLeaders.has(upgrade));
+
+        for (const arena of ['groundArena', 'spaceArena'] as const) {
+            const units = (live[arena].getCards({ controller: player }) as Card[]).filter((card) => !deckLeaders.has(card) && !isAttached(card));
+            if (!units.some(isMadeLeader)) {
+                continue;
+            }
+
+            // the description lists the other units in the order they stand in
+            const described = ((state[arena] as unknown[] | undefined) ?? []).slice();
+            const inOrder = described.length === units.filter((card) => !card.isLeaderUnit()).length;
+            const all: unknown[] = [];
+            for (const card of units) {
+                if (isMadeLeader(card)) {
+                    all.push((card as unknown as { captureCardState: () => unknown }).captureCardState());
+                } else if (inOrder && !card.isLeaderUnit()) {
+                    all.push(described.shift());
+                }
+            }
+            state[arena] = [...all, ...described];
+        }
     }
 
     /**
@@ -639,6 +676,20 @@ export class BotSandbox {
                     // a permission that cannot be read or made stays out of the copy
                 }
             }
+        }
+        return copied;
+    }
+
+    /**
+     * Brings over what abilities have set up for the rest of the phase or the round: a keyword gained "for this phase", a
+     * change of stats, a discount on the next card, something set to happen later (see {@link BotLastingEffects}).
+     */
+    private copyLastingEffects(live: Game): boolean {
+        const simCards = new Map((this.game.allCards as Card[]).map((card) => [card.uuid, card]));
+        const copied = BotLastingEffects.copy(live, this.game, (card) => simCards.get(this.liveToSim.get(card.uuid) ?? ''));
+        if (process.env.BOT_SEARCH_DEBUG === 'true' && BotLastingEffects.lastLeftOut.length > 0) {
+            // eslint-disable-next-line no-console
+            console.log(`sandbox is without these lasting effects: ${BotLastingEffects.lastLeftOut.join('; ')}`);
         }
         return copied;
     }

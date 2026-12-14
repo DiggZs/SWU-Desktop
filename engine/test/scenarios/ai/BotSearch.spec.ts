@@ -490,6 +490,59 @@ describe('AI player look-ahead', function () {
                 expect(new DeckKnowledge(context.player1Object).wantsAnotherResource(context.player1Object.handZone.cards)).toBeFalse();
                 context.ignoreUnresolvedActionPhasePrompts = true;
             });
+
+            // From a real game (a Lama Su mirror): with 5 resources, nothing in hand cost more than 5 and a sixth would
+            // not have let the hand play more in a round, so the AI player kept its cards and never deployed its leader.
+            const lamaSuAtFiveResources = (leader: any) => ({
+                phase: 'action',
+                player1: {
+                    leader,
+                    hand: ['opee-sea-killer', 'oggdo-bogdo#bogano-brute', 'director-krennic#on-the-verge-of-greatness', 'reforge', 'han-solo#hibernation-sick'],
+                    resources: 5,
+                    deck: ['mastery', 'emergency-powers', 'gar-saxon#coveting-power', 'zam-wesell#inconspicuous-assassin', 'lobot#cloud-city-coordinator',
+                        'cybernetic-enhancements', 'tireless-magnaguard', 'axe-woves#accomplished-warrior'],
+                },
+                player2: { resources: 5 },
+            });
+
+            it('resources up to what its leader needs to deploy', async function () {
+                await contextRef.setupTestAsync(lamaSuAtFiveResources('lama-su#we-modified-their-genetics'));
+                const { context } = contextRef;
+
+                expect(new DeckKnowledge(context.player1Object).wantsAnotherResource(context.player1Object.handZone.cards)).toBeTrue();
+                context.ignoreUnresolvedActionPhasePrompts = true;
+            });
+
+            it('does not resource for a leader that is deployed already', async function () {
+                await contextRef.setupTestAsync(lamaSuAtFiveResources({ card: 'lama-su#we-modified-their-genetics', deployed: true }));
+                const { context } = contextRef;
+
+                expect(new DeckKnowledge(context.player1Object).wantsAnotherResource(context.player1Object.handZone.cards)).toBeFalse();
+                context.ignoreUnresolvedActionPhasePrompts = true;
+            });
+
+            it('does not resource for a leader that was deployed and defeated', async function () {
+                await contextRef.setupTestAsync(lamaSuAtFiveResources('lama-su#we-modified-their-genetics'));
+                const { context } = contextRef;
+                const leader = context.player1Object.getAllDeckLeaders()[0];
+                leader.getActionAbilities().find((ability: any) => String(ability.getTitle()).startsWith('Deploy')).limit.increment(context.player1Object);
+
+                expect(new DeckKnowledge(context.player1Object).wantsAnotherResource(context.player1Object.handZone.cards)).toBeFalse();
+                context.ignoreUnresolvedActionPhasePrompts = true;
+            });
+
+            it('gives up its last card only for the resource that deploys its leader next round', async function () {
+                await contextRef.setupTestAsync({
+                    phase: 'action',
+                    player1: { leader: 'lama-su#we-modified-their-genetics', hand: ['oggdo-bogdo#bogano-brute'], resources: 4, deck: ['mastery', 'reforge'] },
+                    player2: { leader: 'lama-su#we-modified-their-genetics', hand: ['oggdo-bogdo#bogano-brute'], resources: 5, deck: ['mastery', 'reforge'] },
+                });
+                const { context } = contextRef;
+
+                expect(new DeckKnowledge(context.player1Object).wantsAnotherResource(context.player1Object.handZone.cards)).toBeFalse();
+                expect(new DeckKnowledge(context.player2Object).wantsAnotherResource(context.player2Object.handZone.cards)).toBeTrue();
+                context.ignoreUnresolvedActionPhasePrompts = true;
+            });
         });
     });
 });

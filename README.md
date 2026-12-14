@@ -278,8 +278,18 @@ cannot see.
   stays: up to one and a half more, fewer when that player holds few cards (half that for an effect on only some
   units). Hard with it against Hard without it (same test) won 43 of 80 games; few decks have such cards.
   `BOT_LASTING_EFFECTS=false` switches it off.
+- **Resources for the leader.** The AI goes on putting a card down as a resource each round until its leader can
+  deploy, where it used to stop once its hand could be paid for (it left a 6-cost leader on 5 resources). Hard
+  with it against Hard without it, copies of the same deck on the Premier bench lists, both seat orders, won 41 of
+  80 games: no stronger on those lists, but the leader comes out.
+- **Units that stay exhausted.** A unit whose own rule keeps it from readying (Rampart, Enjoy the Exit, below 4
+  power) is counted as one that attacks no more, and an Experience token goes to it first, since that is what
+  lets it ready. Hard with it against Hard without it, 80 games of the one bench list that plays Rampart, both
+  seat orders, won 52. Rules that only apply at one regroup phase (Dryden Vos, Hijacked AT-ST, Carbonite Chamber)
+  are not seen during the action phase and are not counted.
 - **"May" abilities.** An optional ability is used only when the card it would go on is one it is meant for: the
-  AI passes rather than give a Weakness token to its own unit, or a Shield to yours.
+  AI passes rather than give a Weakness token or a stat penalty ("give a unit -4/-0") to its own unit, or a Shield
+  or a heal to yours.
 - **Twin Suns (3 or 4 players).** The same planning, with every seat in the line playing for itself: each
   player is assumed to pick the action that is best for *them*, not the one that is worst for the AI. A position
   is scored by how the AI's base stands against the healthiest other base and against the table as a whole, and
@@ -382,8 +392,8 @@ Limits for hosting (`engine\simulator-settings.json`, read again on every reques
 
 | Folder | What |
 | --- | --- |
-| `engine\` | Rules engine and game server (port 9500). AI lives in `server\gamenode\ai\`. |
-| `client\` | The app's interface (port 3000). Card images are not part of the app: the window loads them from Karabast's public image store (`karabast-data.s3.amazonaws.com`), as Karabast does, and keeps each one in its cache (`.app-data`), so cards seen once show offline too. |
+| `engine\` | Rules engine and game server (port 38918 in the app, 9500 with npm run dev). AI lives in `server\gamenode\ai\`. |
+| `client\` | The app's interface (port 38917 in the app, 3000 with npm run dev; the app's ports are in `tools\app-ports.js`). Card images are not part of the app: the window loads them from Karabast's public image store (`karabast-data.s3.amazonaws.com`), as Karabast does, and keeps each one in its cache (`.app-data`), so cards seen once show offline too. |
 | `rules\` | The official rules documents (Fantasy Flight Games' PDFs), for reference while developing. Kept locally: not in the repository or in any package. |
 | `tools\` | Launcher, bundled Node (`node26\`, not in the repository), image downloader, stop script, the list of AI benchmark decklists (`bench-decks\sources.json`; `fetch-bench-decks.js` downloads the lists), the interface build command, the packaging script (`package\`) and the updater and release command (`update\`). |
 | `dist\` | What the packaging script and the release command make: the setup file, the app as a folder, and releases (`updates\`). |

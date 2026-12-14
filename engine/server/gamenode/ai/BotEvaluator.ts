@@ -1,11 +1,15 @@
 import type { Game } from '../../game/core/Game';
 import type { Player } from '../../game/core/Player';
 import type { Card } from '../../game/core/card/Card';
-import { CardType, Duration, EffectName, KeywordName, PhaseName, RelativePlayer } from '../../game/core/Constants';
+import { AbilityRestriction, CardType, Duration, EffectName, KeywordName, PhaseName, RelativePlayer, ZoneName } from '../../game/core/Constants';
 import { EnumHelpers } from '../../game/core/utils/EnumHelpers';
+import { EpicActionAbility } from '../../game/abilities/EpicActionAbility';
+import { DefeatCardSystem } from '../../game/gameSystems/DefeatCardSystem';
+import { SelectCardSystem } from '../../game/gameSystems/SelectCardSystem';
 import { BotCredits } from './BotCredits';
 import { BotDiscard } from './BotDiscard';
 import { BotCounters } from './BotCounters';
+import { BotDiscounts } from './BotDiscounts';
 import { BotUpgrades } from './BotUpgrades';
 import { BotRemoval } from './BotRemoval';
 import type { IRemovalProfile } from './BotRemoval';
@@ -74,7 +78,8 @@ export class BotEvaluator {
         // the initiative for the next round, once it is settled
         const holder = this.nextRoundFirstPlayer(game);
         if (holder) {
-            score += holder === me ? 2 : -2;
+            const worth = this.initiativeWorth(game);
+            score += holder === me ? worth : -worth;
         }
 
         // A base that the first attack of next round defeats is lost: its owner gets no action before that attack. Scored
@@ -89,8 +94,81 @@ export class BotEvaluator {
         return score;
     }
 
+    /** What going first next round is worth at least, and at most (which is what it was counted as on every board). */
+    private static readonly leastInitiativeWorth = 0.5;
+    private static readonly mostInitiativeWorth = 2;
+
+    /** What going first is worth for each point of power of the unit it lets a player defeat before that unit attacks. */
+    private static readonly initiativePerPowerDenied = 0.35;
+
+    /**
+     * What going first next round is worth in a two-player game. Going first is the first attack of the round: it
+     * decides which of two units that can defeat each other gets to attack. So it is worth what that attack denies:
+     * the power of the best unit each player could defeat with a first attack, before it attacks itself. On a board
+     * where neither side can defeat anything in one attack it is worth little: a card played or an attack made now
+     * is worth more than acting first on such a board, where it used to be given up for the initiative.
+     */
+    public initiativeWorth(game: Game): number {
+        const players = game.getPlayers().filter((player) => !player.eliminated);
+        if (players.length !== 2) {
+            return BotEvaluator.mostInitiativeWorth;
+        }
+        const denied = this.firstStrikeStake(players[0], players[1]) + this.firstStrikeStake(players[1], players[0]);
+        return Math.min(BotEvaluator.mostInitiativeWorth, BotEvaluator.leastInitiativeWorth + (BotEvaluator.initiativePerPowerDenied * denied / 2));
+    }
+
+    /**
+     * The most power among `defender`'s units that a unit of `attacker`'s would defeat by attacking it first next
+     * round, when every unit is ready again: the attack that unit then does not get to make. A Shield stops the attack
+     * from defeating it, and a Sentinel keeps it off the units beside it (not off another Sentinel, and not from a
+     * unit with Saboteur).
+     */
+    private firstStrikeStake(attacker: Player, defender: Player): number {
+        const defenders = defender.getArenaUnits() as unknown as Card[];
+        const guardedArenas = new Set(defenders.filter((unit) => this.hasKeyword(unit, KeywordName.Sentinel)).map((unit) => unit.zoneName));
+        let stake = 0;
+        for (const unit of attacker.getArenaUnits() as unknown as Card[]) {
+            const power = this.powerOf(unit) + this.keywordTotal(unit, KeywordName.Raid);
+            if (power <= 0 || this.doesNotReady(unit)) {
+                continue;
+            }
+            for (const enemy of defenders) {
+                if (enemy.zoneName !== unit.zoneName || this.shieldCount(enemy) > 0 || this.doesNotReady(enemy)) {
+                    continue;
+                }
+                const guarded = guardedArenas.has(enemy.zoneName) && !this.hasKeyword(enemy, KeywordName.Sentinel) && !this.hasKeyword(unit, KeywordName.Saboteur);
+                if (!guarded && power >= this.remainingHpOf(enemy)) {
+                    stake = Math.max(stake, this.powerOf(enemy));
+                }
+            }
+        }
+        return stake;
+    }
+
     /** How far short of a game decided now one decided by the first attack of next round is scored (see {@link evaluate}). */
     private static readonly firstAttackMargin = 1000;
+
+    /** Whether `score` is that of a game lost outright, not of one that the first attack of next round decides. */
+    public static isLostNow(score: number): boolean {
+        return score <= -BotEvaluator.win + (BotEvaluator.firstAttackMargin / 4);
+    }
+
+    /** Whether `score` is that of a game won, now or by the first attack of next round. */
+    public static isWon(score: number): boolean {
+        return score >= BotEvaluator.win - (2 * BotEvaluator.firstAttackMargin);
+    }
+
+    /**
+     * What `score` says of the position itself: without what a game taken as decided, now or by the first attack of
+     * next round, puts on top of it (see {@link evaluate}).
+     */
+    public static positionPart(score: number): number {
+        const decided = BotEvaluator.win - BotEvaluator.firstAttackMargin;
+        if (Math.abs(score) < decided - BotEvaluator.firstAttackMargin) {
+            return score;
+        }
+        return score - (Math.sign(score) * decided);
+    }
 
     /**
      * While nobody has taken the initiative this action phase: who can take it first, the player whose action it is
@@ -377,6 +455,7 @@ export class BotEvaluator {
             value += this.unitWorth(unit);
         }
         value += this.lastingEffectValue(player);
+        value += this.pendingDiscountValue(player, stillActing, seesHand);
 
         const resourceCount = this.numberFrom(() => player.resources.length, 0);
         if (seesHand) {
@@ -394,7 +473,8 @@ export class BotEvaluator {
             }
         }
 
-        value += resourceCount * 1.5;
+        // (a resource an effect will defeat at the regroup phase is one they have for this round only)
+        value += (resourceCount - this.resourcesToBeDefeated(player, resourceCount)) * 1.5;
         if (stillActing) {
             value += this.numberFrom(() => player.readyResourceCount, 0) * 0.2;
         }
@@ -405,10 +485,11 @@ export class BotEvaluator {
             value += 0.8;
         }
 
-        // a leader that has not been deployed yet is a unit still to come
+        // a leader that has not been deployed yet is a unit still to come; ready, its action is still to come this phase
+        const readyLeaderWorth = this.readyLeaderWorth(player, stillActing, seesHand);
         for (const leader of player.getAllDeckLeaders() as unknown as Card[]) {
             if (!this.isInPlay(leader)) {
-                value += this.isExhausted(leader) ? 0.5 : 1;
+                value += this.isExhausted(leader) ? 0.5 : 0.5 + readyLeaderWorth;
             }
         }
 
@@ -418,6 +499,20 @@ export class BotEvaluator {
             value -= (3 - deckSize) * 3;
         }
         return value;
+    }
+
+    /**
+     * What it is worth to `player` that their leader is ready: its action is still to come. A leader whose action only
+     * plays a card from hand for less is worth what that would still save them this phase, and less than the resources
+     * themselves, so that the action is used where it is free; once the player has finished for the phase it is worth
+     * no more than an exhausted one (both are ready in the next round).
+     */
+    private readyLeaderWorth(player: Player, stillActing: boolean, seesHand: boolean): number {
+        const saving = seesHand ? BotDiscounts.leaderActionSaving(player) : null;
+        if (saving == null) {
+            return 0.5;
+        }
+        return stillActing ? Math.min(0.5, 0.1 * saving) : 0;
     }
 
     /**
@@ -439,7 +534,7 @@ export class BotEvaluator {
 
         let damage = 0;
         for (const unit of player.getArenaUnits() as unknown as Card[]) {
-            if (this.isExhausted(unit) && !exhaustedToo) {
+            if (this.isExhausted(unit) && (!exhaustedToo || this.doesNotReady(unit))) {
                 continue;
             }
             const guarded = sharedSentinels
@@ -651,6 +746,58 @@ export class BotEvaluator {
         return value;
     }
 
+    /**
+     * What a discount waiting to be used this phase is worth to `player` (an attack of GNK Power Droid: the next unit
+     * costs 1 less). With their hand in sight, what ready resources are: the look ahead plays out what it buys. For an
+     * opponent whose hand is not seen, about a resource of board each while they have cards to spend it on and
+     * actions to do it with: nothing else in the position shows that they are about to play a card ahead of their
+     * resources.
+     */
+    private pendingDiscountValue(player: Player, stillActing: boolean, seesHand: boolean): number {
+        if (!stillActing || player.handZone.cards.length === 0) {
+            return 0;
+        }
+        return BotDiscounts.pendingDiscountCounted(player) * (seesHand ? 0.2 : 1);
+    }
+
+    /** Whether `player`'s base has an Epic Action they have not used yet. */
+    public hasEpicActionLeft(player: Player): boolean {
+        try {
+            const base = player.base as unknown as { owner: Player; getActionAbilities: () => unknown[] };
+            return base.getActionAbilities().some((ability) => ability instanceof EpicActionAbility && !ability.isSpent(base.owner));
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * How many of `player`'s resources an effect that waits for the regroup phase will defeat then: the price of the
+     * resources Sundari Palace's Epic Action lends them. At most the `resourceCount` they have.
+     */
+    private resourcesToBeDefeated(player: Player, resourceCount: number): number {
+        let count = 0;
+        try {
+            const effects = (player.game as Game).ongoingEffectEngine.effects as unknown as any[];
+            for (const effect of effects) {
+                if (effect.type !== EffectName.DelayedEffect || effect.source?.controller !== player || effect.isEffectActive?.() === false) {
+                    continue;
+                }
+                const choice = effect.impl?.getValue?.(undefined)?.immediateEffect;
+                if (!(choice instanceof SelectCardSystem)) {
+                    continue;
+                }
+                const properties = choice.generatePropertiesFromContext(effect.context) as unknown as
+                    { zoneFilter?: unknown; controller?: unknown; immediateEffect?: unknown; numCardsFunc?: (context: unknown) => number };
+                if (properties.zoneFilter === ZoneName.Resource && properties.controller === RelativePlayer.Self && properties.immediateEffect instanceof DefeatCardSystem) {
+                    count += Math.max(0, Number(properties.numCardsFunc?.(effect.context) ?? 1) || 0);
+                }
+            }
+        } catch {
+            return 0;
+        }
+        return Math.min(count, resourceCount);
+    }
+
     /** What a unit in play is worth to its controller. */
     public unitWorth(unit: Card): number {
         let worth = (this.powerOf(unit) * 1.1) + (this.remainingHpOf(unit) * 0.9) + (this.costOf(unit) * 0.25);
@@ -669,11 +816,30 @@ export class BotEvaluator {
         worth += this.keywordTotal(unit, KeywordName.Raid) * 0.5;
         worth += this.keywordTotal(unit, KeywordName.Restore) * 0.7;
         worth += this.shieldCount(unit) * 1.5;
+        // its attacks save its controller resources: worth more than its power and HP, and worth removing before it attacks
+        worth += BotDiscounts.engineWorth(unit);
 
         // an upgrade made for an enemy (a Bounty, can't ready, no abilities, Condemn) costs the unit about what it
         // would do in a fight, which its power and HP alone do not show
         worth -= BotUpgrades.harmfulUpgradeCount(unit) * (1 + (this.powerOf(unit) * 0.6));
+        // and so does its own rule that keeps it exhausted: it attacks no more (once, if it is ready now, which the
+        // attacks still to make count), and its power only answers an attacker
+        if (this.doesNotReady(unit)) {
+            worth -= 1 + (this.powerOf(unit) * 0.6);
+        }
         return Math.max(0.8, worth);
+    }
+
+    /**
+     * Whether a unit stays exhausted at the regroup phase as things stand: the unit itself says, so a rule with a
+     * condition (Rampart, Enjoy the Exit: unless its power is 4 or more) stops counting once the condition is met.
+     */
+    public doesNotReady(unit: Card): boolean {
+        try {
+            return unit.hasRestriction(AbilityRestriction.DoesNotReadyDuringRegroup) === true;
+        } catch {
+            return false;
+        }
     }
 
     /** What a card in hand is worth: more when it can be played soon. */

@@ -59,6 +59,9 @@ jobs:
           # the development defaults (.env.local.example); each installed copy makes its own session secret
           printf 'NEXT_PUBLIC_ROOT_URL=http://localhost:9500\nNEXTAUTH_URL=http://localhost:3000\nNEXTAUTH_SECRET=verysecret\n' > .env.local
           npm ci --no-audit --no-fund
+          # the app's own game server address is built in, over the development one (tools/build-client.cmd does the same)
+          export NEXT_PUBLIC_ROOT_URL="$(node -p "require('../tools/app-ports').gameServerUrl")"
+          export NEXTAUTH_URL="$(node -p "require('../tools/app-ports').interfaceOrigin")"
           node node_modules/next/dist/bin/next build
 
       - name: App window (Electron; build-package.js stages its Windows build, the Mac builds are fetched later)
