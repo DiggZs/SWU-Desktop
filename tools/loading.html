@@ -37,12 +37,14 @@
     <p id="detail"></p>
     <p id="hint" hidden>Still starting. The first start downloads the card data from FFG, which needs an internet connection. If this goes on for more than a few minutes, look at the files in the <b>logs</b> folder next to the app.</p>
 <script>
-    // the app's ports: the window passes them (tools\app-ports.js); these are the same, for a page opened without them
+    // the app's addresses: the window passes them (tools\app-ports.js) and leads them to this start's servers
     const ports = new URLSearchParams(location.search);
     const app = `http://localhost:${ports.get('interface') ?? 38917}/`;
     const engine = `http://localhost:${ports.get('gameServer') ?? 38918}/api/ongoing-games`;
-    // what the launcher (tools\launcher.js) tells this page while the app starts: a card data download, or an error
-    const startStatus = `http://127.0.0.1:${ports.get('startStatus') ?? 38919}/start-status`;
+    // what the launcher (tools\launcher.js) tells this page while the app starts: a card data download, or an error;
+    // it picks the port at each start
+    const startStatusPort = ports.get('startStatus');
+    const startStatus = startStatusPort ? `http://127.0.0.1:${startStatusPort}/start-status` : null;
     const status = document.getElementById('status');
     const detail = document.getElementById('detail');
     const bar = document.getElementById('bar');
@@ -178,7 +180,7 @@
 
     let shownDownload = false;
     async function checkStartStatus() {
-        if (failed || engineIsUp) {
+        if (failed || engineIsUp || !startStatus) {
             return;
         }
         try {
@@ -230,12 +232,6 @@
             detail.textContent = '';
             showStatus('Game server is up. Loading the table…');
             if (await isUp(app)) {
-                // what answers may be another program on these ports: the launcher says so first
-                const error = await fetch(startStatus, { cache: 'no-store' }).then((response) => response.json()).then((status) => status.error, () => null);
-                if (error) {
-                    showError(error);
-                    return;
-                }
                 location.replace(app);
                 return;
             }

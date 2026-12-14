@@ -3,6 +3,10 @@
 // tools\launcher.js starts it once the game server and the interface are starting, and stops them when it closes.
 // It shows tools\loading.html until the interface answers, then the game at http://localhost:38917/ (tools\app-ports.js).
 //
+// The servers listen on 127.0.0.1 at ports the launcher picks at each start; the window maps the app's two addresses
+// (localhost:38917 and :38918) onto them, and adds the start's access key to every request it sends them, which the
+// servers ask for (tools\server-guard.js). Nothing else on this computer has the key.
+//
 // What the app keeps (decks, settings, the name you play under) lives in the app's own folder, in .app-data, never in
 // a browser's profile. Links to other sites open in your normal browser.
 
@@ -25,6 +29,30 @@ if (isMac && app.isPackaged && !process.env.SWU_ROOT) {
 const appPorts = require(path.join(root, 'tools', 'app-ports.js'));
 const appOrigin = appPorts.interfaceOrigin;
 const loadingPage = path.join(root, 'tools', 'loading.html');
+
+/**
+ * This start's servers, from the launcher (tools\launcher.js, spawnWindow): their ports and the access key. Null when
+ * the window program is started only to bring the open window to the front. The key is taken out of this program's
+ * environment at once, so the programs the window starts (its pages among them) are not given it.
+ */
+function takeConnection() {
+    const { SWU_ACCESS_KEY: accessKey, SWU_INTERFACE_AT: interfaceAt, SWU_GAME_SERVER_AT: gameServerAt, SWU_START_STATUS_PORT: startStatusPort } = process.env;
+    delete process.env.SWU_ACCESS_KEY;
+    const address = /^127\.0\.0\.1:\d+$/;
+    if (!accessKey || !address.test(interfaceAt ?? '') || !address.test(gameServerAt ?? '')) {
+        return null;
+    }
+    return { accessKey, interfaceAt, gameServerAt, startStatusPort: /^\d+$/.test(startStatusPort ?? '') ? startStatusPort : '' };
+}
+const connection = takeConnection();
+// the app's addresses lead to this start's servers, for every page of the window; a server elsewhere on 38917 or
+// 38918 is never reached
+if (connection) {
+    app.commandLine.appendSwitch('host-rules', [
+        `MAP localhost:${appPorts.interfacePort} ${connection.interfaceAt}`,
+        `MAP localhost:${appPorts.gameServerPort} ${connection.gameServerAt}`,
+    ].join(', '));
+}
 const iconFile = path.join(root, 'tools', 'app-window', 'icon.ico');
 
 // for testing the app: SWU_MUTE=true starts it without sound, SWU_DEBUG_PORT=<port> lets a test read its pages
@@ -45,6 +73,17 @@ const allowsDevTools = !app.isPackaged || process.env.SWU_DEVTOOLS === 'true';
 
 /** What the game's pages may ask the window for: copying to the clipboard and full screen. Nothing else is granted. */
 const allowedPermissions = new Set(['clipboard-sanitized-write', 'fullscreen']);
+
+/** Every request to the app's two addresses (pages, data and the game's WebSocket) carries the start's access key. */
+function sendAccessKey() {
+    if (!connection) {
+        return;
+    }
+    const urls = [appPorts.interfacePort, appPorts.gameServerPort].flatMap((port) => [`http://localhost:${port}/*`, `ws://localhost:${port}/*`]);
+    session.defaultSession.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
+        callback({ requestHeaders: { ...details.requestHeaders, 'X-SWU-Access': connection.accessKey } });
+    });
+}
 
 function limitPermissions() {
     const isOwnPage = (url) => typeof url === 'string' && (url.startsWith(`${appOrigin}/`) || url === appOrigin);
@@ -154,7 +193,7 @@ function createWindow() {
     });
 
     window.loadFile(loadingPage, {
-        query: { interface: String(appPorts.interfacePort), gameServer: String(appPorts.gameServerPort), startStatus: String(appPorts.startStatusPort) },
+        query: { interface: String(appPorts.interfacePort), gameServer: String(appPorts.gameServerPort), startStatus: connection?.startStatusPort ?? '' },
     });
     return window;
 }
@@ -213,12 +252,20 @@ async function moveKeptDataToTheAppsAddress() {
     }
 }
 
-// one window: starting the app again brings the open one to the front
-if (!app.requestSingleInstanceLock()) {
+// one window: starting the app again brings the open one to the front. A window started by a new start of the launcher
+// (it has servers of its own) replaces this one instead: this window's servers are gone, or the launcher would not
+// have started new ones (tools\launcher.js, closeWindowOfEarlierStart)
+if (!app.requestSingleInstanceLock({ replaces: connection !== null })) {
     app.quit();
 } else {
     let mainWindow = null;
-    app.on('second-instance', () => {
+    app.on('second-instance', (event, argv, workingDirectory, additionalData) => {
+        if (additionalData?.replaces === true) {
+            // after this handler has answered the new window: one that gets no answer takes the window's place
+            // itself, as if none were open
+            setTimeout(() => app.exit(0), 250);
+            return;
+        }
         if (mainWindow) {
             if (mainWindow.isMinimized()) {
                 mainWindow.restore();
@@ -236,6 +283,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     app.whenReady().then(async () => {
         limitPermissions();
+        sendAccessKey();
         await moveKeptDataToTheAppsAddress();
         mainWindow = createWindow();
     });

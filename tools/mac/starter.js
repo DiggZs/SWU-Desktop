@@ -355,7 +355,7 @@ function startInstalled() {
     try {
         windowApp.prepare(root, log);
     } catch (error) {
-        // the launcher opens the app in the browser instead
+        // the launcher then says in its log that the window is missing
         log(`window: could not be made (${error.message})`);
     }
     spawn(process.execPath, [path.join(root, 'tools', 'launcher.js')], { cwd: root, detached: true, stdio: 'ignore' }).unref();
