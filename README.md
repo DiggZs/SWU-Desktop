@@ -1,3 +1,5 @@
+<p align="center"><img src="client/public/swu-desktop-eye.svg" width="160" height="160" alt="SWU Desktop logo: a gold grille eye"></p>
+
 # SWU Desktop
 
 Star Wars: Unlimited on this computer, against local AI players. Formats: Premier, Eternal, Twin Suns
