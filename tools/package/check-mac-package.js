@@ -70,6 +70,16 @@ function isPortOpen(port) {
     });
 }
 
+/** The ports this start's servers listen on, as the launcher logs them once it has picked them; null until then. */
+function serverPorts() {
+    try {
+        const found = /ports: interface (\d+), game server (\d+)/.exec(fs.readFileSync(path.join(home, 'logs', 'launcher.log'), 'utf8'));
+        return found ? { interface: Number(found[1]), gameServer: Number(found[2]) } : null;
+    } catch {
+        return null;
+    }
+}
+
 async function json(url) {
     try {
         const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
@@ -127,9 +137,10 @@ async function main() {
     const architecture = spawnSync('/usr/bin/lipo', ['-archs', path.join(windowApp, 'Contents', 'MacOS', 'Electron')], { encoding: 'utf8' }).stdout.trim();
     step(`window made and signed (${architecture})`);
 
-    await waitFor('the interface did not start', () => isPortOpen(appPorts.interfacePort), 300000);
+    const ports = await waitFor('the launcher picked no ports for the servers', serverPorts, 300000);
+    await waitFor('the interface did not start', () => isPortOpen(ports.interface), 300000);
     step('interface up');
-    await waitFor('the game server did not start (the first start downloads the card data first)', () => isPortOpen(appPorts.gameServerPort), 900000);
+    await waitFor('the game server did not start (the first start downloads the card data first)', () => isPortOpen(ports.gameServer), 900000);
     step('game server up');
 
     const page = await waitFor('the window does not show the game', async () => {
@@ -148,7 +159,7 @@ async function main() {
     step('closing the window');
     const browser = await json(`http://127.0.0.1:${debugPort}/json/version`);
     await devtools(browser.webSocketDebuggerUrl, 'Browser.close').catch(() => undefined);
-    await waitFor('the servers did not stop when the window closed', async () => !(await isPortOpen(appPorts.interfacePort)) && !(await isPortOpen(appPorts.gameServerPort)), 60000);
+    await waitFor('the servers did not stop when the window closed', async () => !(await isPortOpen(ports.interface)) && !(await isPortOpen(ports.gameServer)), 60000);
     step('the app stopped with its window\n\nPASSED');
 }
 

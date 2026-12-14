@@ -45,7 +45,14 @@ The pictures leave the card art and table backgrounds out (plain tiles in their 
   engine): it does not use Edge or Chrome, their profiles or their settings. What it keeps (decks, settings, the name
   you play under) is in `.app-data`; the first start takes it over from the Edge window used before (`.app-profile`,
   left as it was). Links to other sites open in your normal browser. Keys: F11 full screen, F5 reload, Ctrl +/-/0
-  zoom, F12 developer tools. Without `tools\app-window\node_modules\electron` the app opens in Edge as before.
+  zoom, F12 developer tools. The window is needed: without `tools\app-window\node_modules\electron` the app does not
+  start (`logs\launcher.log` says how to install it).
+- **Only the window can use the servers.** The game server and the interface listen on this computer only
+  (127.0.0.1), on ports picked free at each start, so another program on a port never stops the app. Each start
+  makes a new access key that only the servers and the window get, and the servers refuse any request without it, or
+  from another site or address (`tools\server-guard.js`), so neither another program nor a web page in your browser
+  can use them. The window keeps showing the app at `http://localhost:38917` (`tools\app-ports.js`) and leads that
+  address to this start's servers, so what it keeps there stays.
 - **Stop:** close that window. The two local servers stop with it.
 - If something is left running: `tools\stop.cmd`.
 - To see what the launcher is doing: `start-with-console.cmd`. Logs are in `logs\`.
@@ -392,8 +399,8 @@ Limits for hosting (`engine\simulator-settings.json`, read again on every reques
 
 | Folder | What |
 | --- | --- |
-| `engine\` | Rules engine and game server (port 38918 in the app, 9500 with npm run dev). AI lives in `server\gamenode\ai\`. |
-| `client\` | The app's interface (port 38917 in the app, 3000 with npm run dev; the app's ports are in `tools\app-ports.js`). Card images are not part of the app: the window loads them from Karabast's public image store (`karabast-data.s3.amazonaws.com`), as Karabast does, and keeps each one in its cache (`.app-data`), so cards seen once show offline too. |
+| `engine\` | Rules engine and game server (a port picked at each start in the app, 9500 with npm run dev). AI lives in `server\gamenode\ai\`. |
+| `client\` | The app's interface (a port picked at each start in the app, shown at `localhost:38917`; 3000 with npm run dev; see `tools\app-ports.js`). Card images are not part of the app: the window loads them from Karabast's public image store (`karabast-data.s3.amazonaws.com`), as Karabast does, and keeps each one in its cache (`.app-data`), so cards seen once show offline too. |
 | `rules\` | The official rules documents (Fantasy Flight Games' PDFs), for reference while developing. Kept locally: not in the repository or in any package. |
 | `tools\` | Launcher, bundled Node (`node26\`, not in the repository), image downloader, stop script, the list of AI benchmark decklists (`bench-decks\sources.json`; `fetch-bench-decks.js` downloads the lists), the interface build command, the packaging script (`package\`) and the updater and release command (`update\`). |
 | `dist\` | What the packaging script and the release command make: the setup file, the app as a folder, and releases (`updates\`). |
