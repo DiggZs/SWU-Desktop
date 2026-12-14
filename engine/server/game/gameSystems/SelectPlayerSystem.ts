@@ -1,7 +1,7 @@
 import type { AbilityContext } from '../core/ability/AbilityContext';
 import { PlayerTargetResolver } from '../core/ability/abilityTargets/PlayerTargetResolver';
 import type { GameStateChangeRequired, MetaEventName } from '../core/Constants';
-import { TargetMode } from '../core/Constants';
+import { RelativePlayer, TargetMode } from '../core/Constants';
 import type { GameEvent } from '../core/event/GameEvent';
 import type { IPlayerTargetSystemProperties } from '../core/gameSystem/PlayerTargetSystem';
 import { PlayerTargetSystem } from '../core/gameSystem/PlayerTargetSystem';
@@ -38,6 +38,28 @@ export class SelectPlayerSystem<TContext extends AbilityContext = AbilityContext
     public override canAffectInternal(target: Player | Player[], context: TContext, additionalProperties?: Partial<ISelectPlayerProperties<TContext>>, mustChangeGameState?: GameStateChangeRequired): boolean {
         const properties = super.generatePropertiesFromContext(context, additionalProperties);
         return properties.immediateEffect.canAffect(target, context, additionalProperties, mustChangeGameState);
+    }
+
+    // The player is chosen from both players, so the effect is legal if it can affect either of them,
+    // not just the inherited default target (the opponent)
+    public override hasLegalTarget(context: TContext, additionalProperties: Partial<ISelectPlayerProperties<TContext>> = {}, mustChangeGameState?: GameStateChangeRequired): boolean {
+        return this.selectablePlayers(context, additionalProperties).some((player) => this.canAffect(player, context, additionalProperties, mustChangeGameState));
+    }
+
+    // SWU Desktop: the same candidates PlayerTargetResolver offers, so every player in a multiplayer game counts,
+    // not only the player and one opponent
+    private selectablePlayers(context: TContext, additionalProperties: Partial<ISelectPlayerProperties<TContext>>): Player[] {
+        if (!context.player) {
+            return [];
+        }
+        switch (super.generatePropertiesFromContext(context, additionalProperties).playerFilter) {
+            case RelativePlayer.Self:
+                return [context.player];
+            case RelativePlayer.Opponent:
+                return context.player.opponents;
+            default:
+                return context.game.getPlayersInSeatOrderFrom(context.player).filter((candidate) => !candidate.eliminated);
+        }
     }
 
     public override queueGenerateEventGameSteps(events: GameEvent[], context: TContext, additionalProperties: Partial<ISelectPlayerProperties<TContext>> = {}): void {

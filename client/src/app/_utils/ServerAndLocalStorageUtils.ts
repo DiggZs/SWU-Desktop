@@ -642,9 +642,6 @@ export const checkSwuStatsLinkStatus = async (
             `${process.env.NEXT_PUBLIC_ROOT_URL}/api/user/${user.id}/swustatsLink`,
             {
                 method: 'GET',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
                 credentials: 'include'
             }
         );
@@ -678,9 +675,6 @@ export const checkSwubaseLinkStatus = async (
             `${process.env.NEXT_PUBLIC_ROOT_URL}/api/user/${user.id}/swubaseLink`,
             {
                 method: 'GET',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
                 credentials: 'include'
             }
         );
@@ -922,9 +916,6 @@ export const fetchSwuStatsDecks = async (
             `${process.env.NEXT_PUBLIC_ROOT_URL}/api/user/${user.id}/swustats/decks`,
             {
                 method: 'GET',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
                 credentials: 'include'
             }
         );

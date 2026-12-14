@@ -152,6 +152,22 @@ export const FormatPlayerCounts: Partial<Record<SwuGameFormat, number[]>> = {
     [SwuGameFormat.TwinSuns]: [3, 4],
 };
 
+/** Lobby formats only some users may create, with the feature flag that lets them. The server refuses them to everyone else. */
+const LobbyFormatFeatureFlags: Partial<Record<SwuGameFormat, FeatureFlag>> = {
+    [SwuGameFormat.FauxSuns]: FeatureFlag.FauxSunsAccess,
+};
+
+/**
+ * The lobby formats this user may create: every one in `LobbyFormatConfigs` that needs no feature flag, or whose flag
+ * is on for them. In development every flag counts as on, as it does on a local server with no database.
+ */
+export function getLobbyFormatConfigs(featureFlags?: Partial<Record<FeatureFlag, boolean>>): IFormatModeConfig[] {
+    return LobbyFormatConfigs.filter((config) => {
+        const flag = LobbyFormatFeatureFlags[config.format];
+        return !flag || process.env.NODE_ENV === 'development' || featureFlags?.[flag] === true;
+    });
+}
+
 export const QueueFormatConfigs: IFormatModeConfig[] = [
     { format: SwuGameFormat.Premier, cardPools: [CardPool.Current], gamesToWinModes: [GamesToWinMode.BestOfOne, GamesToWinMode.BestOfThree] },
     { format: SwuGameFormat.Eternal, cardPools: [CardPool.Current], gamesToWinModes: [GamesToWinMode.BestOfOne, GamesToWinMode.BestOfThree] },
@@ -210,6 +226,19 @@ export enum ZoneName {
 }
 
 /**
+ * Where a resource revealed to be played using Plot stands. The server sends it as the card's `revealedForPlot`, and
+ * sends the card face up to everyone, from the reveal until the triggers of the leader's deploy are all done.
+ */
+export enum PlotRevealStatus {
+
+    /** Its controller has yet to play it or pass on it */
+    Pending = 'pending',
+
+    /** Its controller passed on it, or could not play it */
+    Passed = 'passed',
+}
+
+/**
  * In the regroup phase's resource step, what the opponent who has the initiative has chosen. The server sends it in the
  * prompt state of the player without the initiative only, as `opponentResourceChoice`.
  */
@@ -229,6 +258,11 @@ export enum OpponentMulliganChoice {
     Keep = 'keep',
 }
 
+/**
+ * What an undo would do now, as the server reports it for each player: the quick undo in
+ * `availableSnapshots.quickSnapshotAvailable`, and an undo to the start of the latest action or regroup phase in
+ * `availableSnapshots.phaseSnapshotsAvailable`. The server takes an undo that is free or a request; it refuses any other.
+ */
 export enum QuickUndoAvailableState {
     NoSnapshotAvailable = 'noSnapshotAvailable',
     UndoRequestsBlocked = 'undoRequestsBlocked',

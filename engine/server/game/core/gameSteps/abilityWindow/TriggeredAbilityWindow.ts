@@ -1,5 +1,6 @@
 import type { TriggeredAbilityContext } from '../../ability/TriggeredAbilityContext';
-import { AbilityType, RelativePlayer } from '../../Constants';
+import type { Card } from '../../card/Card';
+import { AbilityType, PlotRevealStatus, RelativePlayer, ZoneName } from '../../Constants';
 import type { EventWindow } from '../../event/EventWindow';
 import type { Game } from '../../Game';
 import { PreResolvedOptionalChoice } from '../AbilityResolver';
@@ -7,6 +8,7 @@ import type { IResolutionChoice } from '../PromptInterfaces';
 import { TriggerWindowBase } from './TriggerWindowBase';
 import type { BountyAbility } from '../../../abilities/keyword/BountyAbility';
 import { TextHelper } from '../../utils/TextHelper';
+import { queuePlotRevealSteps } from '../../../abilities/keyword/PlotReveal';
 
 /** The Bounty `context` belongs to, when its controller has yet to choose who collects it (CR Bounty 13.f) */
 function bountyAwaitingCollectorChoice(context: TriggeredAbilityContext): BountyAbility | null {
@@ -19,6 +21,38 @@ function bountyAwaitingCollectorChoice(context: TriggeredAbilityContext): Bounty
 }
 
 export class TriggeredAbilityWindow extends TriggerWindowBase {
+    private plotRevealsChecked = false;
+
+    /** The cards revealed to be played using Plot off a leader deploy in this window, each with its identity as revealed */
+    private readonly cardsRevealedForPlot = new Map<Card, number>();
+
+    /**
+     * The cards revealed to be played using Plot off a leader deploy in this window that are still in the resources they
+     * were revealed from, each with where it stands. A card that is passed on stays revealed until the window is done.
+     */
+    public get plotRevealStatuses(): Map<Card, PlotRevealStatus> {
+        const statuses = new Map<Card, PlotRevealStatus>();
+
+        if (this.cardsRevealedForPlot.size === 0) {
+            return statuses;
+        }
+
+        const cardsWithPlotTrigger = new Set(
+            this.triggeredAbilities
+                .filter((trigger) => trigger.ability.isPlotAbility())
+                .map((trigger) => trigger.source)
+        );
+
+        for (const [card, identityIdAsRevealed] of this.cardsRevealedForPlot) {
+            // one that was played is no longer revealed, even if something has since put it back in the resources
+            if (card.zoneName === ZoneName.Resource && card.identityId === identityIdAsRevealed) {
+                statuses.set(card, cardsWithPlotTrigger.has(card) ? PlotRevealStatus.Pending : PlotRevealStatus.Passed);
+            }
+        }
+
+        return statuses;
+    }
+
     public constructor(
         game: Game,
         triggerAbilityType: AbilityType.Triggered | AbilityType.DelayedEffect,
@@ -29,6 +63,22 @@ export class TriggeredAbilityWindow extends TriggerWindowBase {
 
     public override shouldCleanUpTriggers(): boolean {
         return !this.choosePlayerResolutionOrderComplete;
+    }
+
+    protected override queueStepsBeforeResolution(): boolean {
+        if (this.plotRevealsChecked || this.triggerAbilityType !== AbilityType.Triggered) {
+            return false;
+        }
+
+        this.plotRevealsChecked = true;
+
+        return queuePlotRevealSteps(
+            this.game,
+            this.triggeringEvents,
+            this.triggeredAbilities,
+            (triggers) => this.removeUnresolvedTriggers(triggers),
+            (cards) => cards.forEach((card) => this.cardsRevealedForPlot.set(card, card.identityId))
+        );
     }
 
     public override addTriggeredAbilityToWindow(context: TriggeredAbilityContext) {
