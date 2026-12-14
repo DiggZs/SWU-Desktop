@@ -2154,7 +2154,8 @@ export class Lobby {
     }
 
     /**
-     * The `startGameAsync` command. With no game in the lobby, its owner starts one once both players are ready. After a
+     * The `startGameAsync` command. With no game in the lobby, its owner starts one once every seat (2 to 4) is filled and
+     * ready. After a
      * game, the player who did not ask for a quick rematch accepts it with this, which starts the next game at once.
      * Nothing starts a game while one is being played.
      */
@@ -2170,7 +2171,7 @@ export class Lobby {
             );
         } else {
             rejectCommandUnless(userId === this.lobbyOwnerId, CommandRejectionReason.NotAllowed, 'only the lobby owner starts a game');
-            rejectCommandUnless(this.users.length === 2 && this.users.every((u) => u.ready), CommandRejectionReason.NotAllowed, 'both players must be ready');
+            rejectCommandUnless(this.isFilled() && this.users.every((u) => u.ready), CommandRejectionReason.NotAllowed, 'every seat must be filled and ready');
         }
 
         await this.startNewGameAsync();
