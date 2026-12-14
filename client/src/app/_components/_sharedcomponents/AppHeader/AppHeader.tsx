@@ -55,6 +55,7 @@ const AppHeader: React.FC = () => {
     return (
         <Box component="header" sx={styles.bar}>
             <MuiLink component={NextLink} href="/" sx={styles.wordmark} aria-label="SWU Desktop: Play">
+                <Box component="img" src="/swu-desktop-eye.svg" alt="" sx={styles.logo} />
                 SWU DESKTOP
             </MuiLink>
             <Box component="nav" sx={styles.nav} aria-label="Main">
@@ -108,6 +109,9 @@ const styles = {
     },
     wordmark: {
         flex: '0 0 auto',
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '12px',
         fontSize: '26px',
         fontWeight: 700,
         letterSpacing: '0.08em',
@@ -117,6 +121,14 @@ const styles = {
         whiteSpace: 'nowrap',
         '&:hover': { color: homeColors.text, opacity: 0.85 },
         '&:focus-visible': { outline: `2px solid ${homeColors.select}`, outlineOffset: '4px', borderRadius: '4px' },
+    },
+
+    /** The app icon's eye, without its tile. */
+    logo: {
+        display: 'block',
+        width: '38px',
+        height: '38px',
+        flex: '0 0 auto',
     },
     nav: {
         marginLeft: 'auto',
