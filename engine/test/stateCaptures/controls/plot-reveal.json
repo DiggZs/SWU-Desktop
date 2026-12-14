@@ -157,6 +157,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 0,
             "hasInitiative": true,
             "availableResources": 4,
             "leaders": [
@@ -324,6 +326,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 1,
             "hasInitiative": false,
             "availableResources": 0,
             "leaders": [
@@ -412,9 +416,14 @@
         "spectators": [],
         "started": true,
         "format": "premier",
+        "gameMode": "standard",
         "winners": [],
         "undoEnabled": false,
         "ongoingEffects": [],
+        "actionLog": {
+          "actions": [],
+          "currentPlayerId": "111"
+        },
         "newAnimations": [],
         "animationOffset": 0,
         "totalAnimations": 0,
@@ -586,6 +595,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 0,
             "hasInitiative": true,
             "availableResources": 4,
             "leaders": [
@@ -753,6 +764,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 1,
             "hasInitiative": false,
             "availableResources": 0,
             "leaders": [
@@ -841,9 +854,14 @@
         "spectators": [],
         "started": true,
         "format": "premier",
+        "gameMode": "standard",
         "winners": [],
         "undoEnabled": false,
         "ongoingEffects": [],
+        "actionLog": {
+          "actions": [],
+          "currentPlayerId": "111"
+        },
         "newAnimations": [],
         "animationOffset": 0,
         "totalAnimations": 0,
@@ -1016,6 +1034,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 0,
             "hasInitiative": true,
             "availableResources": 4,
             "leaders": [
@@ -1138,6 +1158,8 @@
               "credits": []
             },
             "disconnected": false,
+            "eliminated": false,
+            "seatIndex": 1,
             "hasInitiative": false,
             "availableResources": 0,
             "leaders": [
@@ -1226,9 +1248,14 @@
         "spectators": [],
         "started": true,
         "format": "premier",
+        "gameMode": "standard",
         "winners": [],
         "undoEnabled": false,
         "ongoingEffects": [],
+        "actionLog": {
+          "actions": [],
+          "currentPlayerId": "111"
+        },
         "newAnimations": [],
         "animationOffset": 0,
         "totalAnimations": 0,
