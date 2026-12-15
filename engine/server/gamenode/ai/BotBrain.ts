@@ -3,6 +3,7 @@ import type { Player } from '../../game/core/Player';
 import type { Card } from '../../game/core/card/Card';
 import { KeywordName, PhaseName, ZoneName } from '../../game/core/Constants';
 import { DisplayCardSelectionState, PromptType, StatefulPromptType } from '../../game/core/gameSteps/PromptInterfaces';
+import { PlotRevealPromptTitle } from '../../game/abilities/keyword/PlotReveal';
 import type { IButton } from '../../game/core/gameSteps/PromptInterfaces';
 import { GameCommand } from '../SocketCommands';
 import { BotSandbox } from './BotSandbox';
@@ -1716,8 +1717,34 @@ export class BotBrain {
                 break;
             }
             case StatefulPromptType.DistributeIndirectDamage: {
-                // ours to assign among our own cards: the base soaks it while it safely can, then the cheapest units
                 const base = targets.find((card) => card.isBase());
+                if (targets.length > 0 && !targets.some(isOurs)) {
+                    // an opponent's, which a card lets us assign (Devastator): their base when that defeats it; otherwise
+                    // each unit it can defeat (no Shield stops indirect damage) that is worth more than what the base
+                    // is then spared (the last of the damage, which counts most), the unit that gives most for each
+                    // damage first, and the rest on the base
+                    if (base && this.remainingHpOf(base) <= remaining) {
+                        give(base, remaining);
+                        break;
+                    }
+                    const worthPerDamage = (unit: Card) => this.evaluator.unitWorth(unit) / Math.max(1, this.remainingHpOf(unit));
+                    const enemyUnits = targets.filter((card) => card.isUnit()).sort((a, b) => worthPerDamage(b) - worthPerDamage(a));
+                    for (const unit of enemyUnits) {
+                        const lethal = Math.max(1, this.remainingHpOf(unit));
+                        if (lethal <= remaining && (!base || this.evaluator.unitWorth(unit) > this.evaluator.baseDamageWorth(base, lethal, remaining - lethal))) {
+                            give(unit, lethal);
+                        }
+                    }
+                    if (base) {
+                        give(base, remaining);
+                    }
+                    for (const unit of enemyUnits) {
+                        give(unit, remaining);
+                    }
+                    break;
+                }
+
+                // ours to assign among our own cards: the base soaks it while it safely can, then the cheapest units
                 const units = targets.filter((card) => card.isUnit()).sort((a, b) => this.unitValue(a) - this.unitValue(b));
                 if (base && this.remainingHpOf(base) > remaining + 6) {
                     give(base, remaining);
@@ -1766,8 +1793,54 @@ export class BotBrain {
         return [GameCommand.StatefulPromptResults, { type: data.type, valueDistribution }, state.promptUuid];
     }
 
+    /**
+     * As its leader deploys: which of the Plot cards among its resources to reveal, one click at a time. Only a card
+     * that is revealed can then be played, so it reveals the ones its resources still ready pay for, the dearest first,
+     * and no other: a card it cannot pay for would be shown to the opponent for nothing.
+     */
+    private choosePlotReveal(game: Game, player: Player): BotCommand {
+        const state = player.promptState;
+        const cardByUuid = this.displayedCards(game);
+        const costOf = (uuid: string) => {
+            const card = cardByUuid.get(uuid);
+            return card ? this.costOf(card) : Number.POSITIVE_INFINITY;
+        };
+
+        let ready = Number(player.readyResourceCount) || 0;
+        const wanted = new Set<string>();
+        for (const shown of [...state.displayCards].sort((a, b) => costOf(b.cardUuid) - costOf(a.cardUuid))) {
+            if (costOf(shown.cardUuid) <= ready) {
+                wanted.add(shown.cardUuid);
+                ready -= costOf(shown.cardUuid);
+            }
+        }
+
+        const next = state.displayCards.find((shown) => wanted.has(shown.cardUuid) && shown.selectionState === DisplayCardSelectionState.Selectable);
+        if (next) {
+            return this.menuButton(player, next.cardUuid);
+        }
+        const anyChosen = state.displayCards.some((shown) => shown.selectionState === DisplayCardSelectionState.Selected);
+        return this.menuButton(player, anyChosen ? 'done' : 'selectNone');
+    }
+
+    /** The cards the prompt now open shows for choosing among, by uuid. */
+    private displayedCards(game: Game): Map<string, Card> {
+        const cardByUuid = new Map<string, Card>();
+        const promptCards = (game.getCurrentOpenPrompt() as any)?.displayCards ?? [];
+        for (const entry of promptCards) {
+            const card: Card = entry?.card ?? entry;
+            if (card?.uuid) {
+                cardByUuid.set(card.uuid, card);
+            }
+        }
+        return cardByUuid;
+    }
+
     private chooseDisplayCards(game: Game, player: Player): BotCommand | null {
         const state = player.promptState;
+        if (state.menuTitle === PlotRevealPromptTitle) {
+            return this.choosePlotReveal(game, player);
+        }
         const tried = this.triedFor(state.promptUuid);
         const selectable = state.displayCards.filter((card) => card.selectionState === DisplayCardSelectionState.Selectable && !tried.has(card.cardUuid));
 
@@ -1777,14 +1850,7 @@ export class BotBrain {
         }
 
         if (selectable.length > 0) {
-            const cardByUuid = new Map<string, Card>();
-            const promptCards = (game.getCurrentOpenPrompt() as any)?.displayCards ?? [];
-            for (const entry of promptCards) {
-                const card: Card = entry?.card ?? entry;
-                if (card?.uuid) {
-                    cardByUuid.set(card.uuid, card);
-                }
-            }
+            const cardByUuid = this.displayedCards(game);
 
             // of cards that cost about the same, the one that takes a unit off the table (an event, an upgrade's When
             // Played) before a unit: it costs the other player a card as well as its own price

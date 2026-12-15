@@ -2,7 +2,7 @@ import type { Game } from '../../game/core/Game';
 import type { Player } from '../../game/core/Player';
 import type { Card } from '../../game/core/card/Card';
 import { PhaseName, ZoneName } from '../../game/core/Constants';
-import { PromptType } from '../../game/core/gameSteps/PromptInterfaces';
+import { DisplayCardSelectionState, PromptType } from '../../game/core/gameSteps/PromptInterfaces';
 import type { IButton } from '../../game/core/gameSteps/PromptInterfaces';
 import { GameCommand } from '../SocketCommands';
 import type { BotCommand } from './BotBrain';
@@ -1076,7 +1076,9 @@ export class BotSearch {
 
     private promptFingerprint(player: Player): string {
         const state = player.promptState;
-        return `${state.promptUuid}|${(state.selectedCards ?? []).length}|${state.selectableCards.length}|${state.buttons.length}`;
+        // (cards shown to choose among, as in the Plot reveal, are chosen one answer at a time: each changes the prompt)
+        const chosenOfShown = (state.displayCards ?? []).filter((shown) => shown.selectionState === DisplayCardSelectionState.Selected).length;
+        return `${state.promptUuid}|${(state.selectedCards ?? []).length}|${state.selectableCards.length}|${state.buttons.length}|${chosenOfShown}`;
     }
 
     /** How many players still have their base's Epic Action to use. */

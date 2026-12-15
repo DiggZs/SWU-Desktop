@@ -679,6 +679,15 @@ export class BotEvaluator {
         return this.baseHpValue(Math.max(0, this.remainingHpOf(base)));
     }
 
+    /**
+     * What `amount` more damage on `base` is worth to the player dealing it, once `after` other damage has been dealt
+     * to it: the HP it takes, as a position counts them (the fewer are left, the more each counts).
+     */
+    public baseDamageWorth(base: Card, amount: number, after = 0): number {
+        const remaining = Math.max(0, this.remainingHpOf(base) - after);
+        return this.baseHpValue(remaining) - this.baseHpValue(Math.max(0, remaining - amount));
+    }
+
     private baseHpValue(remaining: number): number {
         let value = 0;
         for (let hp = 1; hp <= remaining; hp++) {
