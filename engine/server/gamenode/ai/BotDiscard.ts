@@ -1,7 +1,8 @@
 import type { Game } from '../../game/core/Game';
 import type { Player } from '../../game/core/Player';
 import type { Card } from '../../game/core/card/Card';
-import { PhaseName, ZoneName } from '../../game/core/Constants';
+import { PhaseName, RelativePlayer, ZoneName } from '../../game/core/Constants';
+import { DiscardSpecificCardSystem } from '../../game/gameSystems/DiscardSpecificCardSystem';
 
 /** The words of an ability that lets a card be played from the discard pile ("... play this unit from your discard pile"). */
 const playFromDiscardTitle = /\bplay\b.*\bfrom (?:your|the|its owner['’]s) discard pile\b/i;
@@ -16,22 +17,53 @@ const worksInDiscard = (ability: IDiscardZoneAbility): boolean => {
     return zones.includes(ZoneName.Discard);
 };
 
+/** Whether `card` has an ability that lets it be played from the discard pile (Kylo's TIE Silencer). */
+const playsFromDiscard = (card: Card): boolean => {
+    try {
+        const abilities = [...card.getPrintedTriggeredAbilities(), ...card.getPrintedActionAbilities()] as unknown as IDiscardZoneAbility[];
+        return abilities.some((ability) => worksInDiscard(ability) && playFromDiscardTitle.test(String(ability.getTitle?.() ?? '')));
+    } catch {
+        return false;
+    }
+};
+
 /**
  * Whether `card`, in `player`'s hand, could be played from the discard pile after being discarded from there now: it
  * has an ability that lets it, and `player` can still pay for it this phase.
  */
 const isPlayableOnceDiscarded = (game: Game, player: Player, card: Card): boolean => {
     try {
-        if (game.currentPhase !== PhaseName.Action || card.zoneName !== ZoneName.Hand) {
-            return false;
-        }
-        const abilities = [...card.getPrintedTriggeredAbilities(), ...card.getPrintedActionAbilities()] as unknown as IDiscardZoneAbility[];
-        const playsFromDiscard = abilities.some((ability) => worksInDiscard(ability) && playFromDiscardTitle.test(String(ability.getTitle?.() ?? '')));
-        if (!playsFromDiscard) {
+        if (game.currentPhase !== PhaseName.Action || card.zoneName !== ZoneName.Hand || !playsFromDiscard(card)) {
             return false;
         }
         const cost = Number((card as unknown as { cost?: number }).cost ?? 0);
         return cost <= player.readyResourceCount;
+    } catch {
+        return false;
+    }
+};
+
+interface ICostlyAction {
+    createContext: (player: Player) => unknown;
+    getCosts: (context: unknown) => {
+        isMetaActionCost?: () => boolean;
+        gameSystem?: { generatePropertiesFromContext: (context: unknown) => { zoneFilter?: unknown; controller?: unknown; immediateEffect?: unknown } };
+    }[];
+}
+
+/** Whether using `action` costs `player` a card of their choice from their own hand (Kylo Ren, Supreme Leader's action). */
+const costsACardFromHand = (action: unknown, player: Player): boolean => {
+    try {
+        const costly = action as ICostlyAction;
+        const context = costly.createContext(player);
+        return costly.getCosts(context).some((cost) => {
+            if (cost.isMetaActionCost?.() !== true || !cost.gameSystem) {
+                return false;
+            }
+            const properties = cost.gameSystem.generatePropertiesFromContext(context);
+            return properties.zoneFilter === ZoneName.Hand && properties.controller === RelativePlayer.Self &&
+              properties.immediateEffect instanceof DiscardSpecificCardSystem;
+        });
     } catch {
         return false;
     }
@@ -67,5 +99,7 @@ const playableNow = (game: Game, player: Player): Card[] => {
  */
 export const BotDiscard = {
     isPlayableOnceDiscarded,
+    playsFromDiscard,
+    costsACardFromHand,
     playableNow,
 };

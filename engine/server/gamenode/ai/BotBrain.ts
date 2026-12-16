@@ -689,7 +689,8 @@ export class BotBrain {
         if (offered.length > 0 || firstCards != null) {
             settings.rootCardUuids = new Set(offered);
         }
-        const search = new BotSearch(sandbox, settings, (simGame, simPlayer) => advisor.adviseAfresh(simGame, simPlayer), BotBrain.needsToAct, playout);
+        const charged: IBotSearchSettings = { ...settings, paysWithNeededCard: (simGame, simPlayer) => advisor.paysWithNeededCard(simGame, simPlayer) };
+        const search = new BotSearch(sandbox, charged, (simGame, simPlayer) => advisor.adviseAfresh(simGame, simPlayer), BotBrain.needsToAct, playout);
         const result = search.run();
         playoutBrain.ignoresCard = null;
         if (!result) {
@@ -1168,7 +1169,87 @@ export class BotBrain {
         if (harmfulWords.test(title) && !beneficialWords.test(title) && player.getEnemyArenaUnits().length === 0 && !(/base/i).test(title)) {
             return -1;
         }
+
+        // one that costs a card from our hand is only worth it for a card the hand can spare
+        if (BotDiscard.costsACardFromHand(action, player) && this.spareHandCard(game, player) == null) {
+            return -1;
+        }
         return 3;
+    }
+
+    /**
+     * Whether the prompt in front of `player` has them pay an ability's cost with a card of their own hand, and the
+     * hand cannot spare one (see {@link spareHandCard}).
+     */
+    public paysWithNeededCard(game: Game, player: Player): boolean {
+        try {
+            const selectable = player.promptState.selectableCards as Card[];
+            if (selectable.length === 0 || selectable.some((card) => card.controller !== player || card.zoneName !== ZoneName.Hand)) {
+                return false;
+            }
+            const ability = BotBrain.contextOf(game.getCurrentOpenPrompt())?.ability;
+            return ability != null && BotDiscard.costsACardFromHand(ability, player) && this.spareHandCard(game, player) == null;
+        } catch {
+            return false;
+        }
+    }
+
+    /** About what the card a player keeps of the two they draw each round costs to play. */
+    private static readonly drawnCardSpend = 2;
+
+    /**
+     * How many of `player`'s resources would stay unused over the next two rounds for want of cards to spend them on:
+     * what they will have in each, less the most the cards of their hand can use of it (each played in one of the two
+     * rounds or in neither; `without` left out), and less what the cards they draw are likely to use.
+     */
+    private unusedSoon(player: Player, without: Card | null = null): number {
+        const resources = Math.min(60, this.numberFrom(() => player.resources.length, 0));
+        const first = resources + 1;
+        const second = resources + 2;
+        const drawn = this.numberFrom(() => player.drawDeck.length, 10) > 0 ? BotBrain.drawnCardSpend : 0;
+
+        // every pair of totals the cards can come to, the first round's total times 64 plus the second's
+        let totals = new Set<number>([0]);
+        for (const card of player.handZone.cards as Card[]) {
+            const cost = Math.round(this.costOf(card));
+            if (card === without || cost <= 0 || cost > second) {
+                continue;
+            }
+            const withCard = new Set(totals);
+            for (const total of totals) {
+                const inFirst = Math.floor(total / 64);
+                const inSecond = total % 64;
+                if (inFirst + cost <= first) {
+                    withCard.add(((inFirst + cost) * 64) + inSecond);
+                }
+                if (inSecond + cost <= second) {
+                    withCard.add((inFirst * 64) + inSecond + cost);
+                }
+            }
+            totals = withCard;
+        }
+        let least = Number.POSITIVE_INFINITY;
+        for (const total of totals) {
+            least = Math.min(least, Math.max(0, first - Math.floor(total / 64) - drawn) + Math.max(0, second - (total % 64) - drawn));
+        }
+        return least;
+    }
+
+    /**
+     * A card of `player`'s hand that costs them little to discard now: one that can still be played from the discard
+     * pile, or else the one worth least of those whose loss leaves no more of the next two rounds' resources unused (a card
+     * that could be played from the discard pile another time is kept for that). Null when the hand needs each card it
+     * holds: a card given up from such a hand costs its controller those resources too.
+     */
+    private spareHandCard(game: Game, player: Player): Card | null {
+        const hand = player.handZone.cards as Card[];
+        const notLost = hand.find((card) => BotDiscard.isPlayableOnceDiscarded(game, player, card));
+        if (notLost) {
+            return notLost;
+        }
+        const unused = this.unusedSoon(player);
+        const spare = hand.filter((card) => !BotDiscard.playsFromDiscard(card) && this.unusedSoon(player, card) <= unused);
+        return spare.length > 0 ? this.minBy(spare, (card) => this.cardValue(card)) : null;
     }
 
     /**
@@ -1462,6 +1543,13 @@ export class BotBrain {
             if (spare) {
                 tried.add(spare.uuid);
                 return [GameCommand.CardClicked, spare.uuid];
+            }
+            // then one whose loss leaves no more of the next two rounds' resources unused
+            const spareNext = selectable.every((card) => card.controller === player && card.zoneName === ZoneName.Hand)
+                ? this.spareHandCard(game, player) : null;
+            if (spareNext && selectable.includes(spareNext)) {
+                tried.add(spareNext.uuid);
+                return [GameCommand.CardClicked, spareNext.uuid];
             }
             // then one that the resources still ready cannot pay for, before one that can still be played this round
             const stuck = this.stuckInHand(player, selectable);

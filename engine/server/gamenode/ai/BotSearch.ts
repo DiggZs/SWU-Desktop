@@ -57,6 +57,14 @@ export interface IBotSearchSettings {
      */
     removalThreats?: ReadonlyMap<string, IRemovalProfile>;
 
+    /**
+     * Whether the prompt in front of the AI player has it pay an ability's cost with a card its hand cannot spare
+     * (Kylo Ren, Supreme Leader's action with every card in hand needed for the coming rounds). A first action that
+     * does is charged {@link neededCardCharge}: a position values the card about as much as the token it was given up
+     * for, and does not show the plays its controller is then short of.
+     */
+    paysWithNeededCard?: (game: Game, player: Player) => boolean;
+
     /** See {@link BotEvaluator.threatenedFirst}; on unless set to false. */
     threatenedFirst?: boolean;
 
@@ -96,6 +104,9 @@ export interface IPlanStep {
     cardUuid?: string;
     buttonArg?: string;
     buttonText?: string;
+
+    /** What this answer costs the AI player beyond what the position after it shows (see {@link IBotSearchSettings.paysWithNeededCard}). */
+    charge?: number;
 }
 
 export interface ISearchResult {
@@ -204,6 +215,9 @@ const defaultBeamWidth = 2;
 
 /** How many of the AI player's own first actions are played out to the end of the round, at least. */
 const rootPlayoutWidth = 8;
+
+/** What a first action is charged for paying an ability's cost with a card its controller's hand cannot spare. */
+const neededCardCharge = 2;
 
 /**
  * In a lost position, each kind of first action that still loses is scored within a band of its own this wide, above a
@@ -863,7 +877,8 @@ export class BotSearch {
                     const epicActionWasted = boardUnchanged && this.epicActionsLeft(game) < startEpicActions;
                     if (!calledOff && !epicActionWasted) {
                         this.linesTried++;
-                        const exposure = depth === 0 && !game.isEnded ? this.evaluator.exposedAttackValue(game, this.sandbox.me, this.settings.removalThreats ?? null) : 0;
+                        const charged = steps.reduce((sum, step) => sum + (step.charge ?? 0), 0);
+                        const exposure = depth === 0 && !game.isEnded ? charged + this.evaluator.exposedAttackValue(game, this.sandbox.me, this.settings.removalThreats ?? null) : 0;
                         const staticScores = this.scoresOf(game);
                         staticScores[this.meIndex] -= exposure;
                         leaves.push({
@@ -888,6 +903,11 @@ export class BotSearch {
                 const options = this.optionsFor(game, waitingOn, waitingOn.id === actorId, isActionStart, depth);
                 if (options.length === 0) {
                     break;
+                }
+                if (depth === 0 && waitingOn === this.sandbox.me && this.settings.paysWithNeededCard?.(game, waitingOn) === true) {
+                    for (const option of options) {
+                        option.charge = neededCardCharge;
+                    }
                 }
                 for (let i = options.length - 1; i >= 1; i--) {
                     pending.push([...steps, options[i]]);
