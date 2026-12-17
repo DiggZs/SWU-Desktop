@@ -1,10 +1,10 @@
-// The card data: every card's text and stats, from FFG's own card database (admin.starwarsunlimited.com). SWU Desktop
-// never ships it: each copy downloads it itself with Karabast's script (engine\scripts\fetchdata.js, the one behind
-// `npm run get-cards`) into .app-data\card-data, which updates leave alone. The launcher gives the game server that
-// folder (SWU_CARD_DATA_DIR).
+// The card data: every card's text and stats, from FFG's own card database (back.starwarsunlimited.com). SWU Desktop
+// never ships it: each copy downloads it itself with Karabast's script (engine\scripts\cardData\fetchCardData.ts, the
+// one behind `npm run get-cards`, run the same way: from its TypeScript source with ts-node) into
+// .app-data\card-data, which updates leave alone. The launcher gives the game server that folder (SWU_CARD_DATA_DIR).
 //
 // The first start downloads it before the game server starts. After that the server starts at once on the copy it
-// has. Once a day, while the app runs, it asks FFG whether any card changed (one small request: the latest change and
+// has. Once a day, while the app runs, it asks FFG whether any card changed (two small requests: the latest change and
 // how many cards there are, kept with the copy in ffg-fingerprint.json); only if one did, or the copy is a week old,
 // is it downloaded again, to be used from the next start. A new engine whose card script changed (its hash,
 // card-data-hash.txt, no longer matches) downloads before it starts.
@@ -14,16 +14,21 @@ const fs = require('fs');
 const path = require('path');
 
 const checkAfterMs = 24 * 60 * 60 * 1000;
-// a change FFG makes elsewhere than in a card (a trait's or set's own entry) does not show in the check: a copy is
-// downloaded again after a week whatever the check says
+// a change FFG makes elsewhere than in a card's printing (a trait's or set's own entry) does not show in the check: a
+// copy is downloaded again after a week whatever the check says
 const fullRefreshAfterMs = 7 * 24 * 60 * 60 * 1000;
-const downloadTimeoutMs = 5 * 60 * 1000;
-const checkTimeoutMs = 20 * 1000;
+const downloadTimeoutMs = 10 * 60 * 1000;
+const checkTimeoutMs = 30 * 1000;
 const hashFile = 'card-data-hash.txt';
 const fingerprintFile = 'ffg-fingerprint.json';
-const fingerprintUrl = `https://admin.starwarsunlimited.com/api/cards?${new URLSearchParams({
-    'pagination[pageSize]': '1', sort: 'updatedAt:desc', 'fields[0]': 'updatedAt', populate: 'false',
+// the two lists Karabast's script downloads (PrintingType in engine\scripts\cardData\officialApi.ts: a card's first
+// printing, and its reprints), asked for one printing each, the most recently changed first
+const printingTypes = ['6abba2785c798b153098e0d9', '6abba2795c798b153098e0db'];
+const fingerprintUrl = (printingType) => `https://back.starwarsunlimited.com/api/card-database/cards?${new URLSearchParams({
+    locale: 'en', limit: '1', page: '1', sort: '-updatedAt', 'filters[printingType]': printingType,
 })}`;
+// FFG answers each list in three parts
+const listingGroups = ['leaders', 'bases', 'other'];
 
 function folders(root) {
     const dir = path.join(root, '.app-data', 'card-data');
@@ -66,20 +71,32 @@ function downloadedAt(dir) {
 }
 
 /**
- * What FFG's card database is now: { latestChange (when its most recently changed card changed), cards (how many it
- * has) }. A card added, changed or taken away changes one of them. Null if FFG could not be asked.
+ * What FFG's card database is now: { latestChange (when its most recently changed printing of a card changed), cards
+ * (how many printings it has) }. A printing added, changed or taken away changes one of them. Null if FFG could not
+ * be asked.
  */
 async function ffgFingerprint(log) {
     try {
-        const response = await fetch(fingerprintUrl, { signal: AbortSignal.timeout(checkTimeoutMs) });
-        if (!response.ok) {
-            throw new Error(`FFG answered ${response.status}`);
-        }
-        const body = await response.json();
-        const latestChange = body?.data?.[0]?.attributes?.updatedAt;
-        const cards = body?.meta?.pagination?.total;
-        if (typeof latestChange !== 'string' || !Number.isInteger(cards)) {
-            throw new Error('FFG\'s answer has no latest change or card count');
+        const lists = await Promise.all(printingTypes.map(async (printingType) => {
+            const response = await fetch(fingerprintUrl(printingType), { signal: AbortSignal.timeout(checkTimeoutMs) });
+            if (!response.ok) {
+                throw new Error(`FFG answered ${response.status}`);
+            }
+            return response.json();
+        }));
+        let latestChange = '';
+        let cards = 0;
+        for (const list of lists) {
+            for (const group of listingGroups) {
+                const changed = list?.[group]?.docs?.[0]?.updatedAt;
+                const count = list?.[group]?.totalDocs;
+                if (typeof changed !== 'string' || !Number.isInteger(count)) {
+                    throw new Error('FFG\'s answer has no latest change or card count');
+                }
+                // ISO dates: the later one sorts last
+                latestChange = changed > latestChange ? changed : latestChange;
+                cards += count;
+            }
         }
         return { latestChange, cards };
     } catch (error) {
@@ -139,7 +156,8 @@ async function download(root, engineDir, log) {
     const out = fs.openSync(logFile, 'w');
     const entry = { child: null, done: null, stopped: false };
     entry.done = new Promise((resolve) => {
-        const child = spawn(process.execPath, ['scripts/fetchdata.js'], {
+        // as `npm run get-cards` runs it (engine\package.json)
+        const child = spawn(process.execPath, ['node_modules/ts-node/dist/bin.js', '--transpile-only', 'scripts/cardData/fetchCardData.ts'], {
             cwd: engineDir,
             env: { ...process.env, SWU_CARD_DATA_DIR: newDir },
             stdio: ['ignore', out, out],

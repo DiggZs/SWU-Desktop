@@ -19,7 +19,8 @@
 // code-signed.
 //
 // Only what the app runs is packaged: the game server's built code and the packages it needs at run time (not its
-// TypeScript source, tests, source maps or build tools), Node without npm, and the app window as a program of its own
+// TypeScript source, tests, source maps or build tools, but for what Karabast's card script runs from: the card data
+// is downloaded with it), Node without npm, and the app window as a program of its own
 // (tools\app-window\runtime\SWU Desktop Window.exe, Electron with the window's code built in, English only, with the
 // switches that would let it run as a plain Node turned off).
 
@@ -137,6 +138,33 @@ function copyFile(from, to) {
         fs.mkdirSync(path.dirname(to), { recursive: true });
         fs.copyFileSync(from, to);
     }
+}
+
+/**
+ * The TypeScript files Karabast's card script runs from: every one in `engineDir`\scripts\cardData, and each file of
+ * the game server's source they import, with what that imports. Imports of types alone are left out: nothing of them
+ * is left when the script runs.
+ */
+function cardScriptSources(engineDir) {
+    const folder = path.join(engineDir, 'scripts', 'cardData');
+    const pending = fs.readdirSync(folder, { recursive: true }).map((entry) => path.join(folder, entry)).filter((file) => file.endsWith('.ts'));
+    const sources = new Set();
+    while (pending.length > 0) {
+        const file = pending.pop();
+        if (sources.has(file)) {
+            continue;
+        }
+        sources.add(file);
+        for (const [, imported] of fs.readFileSync(file, 'utf8').matchAll(/^(?:import|export)\s+(?!type\b)[^'"]*?from\s+['"](\.[^'"]+)['"]/gm)) {
+            const target = path.resolve(path.dirname(file), imported);
+            // an imported .js file (mockdata.js, cardDataHash.js) is in the package already
+            const source = [`${target}.ts`, path.join(target, 'index.ts')].find((candidate) => fs.existsSync(candidate));
+            if (source) {
+                pending.push(source);
+            }
+        }
+    }
+    return [...sources];
 }
 
 function findCompiler() {
@@ -309,7 +337,7 @@ const engine = path.join(root, 'engine');
     const built = path.join(engine, 'build', 'server', 'card-data-hash.txt');
     const { computeCardDataHash } = require(path.join(engine, 'scripts', 'cardDataHash.js'));
     if (!fs.existsSync(built) || fs.readFileSync(built, 'utf8').trim() !== computeCardDataHash()) {
-        fail('the game server was built before its card script last changed (engine\\card-data-version.txt, scripts\\fetchdata.js or scripts\\mockdata.js): run npm run build in engine');
+        fail('the game server was built before its card script last changed (engine\\card-data-version.txt, scripts\\mockdata.js or a file in scripts\\cardData): run npm run build in engine');
     }
 }
 const stagedEngine = path.join(stageDir, 'engine');
@@ -337,9 +365,24 @@ const prune = spawnSync(process.execPath, [npmCli, 'prune', '--omit=dev', '--off
 if (prune.status !== 0) {
     fail(`could not leave out the game server's development packages:\n${prune.stdout}${prune.stderr}`);
 }
-// each copy downloads the card data with Karabast's card script (engine\scripts\fetchdata.js), whose packages are
-// development packages to Karabast: they go back in, with the packages they need
-keepPackages(['axios', 'axios-retry', 'cli-progress', 'mkdirp'], engine, stagedEngine);
+// each copy downloads the card data with Karabast's card script (engine\scripts\cardData\fetchCardData.ts), which
+// runs from its TypeScript source with ts-node, as `npm run get-cards` does. Its packages are development packages
+// to Karabast: they go back in, with the packages they need. So do its source files, the only TypeScript in a package.
+keepPackages(['axios', 'axios-retry', 'ts-node', 'typescript'], engine, stagedEngine);
+for (const source of cardScriptSources(engine)) {
+    copyFile(source, path.join(stagedEngine, path.relative(engine, source)));
+}
+{
+    // ts-node reads how to run the script from the engine's tsconfig.json
+    if (!fs.existsSync(path.join(stagedEngine, 'tsconfig.json'))) {
+        fail('engine\\tsconfig.json is missing from the package: the card script cannot run without it');
+    }
+    // the script signs each download with the hash of its own files, and the game server accepts only its build's
+    const built = fs.readFileSync(path.join(stagedEngine, 'build', 'server', 'card-data-hash.txt'), 'utf8').trim();
+    if (require(path.join(stagedEngine, 'scripts', 'cardDataHash.js')).computeCardDataHash() !== built) {
+        fail('the card script in the package is not the one the game server was built with: a file of engine\\scripts\\cardData, scripts\\mockdata.js or card-data-version.txt was left out');
+    }
+}
 
 console.log('  the interface');
 copyFolder(path.join(clientBuild, 'standalone'), path.join(stageDir, 'client'));
