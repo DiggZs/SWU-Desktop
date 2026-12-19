@@ -1,4 +1,4 @@
-import { DeckSource } from '../deckTypes';
+import { DeckSource, IDeckCard, IDeckData } from '../deckTypes';
 import { DeckProviderBase, IStatusErrorOverride } from './core/DeckProviderBase';
 import { DeckFetchErrorReason } from './core/types';
 
@@ -20,5 +20,21 @@ export class SwUnlimitedDbDeckProvider extends DeckProviderBase {
 
     protected override buildApiUrl(deckId: string): string {
         return `https://sw-unlimited-db.com/umbraco/api/deckapi/get?id=${deckId}`;
+    }
+
+    /**
+     * sw-unlimited-db sends a Twin Suns deck's second leader as one of the deck cards (`unit: 'Leader'`) and no
+     * `secondleader`, so the deck would read as a one-leader deck with a leader among its cards. The leader is moved
+     * to `secondleader`, where every other deck site puts it.
+     */
+    public override async fetchAsync(deckLink: string): Promise<IDeckData> {
+        const data = await super.fetchAsync(deckLink);
+        const deckCards: (IDeckCard & { unit?: string })[] = Array.isArray(data.deck) ? data.deck : [];
+        const leaders = deckCards.filter((card) => card.unit === 'Leader');
+        if (!data.secondleader && leaders.length === 1) {
+            data.secondleader = { id: leaders[0].id, count: 1 };
+            data.deck = deckCards.filter((card) => card !== leaders[0]);
+        }
+        return data;
     }
 }

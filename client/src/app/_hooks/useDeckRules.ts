@@ -18,7 +18,10 @@ export interface IDeckRulesGroup<T> {
 // what each saved deck is built to, by its deck link: a saved deck keeps only its leader and base, so its rules are
 // read from its deck site once and remembered here
 // (not under swu_deck_, where every key is taken to be a saved deck)
-const storeKey = 'deckRulesByLink';
+// ("2": until sw-unlimited-db's second leader was read, its Twin Suns decks were remembered as normal rules, so every
+// deck is read once more)
+const storeKey = 'deckRulesByLink2';
+const replacedStoreKey = 'deckRulesByLink';
 
 // links that could not be read this visit, so they are not asked for again until the app is opened again
 const unreadable = new Set<string>();
@@ -28,6 +31,7 @@ const readersAtOnce = 2;
 
 const readStore = (): Record<string, DeckRules> => {
     try {
+        localStorage.removeItem(replacedStoreKey);
         const stored = JSON.parse(localStorage.getItem(storeKey) ?? '{}');
         return stored && typeof stored === 'object' ? stored : {};
     } catch {
