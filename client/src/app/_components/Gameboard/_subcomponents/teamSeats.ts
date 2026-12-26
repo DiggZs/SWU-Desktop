@@ -1,9 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-/** The colour each seat of a multiplayer table is drawn in. The connected player is always blue. */
+/**
+ * The colour each seat of a multiplayer table is drawn in. The connected player is always blue.
+ *
+ * A seat colour also outlines the cards of that player's last action, so none of them may look like a highlight a card
+ * can carry for another reason: the selection borders (--selection-*) and the red and blue of the effect highlight.
+ * That is why no opponent is red: a red outline reads as "this enemy unit can be chosen".
+ */
 export const ownSeatColor = 'var(--initiative-blue)';
 export const allySeatColor = '#3fc28a';
-export const opponentSeatColors = ['var(--initiative-red)', '#e0a030', '#b06fe0'];
+export const opponentSeatColors = ['#ff85c0', '#e0a030', '#b06fe0'];
 
 export interface ITableSeats {
 

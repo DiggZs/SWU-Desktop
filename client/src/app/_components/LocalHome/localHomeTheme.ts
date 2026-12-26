@@ -41,7 +41,7 @@ export const homeColors = {
     danger: '#ff6b6b',
     you: '#4f9cf0',
     ally: '#3fc28a',
-    seats: ['#e5534b', '#e0a030', '#b06fe0'],
+    seats: ['#ff85c0', '#e0a030', '#b06fe0'],
 };
 
 /** The background of SWU Desktop's own screens: the star field Karabast's Decks and Preferences pages use. */

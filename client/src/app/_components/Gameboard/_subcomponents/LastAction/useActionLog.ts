@@ -4,7 +4,7 @@ import type { SystemStyleObject } from '@mui/system';
 import { keyframes } from '@mui/system';
 import { useGame } from '@/app/_contexts/Game.context';
 import { ChatObjectType, IChatMessageContent, IChatObject } from '@/app/_components/_sharedcomponents/Chat/ChatTypes';
-import { getTableSeats, ownSeatColor } from '@/app/_components/Gameboard/_subcomponents/teamSeats';
+import { getTableSeats, opponentSeatColors, ownSeatColor } from '@/app/_components/Gameboard/_subcomponents/teamSeats';
 
 /** One player's most recent action, as the server sends it: a stretch of the game log, `start` up to `end`. */
 export interface IActionLogEntry {
@@ -31,16 +31,19 @@ export const actionLines = (messages: ({ message: IChatMessageContent } | undefi
             return !(first && typeof first === 'object' && 'type' in first && first.type === 'playerChat');
         });
 
-/** The seat colour of each player: the colours of the multiplayer table, or blue and red at a table of two. */
+/**
+ * The seat colour of each player: the colours of the multiplayer table, or the connected player's and the first
+ * opponent's at a table of two. Never red for an opponent: see {@link opponentSeatColors}.
+ */
 export const usePlayerColor = (): ((playerId: string) => string) => {
     const { gameState, connectedPlayer, getOpponents } = useGame();
     const others = gameState?.players && connectedPlayer ? getOpponents(connectedPlayer) : [];
     const seats = others.length > 1 ? getTableSeats(gameState, connectedPlayer, others) : null;
     return (playerId: string) => {
         if (seats) {
-            return playerId === connectedPlayer ? seats.selfColor : (seats.colors[playerId] ?? 'var(--initiative-red)');
+            return playerId === connectedPlayer ? seats.selfColor : (seats.colors[playerId] ?? opponentSeatColors[0]);
         }
-        return playerId === connectedPlayer ? ownSeatColor : 'var(--initiative-red)';
+        return playerId === connectedPlayer ? ownSeatColor : opponentSeatColors[0];
     };
 };
 
