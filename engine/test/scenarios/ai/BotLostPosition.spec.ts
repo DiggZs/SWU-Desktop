@@ -17,8 +17,12 @@ describe('AI player in a position where every action loses to the reply', functi
             const builder = new GameStateBuilder();
             tools = { builder, cardDataGetter: builder.cardDataGetter };
 
+            // Time for the whole of it on a slow machine. What it has left once the opponent's replies are known goes to
+            // telling its own first actions apart, one after another, and the one that sets up the win is not the first
+            // looked at: with 8 s, GitHub's machine (four test workers sharing it, some four times slower than a desktop)
+            // ran out before it got there, and the test failed there now and then.
             savedBudget = process.env.BOT_SEARCH_MS;
-            process.env.BOT_SEARCH_MS = '8000';
+            process.env.BOT_SEARCH_MS = '20000';
         });
 
         afterAll(function () {

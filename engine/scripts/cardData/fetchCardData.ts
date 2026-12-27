@@ -12,7 +12,8 @@
 //
 // Steps:
 //   1. Download every printing typed Original or Reprint (variants are other art for the same card, and are skipped),
-//      keeping those in a set the server knows (SwuSetId).
+//      keeping those in a set the server knows (SwuSetId) whose card record has its id (an upcoming set's cards are
+//      listed before they are filled in).
 //   2. Group the printings into cards by internal name (title + subtitle), which identifies a card across all of its
 //      printings, even where the API keeps a reprint as a separate card record. A card's id is the record of its
 //      earliest printing; every printing adds its set code. Records that share an internal name must agree on every
@@ -111,10 +112,6 @@ function mapCard(card: IApiCard, patcher: CardPatcher): MappedCard {
     const auxiliaryText = renderAbilityText(card.auxiliaryText_html);
     const hasPilotText = !isLeader && keywords.includes('piloting');
 
-    if (card.cardUID == null || card.cardUID === '') {
-        throw new Error(`The card record ${card.id} (${title}${subtitle ? ' | ' + subtitle : ''}) has no cardUID`);
-    }
-
     // Every record has its text fields, empty or not: one without them means the API has renamed or dropped them, which
     // would otherwise leave every card's text blank.
     if (!('abilityText_html' in card) || !('auxiliaryText_html' in card) || (isLeader && !('abilityText_html' in (card.reverse ?? {})))) {
@@ -137,7 +134,8 @@ function mapCard(card: IApiCard, patcher: CardPatcher): MappedCard {
         rules: null, // rulings cost a request per card, and nothing reads them; see card-librarian.md for looking one up
         upgradePower: hasUpgradeStats ? card.power : null,
         upgradeHp: hasUpgradeStats ? card.hp : null,
-        id: card.cardUID.padStart(10, '0'), // the API stores the id as a number, dropping leading zeros
+        // the API stores the id as a number, dropping leading zeros; a record without one never gets here (filterUnfinishedRecords)
+        id: card.cardUID.padStart(10, '0'),
         aspects: relationNames(card.aspects),
         traits: relationNames(card.traits),
         arena: relationNames(card.arenas)[0],
@@ -661,13 +659,35 @@ function filterKnownSets(printings: IApiPrinting[], report: IPatchReport): IApiP
     return kept;
 }
 
+/**
+ * Leaves out the printings of a card record without a cardUID. The listing shows the cards of an upcoming set before
+ * they are filled in (no id, and no cost, power or HP either), and a card without an id cannot be in the card pool:
+ * its mock in scripts/mockdata.js, if it has one, stands in until the record is finished. Each is noted.
+ */
+function filterUnfinishedRecords(printings: IApiPrinting[], report: IPatchReport): IApiPrinting[] {
+    const kept = printings.filter((printing) => printing.card.cardUID != null && printing.card.cardUID !== '');
+
+    // every record without one means the API has renamed or dropped the field, not that every card is unfinished
+    if (kept.length === 0) {
+        throw new Error('No card record has a cardUID: has the API changed how it serves a card\'s id?');
+    }
+
+    for (const { card, set, cardNumber } of printings.filter((printing) => !kept.includes(printing))) {
+        const name = card.title + (card.subtitle ? ' | ' + card.subtitle : '');
+        report.notes.push(`${name} (${formatSetCode({ set: set.code, number: cardNumber })}) skipped: its card record ${card.id} has no cardUID yet. Until it has, the card is in the card pool only as a mock (scripts/mockdata.js)`);
+    }
+
+    return kept;
+}
+
 async function mainAsync() {
     const report: IPatchReport = { obsolete: [], unmatched: [], notes: [] };
 
     console.log('downloading card printings');
     const allPrintings = (await Promise.all([PrintingType.Original, PrintingType.Reprint].map(fetchPrintingsAsync))).flat();
-    const printings = filterKnownSets(allPrintings, report);
-    console.log(`downloaded ${allPrintings.length} printings (${printings.length} in known sets)`);
+    const knownSetPrintings = filterKnownSets(allPrintings, report);
+    const printings = filterUnfinishedRecords(knownSetPrintings, report);
+    console.log(`downloaded ${allPrintings.length} printings (${knownSetPrintings.length} in known sets, ${knownSetPrintings.length - printings.length} of a card without an id yet)`);
 
     const rankOf = buildSetRanker(printings);
     const patcher = new CardPatcher();

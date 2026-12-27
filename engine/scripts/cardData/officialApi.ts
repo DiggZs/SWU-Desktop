@@ -50,7 +50,9 @@ export interface IApiCardReverse {
 /** A card record: the gameplay data shared by all of a card's printings. */
 export interface IApiCard {
     id: string;
-    cardUID: string;
+
+    /** The card's id. Null on a record that is not filled in yet (a card of an upcoming set). */
+    cardUID: string | null;
     title: string;
     subtitle: string | null;
     unique: boolean | null;
