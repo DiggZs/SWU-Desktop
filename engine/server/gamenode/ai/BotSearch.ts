@@ -179,6 +179,12 @@ interface ILeaf {
      * Taken off its score for the AI player, wherever the line ends up being judged. 0 for any other line.
      */
     exposure: number;
+
+    /**
+     * For a first action of the AI player's in a free-for-all: what the position it leaves is worth to the AI player if
+     * the others then leave its base alone (see {@link BotEvaluator.sparedValue}). Null where that does not apply.
+     */
+    spared: number | null;
 }
 
 interface INodeResult {
@@ -220,8 +226,8 @@ const rootPlayoutWidth = 8;
 const neededCardCharge = 2;
 
 /**
- * In a lost position, each kind of first action that still loses is scored within a band of its own this wide, above a
- * game lost outright (see {@link BotSearch.lastStand}). Three of them stay below what {@link BotEvaluator.isLostNow} takes
+ * In a lost position of two players or two teams, each kind of first action that still loses is scored within a band of
+ * its own this wide, above a game lost outright (see {@link BotSearch.lastStand}; Twin Suns: {@link BotSearch.leastBadIfSpared}). Three of them stay below what {@link BotEvaluator.isLostNow} takes
  * for a loss, so such a score still reads as one.
  */
 const lastStandBand = 80;
@@ -334,8 +340,12 @@ export class BotSearch {
         this.sandbox.game.setSnapshotCapture(false);
         try {
             ({ best, depthReached, rootLines } = this.deepen(rootMark, picks));
-            if (best && depthReached > 1 && BotEvaluator.isLostNow(best.scores[this.meIndex])) {
-                best = this.lastStand(rootMark, rootLines) ?? best;
+            if (best && BotEvaluator.isLostNow(best.scores[this.meIndex])) {
+                if (this.freeForAll) {
+                    best = this.leastBadIfSpared(rootLines) ?? best;
+                } else if (depthReached > 1) {
+                    best = this.lastStand(rootMark, rootLines) ?? best;
+                }
             }
             if (best) {
                 best = this.actRatherThanPass(best, rootLines);
@@ -475,7 +485,7 @@ export class BotSearch {
      */
     private lastStand(rootMark: number, rootLines: IRootLine[]): INodeResult | null {
         const leaves = this.linesByPath.get('') ?? [];
-        if (this.freeForAll || leaves.length !== rootLines.length) {
+        if (leaves.length !== rootLines.length) {
             return null;
         }
         const me = this.sandbox.me;
@@ -520,6 +530,47 @@ export class BotSearch {
         rootLines.forEach((line, index) => {
             if (line.lookedInto && (best == null || line.score > rootLines[best].score)) {
                 best = index;
+            }
+        });
+        if (best == null) {
+            return null;
+        }
+        const scores = this.sandbox.game.getPlayers().map(() => 0);
+        scores[this.meIndex] = rootLines[best].score;
+        return { scores, steps: rootLines[best].steps };
+    }
+
+    /**
+     * Twin Suns: a look that found the game lost whatever the AI player does has scored the first actions it looked into
+     * alike, and its pick among them says nothing. But the game is only lost once the other players have done what
+     * beats it, and each of them has two more players to think about. So every first action is weighed here by what it
+     * leaves the AI player with if the others then leave its base alone (see {@link BotEvaluator.sparedValue}): a win
+     * first, then a win shared, then the place it would come in, then staying in a game that goes on. What the
+     * position right after the action shows is enough for that, so this takes no time: a look that used all it had
+     * still gets it, and so do the first actions it did not look into.
+     *
+     * Gives the scores to `rootLines` and returns the best line, if any is left.
+     */
+    private leastBadIfSpared(rootLines: IRootLine[]): INodeResult | null {
+        const leaves = this.linesByPath.get('') ?? [];
+        if (leaves.length !== rootLines.length) {
+            return null;
+        }
+        let best: number | null = null;
+        leaves.forEach((leaf, index) => {
+            if (leaf.spared == null) {
+                return;
+            }
+            const line = rootLines[index];
+            line.score = leaf.spared;
+            line.lookedInto = true;
+            line.firstLookOnly = false;
+            if (best == null || line.score > rootLines[best].score) {
+                best = index;
+            }
+            if (process.env.BOT_SEARCH_DEBUG === 'true') {
+                // eslint-disable-next-line no-console
+                console.log(`if spared ${leaf.spared.toFixed(1)}: ${this.nameOfAction(leaf.steps)}`);
             }
         });
         if (best == null) {
@@ -881,6 +932,7 @@ export class BotSearch {
                         const exposure = depth === 0 && !game.isEnded ? charged + this.evaluator.exposedAttackValue(game, this.sandbox.me, this.settings.removalThreats ?? null) : 0;
                         const staticScores = this.scoresOf(game);
                         staticScores[this.meIndex] -= exposure;
+                        const spared = depth === 0 && this.freeForAll ? this.evaluator.sparedValue(game, this.sandbox.me, staticScores[this.meIndex]) : null;
                         leaves.push({
                             id: this.nextLeafId++,
                             steps,
@@ -888,6 +940,7 @@ export class BotSearch {
                             nextActorId: atActionWindow ? waitingOn.id : null,
                             staticScores,
                             exposure,
+                            spared,
                         });
                     }
                     break;

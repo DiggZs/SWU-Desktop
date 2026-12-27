@@ -357,6 +357,69 @@ export class BotEvaluator {
         return score;
     }
 
+    /** How wide each standing of {@link sparedValue} is scored, above a game lost outright: five of them stay a loss to {@link isLostNow}. */
+    private static readonly sparedBand = 48;
+
+    /** How much less an attack still to be made, or a counter still to be taken, counts in {@link sparedValue} than damage already done. */
+    private static readonly sparedPotentialDiscount = 0.15;
+
+    /**
+     * Twin Suns, for a player the look ahead finds beaten whatever they do: what a position is worth to them if the
+     * other players then leave their base alone for the rest of the phase. They are not expected to: this only tells
+     * positions that all lose to the others' best play apart, by what each leaves the player with when the others do
+     * not find it. `position` is the position's ordinary score for them.
+     *
+     * From worst to best, the player
+     * - is out of the game, or has lost it: a game lost outright;
+     * - is still in while nobody is out, so the game goes on: by `position`;
+     * - is in a game that ends with this phase (somebody is out) with two players ahead of them, or with one: the
+     *   place they would come in;
+     * - can still end the phase level with the best of the others: a win shared;
+     * - can still end it ahead of them all: a win.
+     * The last three count what the player can still do to the other bases this phase: the attacks their ready units
+     * have yet to make, and the Blast counter while it is there to take; a little less than damage already done, so
+     * that what can be done now is done now. Within a standing, by the HP they would end ahead or behind.
+     *
+     * Null in a game that a player going out does not end.
+     */
+    public sparedValue(game: Game, me: Player, position: number): number | null {
+        if (!game.isCounterFormat) {
+            return null;
+        }
+        if (game.isEnded) {
+            return this.endedValue(game, me);
+        }
+        if (me.eliminated) {
+            return -BotEvaluator.win;
+        }
+        const others = game.getPlayers().filter((player) => player !== me && !player.eliminated);
+        if (others.length === 0) {
+            return BotEvaluator.win;
+        }
+
+        const half = BotEvaluator.sparedBand / 2;
+        const within = (standing: number, value: number) =>
+            -BotEvaluator.win + (BotEvaluator.sparedBand * standing) + half + ((half * value) / (half + Math.abs(value)));
+        if (!game.endsAtEndOfPhase) {
+            return within(0, BotEvaluator.positionPart(position));
+        }
+
+        const stillActing = this.isStillActing(game, me);
+        const blast = stillActing && !game.isBlastCounterClaimed ? 1 : 0;
+        const attacks = stillActing ? this.readyDamageOf(me, others, false) : 0;
+        const myHp = this.hpOf(me);
+        // what each of the others would have left once the Blast counter is taken
+        const otherHps = others.map((player) => Math.max(0, this.hpOf(player) - blast));
+        const toCatchUp = otherHps.reduce((total, hp) => total + Math.max(0, hp - myHp), 0);
+        const margin = toCatchUp > 0 ? attacks - toCatchUp : (myHp - Math.max(...otherHps)) + attacks;
+        const value = margin - (BotEvaluator.sparedPotentialDiscount * (attacks + blast));
+        if (margin >= 0) {
+            return within(margin > 0 ? 4 : 3, value);
+        }
+        const ahead = otherHps.filter((hp) => hp > myHp).length;
+        return within(ahead > 1 ? 1 : 2, value);
+    }
+
     /** How soon a Twin Suns base may fall, with `lowestHp` left on the lowest: every HP of lead counts for more as that comes closer. */
     public static urgencyAt(lowestHp: number): number {
         return 1 + (20 / (lowestHp + 3));

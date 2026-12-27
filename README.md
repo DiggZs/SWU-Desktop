@@ -296,6 +296,13 @@ cannot see.
   lets it ready. Hard with it against Hard without it, 80 games of the one bench list that plays Rampart, both
   seat orders, won 52. Rules that only apply at one regroup phase (Dryden Vos, Hijacked AT-ST, Carbonite Chamber)
   are not seen during the action phase and are not counted.
+- **A lost game at a Twin Suns table.** When the AI finds that the other players beat it whatever it does, every
+  move it looked into scores as the same loss, and its pick among them used to say nothing (with 2 HP left and a
+  unit that could defeat any other base, it played a unit from its hand). It now takes the move that leaves it
+  best off if the others then leave its base alone: a win first (defeating a base heals 5 and ends the game with
+  the phase, and its remaining attacks and the Blast counter may still put it ahead), then a shared win, then the
+  higher place when the game ends with the phase, then staying in a game that goes on. Not benchmarked against the
+  AI without it: it only acts in games the AI already counts as lost.
 - **"May" abilities.** An optional ability is used only when the card it would go on is one it is meant for: the
   AI passes rather than give a Weakness token or a stat penalty ("give a unit -4/-0") to its own unit, or a Shield
   or a heal to yours.
