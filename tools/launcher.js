@@ -104,7 +104,10 @@ function takeLauncherLock() {
     })();
 }
 
-const launcherLog = fs.createWriteStream(path.join(logsDir, 'launcher.log'), { flags: 'a' });
+// opened at once, not in the background as a stream opens a file by itself: on a first start the log is emptied below
+// (truncateSync), which failed when it came before the file was made, and the app did not start
+const launcherLogFile = path.join(logsDir, 'launcher.log');
+const launcherLog = fs.createWriteStream(launcherLogFile, { fd: fs.openSync(launcherLogFile, 'a') });
 function log(message) {
     const line = `${new Date().toISOString()} ${message}`;
     console.log(line);
@@ -545,7 +548,7 @@ process.on('SIGTERM', () => shutdown('terminated'));
         return;
     }
     // a new log for each start, once this start is the one that runs
-    fs.truncateSync(path.join(logsDir, 'launcher.log'));
+    fs.truncateSync(launcherLogFile);
     log(`SWU Desktop starting from ${root}`);
     if (!fs.existsSync(electronExe)) {
         log(`the app window is missing (${electronExe}): in tools\\app-window run npm install, then node node_modules\\electron\\install.js`);
