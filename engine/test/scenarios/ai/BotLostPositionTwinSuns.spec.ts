@@ -36,6 +36,13 @@ describe('AI player at a Twin Suns table where every action loses', function () 
         const table = {
             phase: 'action',
             format: 'twinSuns',
+            // the round opens with the next player's Grand Admiral Thrawn looking at the decks: answered during the setup,
+            // so that the snapshot the undo run goes back to is of the first action
+            phaseTransitionHandler: (phase: string) => {
+                if (phase === 'action') {
+                    contextRef.context.player2.clickPrompt('Done');
+                }
+            },
             player1: {
                 leader: { card: 'the-mandalorian#sworn-to-the-creed', exhausted: true },
                 secondLeader: { card: 'the-armorer#steel-shapes-us', exhausted: true },
@@ -83,8 +90,6 @@ describe('AI player at a Twin Suns table where every action loses', function () 
             for (const leader of context.player1Object.getAllDeckLeaders()) {
                 leader.deployEpicActionLimit.increment(context.player1Object);
             }
-            // and the round opens with the next player's Grand Admiral Thrawn looking at the decks
-            context.player2.clickPrompt('Done');
         };
 
         /** Has `brain` play `player`'s whole action, as the lobby does, and returns what it clicked. */
