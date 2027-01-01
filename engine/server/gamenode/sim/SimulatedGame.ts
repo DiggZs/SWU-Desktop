@@ -1,6 +1,6 @@
 import { Game } from '../../game/core/Game';
 import type { Player } from '../../game/core/Player';
-import { SwuGameMode } from '../../game/core/Constants';
+import { InitiativeChoiceReason, SwuGameMode } from '../../game/core/Constants';
 import { UndoMode } from '../../game/core/snapshot/SnapshotManager';
 import { GameCardMetric } from '../../gameStatistics/GameStatisticsTracker';
 import type { CardDataGetter } from '../../utils/cardData/CardDataGetter';
@@ -102,7 +102,8 @@ export class SimulatedGame {
             useActionTimer: false,
             pushUpdate: () => undefined,
             scheduler: new RealScheduler(),
-            preselectedFirstPlayerId: request.firstChooser,
+            // the sides take turns choosing, as the loser of the last game would
+            initiativeChooser: { playerId: request.firstChooser, reason: InitiativeChoiceReason.LostPreviousGame },
         }, { router: router as unknown as Lobby });
 
         for (const deck of [deckA, deckB]) {
