@@ -47,7 +47,7 @@ import { NotStoredAdminError, ServerRoleUsersCache } from '../utils/ServerRoleUs
 import { ServerSettingsCache } from '../utils/ServerSettingsCache';
 import { FeatureFlagsCache, type IFeatureFlagState } from '../utils/featureFlags/FeatureFlagsCache';
 import type { FeatureFlagDefinitions, FeatureFlagName } from '../utils/featureFlags/FeatureFlags';
-import { featureFlagDefinitions, getClientFeatureFlagNames, isDefinedFeatureFlag } from '../utils/featureFlags/FeatureFlags';
+import { FeatureFlag, featureFlagDefinitions, getClientFeatureFlagNames, isDefinedFeatureFlag } from '../utils/featureFlags/FeatureFlags';
 import { signInRefusalCode, UserFactory } from '../utils/user/UserFactory';
 import { validateUsernameFormat } from '../utils/user/UsernameRules';
 import { DeckService } from '../utils/deck/DeckService';

@@ -198,7 +198,6 @@ export const FormatLabels: Record<SwuGameFormat, string> = {
     [SwuGameFormat.Open]: 'Open',
     [SwuGameFormat.Eternal]: 'Eternal',
     [SwuGameFormat.Limited]: 'Limited',
-    [SwuGameFormat.FauxSuns]: 'Faux Suns',
     [SwuGameFormat.TwinSuns]: 'Twin Suns',
     [SwuGameFormat.FauxSuns]: '1v1 Twin Suns',
 };
@@ -208,7 +207,6 @@ export const FormatTagLabels: Record<SwuGameFormat, string> = {
     [SwuGameFormat.Open]: 'Open',
     [SwuGameFormat.Eternal]: 'Eternal',
     [SwuGameFormat.Limited]: 'Limited',
-    [SwuGameFormat.FauxSuns]: 'Faux Suns',
     [SwuGameFormat.TwinSuns]: 'Twin Suns',
     [SwuGameFormat.FauxSuns]: '1v1 Twin Suns',
 };
