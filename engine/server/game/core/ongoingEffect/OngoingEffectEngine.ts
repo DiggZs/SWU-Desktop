@@ -491,6 +491,7 @@ export class OngoingEffectEngine extends GameObjectBase {
     private unapplyEffect(effect: OngoingEffect<any>) {
         effect.cancel();
         this.unregisterEffectEventListeners(effect);
+        effect.impl.valueWrapper?.onRemovedFromEngine();
     }
 
     public unapplyAndRemove(match: (effect: OngoingEffect<any>) => boolean) {
@@ -585,8 +586,7 @@ export class OngoingEffectEngine extends GameObjectBase {
             const event = args[0];
             const listener = customDurationEffect.until[event.name];
             if (listener && listener(event, customDurationEffect.context)) {
-                customDurationEffect.cancel();
-                this.unregisterEffectEventListeners(customDurationEffect);
+                this.unapplyEffect(customDurationEffect);
                 this.effects = this.effects.filter((effect) => effect !== customDurationEffect);
             }
         };

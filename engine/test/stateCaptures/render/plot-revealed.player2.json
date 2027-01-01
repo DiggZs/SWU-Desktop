@@ -256,8 +256,8 @@
           "controllerId": "222",
           "ownerId": "222",
           "aspects": [
-            "vigilance",
-            "heroism"
+            "heroism",
+            "vigilance"
           ],
           "zone": "base",
           "name": "Luke Skywalker",
@@ -320,8 +320,8 @@
       },
       "isActionPhaseActivePlayer": false,
       "aspects": [
-        "vigilance",
         "heroism",
+        "vigilance",
         "cunning"
       ],
       "forceToken": {

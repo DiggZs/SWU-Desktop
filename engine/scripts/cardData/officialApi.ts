@@ -51,7 +51,7 @@ export interface IApiCardReverse {
 export interface IApiCard {
     id: string;
 
-    /** The card's id. Null on a record that is not filled in yet (a card of an upcoming set). */
+    /** Null for a record FFG is still entering, such as a preview leader. */
     cardUID: string | null;
     title: string;
     subtitle: string | null;

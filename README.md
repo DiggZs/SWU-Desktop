@@ -417,7 +417,7 @@ Limits for hosting (`engine\simulator-settings.json`, read again on every reques
 ## Maintenance
 
 - **New card set:** the app downloads the new cards from FFG by itself, within a day (`tools\card-data.js`). For
-  the tests, run `npm run get-cards` in `engine\`. The images come from Karabast's image store as soon as Karabast
+  the tests, run `npm run fetch-cards` in `engine\`. The images come from Karabast's image store as soon as Karabast
   has them. (`tools\download-assets.js` still makes a local mirror in `client\public\swu-assets` for
   working offline in development: set `NEXT_PUBLIC_LOCAL_ASSETS_PATH=/swu-assets` in `client\.env.local` to use it.
   The package never includes it.)

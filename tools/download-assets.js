@@ -4,7 +4,7 @@
 //     tools\node26\node tools\download-assets.js            (skips files that are already there)
 //     tools\node26\node tools\download-assets.js --force    (downloads everything again)
 //
-// The list of cards comes from the engine's card data (engine/test/json/Card), so run it again after `npm run get-cards`
+// The list of cards comes from the engine's card data (engine/test/json/Card), so run it again after `npm run fetch-cards`
 // brings in a new set. Paths mirror the image store: cards/{SET}/en/{standard|truncated}/large/{NNN}.webp,
 // cards/_tokens/en/{standard|truncated}/{id}.webp, game/*.webp and ui/*.webp.
 

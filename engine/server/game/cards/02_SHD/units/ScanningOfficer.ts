@@ -6,7 +6,7 @@ import { TextHelper } from '../../../core/utils/TextHelper';
 import type { AbilityContext } from '../../../core/ability/AbilityContext';
 import type { Card } from '../../../core/card/Card';
 import type { Player } from '../../../core/Player';
-import type { IThenAbilityPropsWithSystems } from '../../../Interfaces';
+import type { IIfYouDoAbilityPropsWithSystems } from '../../../Interfaces';
 import { enemyResourceSplits, randomEnemyResources } from '../../common/EnemyResourceSplit';
 
 export default class ScanningOfficer extends NonLeaderUnitCard {
@@ -31,7 +31,8 @@ export default class ScanningOfficer extends NonLeaderUnitCard {
                     count: Math.min(3, context.opponent.resources.length),
                     innerSystem: this.revealSystem(AbilityHelper)
                 })),
-                then: (thenContext) => this.defeatSmugglersStep(thenContext, AbilityHelper)
+                // nothing is revealed if the opponent has no resources
+                ifYouDo: (ifYouDoContext) => this.defeatSmugglersStep(ifYouDoContext, AbilityHelper)
             });
             return;
         }
@@ -54,7 +55,7 @@ export default class ScanningOfficer extends NonLeaderUnitCard {
                     const cards = randomEnemyResources(context, enemyResourceSplits(splitContext, 3).get(splitContext.select) ?? []);
                     return { target: cards, count: cards.length, innerSystem: this.revealSystem(AbilityHelper) };
                 }),
-                then: (thenContext) => this.defeatSmugglersStep(thenContext, AbilityHelper)
+                ifYouDo: (ifYouDoContext) => this.defeatSmugglersStep(ifYouDoContext, AbilityHelper)
             })
         });
     }
@@ -67,11 +68,11 @@ export default class ScanningOfficer extends NonLeaderUnitCard {
     }
 
     /** Defeats the revealed resources with Smuggle; each controller replaces theirs with the top cards of their deck */
-    private defeatSmugglersStep<TContext extends AbilityContext>(thenContext: TContext, AbilityHelper: IAbilityHelper): IThenAbilityPropsWithSystems<TContext> {
-        const smugglers = (): Card[] => thenContext.events[0].cards.filter((card: Card) => card.hasSomeKeyword(KeywordName.Smuggle));
+    private defeatSmugglersStep<TContext extends AbilityContext>(ifYouDoContext: TContext, AbilityHelper: IAbilityHelper): IIfYouDoAbilityPropsWithSystems<TContext> {
+        const smugglers = (): Card[] => ifYouDoContext.events[0].cards.filter((card: Card) => card.hasSomeKeyword(KeywordName.Smuggle));
         return {
             title: `Defeat each resource with ${TextHelper.Smuggle}`,
-            thenCondition: () => smugglers().length > 0,
+            ifYouDoCondition: () => smugglers().length > 0,
             immediateEffect: AbilityHelper.immediateEffects.simultaneous<TContext>(() => {
                 const byController = new Map<Player, Card[]>();
                 for (const card of smugglers()) {
