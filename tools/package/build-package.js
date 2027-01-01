@@ -141,8 +141,8 @@ function copyFile(from, to) {
 }
 
 /**
- * The TypeScript files Karabast's card script runs from: every one in `engineDir`\scripts\cardData, and each file of
- * the game server's source they import, with what that imports. Imports of types alone are left out: nothing of them
+ * The TypeScript files Karabast's card script runs from: every one in `engineDir`\scripts\cardData, each file of
+ * card-data\ and of the game server's source they import, with what that imports, and the mocks. Imports of types alone are left out: nothing of them
  * is left when the script runs.
  */
 function cardScriptSources(engineDir) {
@@ -157,11 +157,19 @@ function cardScriptSources(engineDir) {
         sources.add(file);
         for (const [, imported] of fs.readFileSync(file, 'utf8').matchAll(/^(?:import|export)\s+(?!type\b)[^'"]*?from\s+['"](\.[^'"]+)['"]/gm)) {
             const target = path.resolve(path.dirname(file), imported);
-            // an imported .js file (mockdata.js, cardDataHash.js) is in the package already
+            // an imported .js file (cardDataHash.js) is in the package already
             const source = [`${target}.ts`, path.join(target, 'index.ts')].find((candidate) => fs.existsSync(candidate));
             if (source) {
                 pending.push(source);
             }
+        }
+    }
+    // what the script reads without importing it: the mocks of cards FFG has not published yet. card-data\official
+    // (FFG's records, if this folder has downloaded them for the tests) is never among them.
+    const mocks = path.join(engineDir, 'card-data', 'mocks');
+    for (const entry of fs.readdirSync(mocks, { recursive: true })) {
+        if (entry.endsWith('.ts')) {
+            sources.add(path.join(mocks, entry));
         }
     }
     return [...sources];
@@ -331,13 +339,13 @@ for (const required of [path.join(root, 'engine', 'LICENSE'), path.join(root, 'c
 
 console.log('  the game server');
 const engine = path.join(root, 'engine');
-// the game server accepts only card data made by the card script it was built with: a build older than that script
-// would refuse every download the installed copy makes
+// the game server accepts only card data made by the card script, mocks and patches it was built with: a build older
+// than those would refuse every download the installed copy makes
 {
     const built = path.join(engine, 'build', 'server', 'card-data-hash.txt');
     const { computeCardDataHash } = require(path.join(engine, 'scripts', 'cardDataHash.js'));
     if (!fs.existsSync(built) || fs.readFileSync(built, 'utf8').trim() !== computeCardDataHash()) {
-        fail('the game server was built before its card script last changed (engine\\card-data-version.txt, scripts\\mockdata.js or a file in scripts\\cardData): run npm run build in engine');
+        fail('the game server was built before its card script or card data last changed (a file in engine\\scripts\\cardData or engine\\card-data): run npm run build in engine');
     }
 }
 const stagedEngine = path.join(stageDir, 'engine');
@@ -348,8 +356,10 @@ copyFolder(engine, stagedEngine, {
         // test game setups and the helpers that build games from a board
         'server', 'test\\server', 'test\\scenarios', 'test\\stateCaptures', 'test\\helpers',
         'build\\test\\server', 'build\\test\\scenarios', 'build\\test\\stateCaptures', 'build\\test\\helpers\\server',
-        // the card data is FFG's and is never shipped: each copy downloads its own (tools\card-data.js)
-        'test\\json', 'build\\test\\json',
+        // the card data is FFG's and is never shipped: each copy downloads its own (tools\card-data.js). That goes for
+        // the records this folder may have downloaded for the tests (`npm run fetch-cards`) and the response kept
+        // with them (.cache, above) as much as for the card data generated from them
+        'test\\json', 'build\\test\\json', 'card-data\\official',
         // private builds for AI tests (build-counters, build-shadow, ...): the app runs only from build\
         ...fs.readdirSync(engine, { withFileTypes: true })
             .filter((entry) => entry.isDirectory() && /^build-/.test(entry.name)).map((entry) => entry.name),
@@ -365,8 +375,8 @@ const prune = spawnSync(process.execPath, [npmCli, 'prune', '--omit=dev', '--off
 if (prune.status !== 0) {
     fail(`could not leave out the game server's development packages:\n${prune.stdout}${prune.stderr}`);
 }
-// each copy downloads the card data with Karabast's card script (engine\scripts\cardData\fetchCardData.ts), which
-// runs from its TypeScript source with ts-node, as `npm run get-cards` does. Its packages are development packages
+// each copy downloads the card data with Karabast's card script (engine\scripts\cardData\fetchCards.ts), which
+// runs from its TypeScript source with ts-node, as `npm run fetch-cards` does. Its packages are development packages
 // to Karabast: they go back in, with the packages they need. So do its source files, the only TypeScript in a package.
 keepPackages(['axios', 'axios-retry', 'ts-node', 'typescript'], engine, stagedEngine);
 for (const source of cardScriptSources(engine)) {
@@ -377,11 +387,15 @@ for (const source of cardScriptSources(engine)) {
     if (!fs.existsSync(path.join(stagedEngine, 'tsconfig.json'))) {
         fail('engine\\tsconfig.json is missing from the package: the card script cannot run without it');
     }
-    // the script signs each download with the hash of its own files, and the game server accepts only its build's
-    const built = fs.readFileSync(path.join(stagedEngine, 'build', 'server', 'card-data-hash.txt'), 'utf8').trim();
-    if (require(path.join(stagedEngine, 'scripts', 'cardDataHash.js')).computeCardDataHash() !== built) {
-        fail('the card script in the package is not the one the game server was built with: a file of engine\\scripts\\cardData, scripts\\mockdata.js or card-data-version.txt was left out');
+    if (fs.existsSync(path.join(stagedEngine, 'card-data', 'official'))) {
+        fail('engine\\card-data\\official (FFG\'s card records) is in the package: it must never ship');
     }
+    // the script signs each download with the hash of its inputs (its own files, the mocks and the patches, and any
+    // records in card-data\official), and the game server accepts only the hash its build recorded. This folder's
+    // build recorded the hash with the records downloaded here for the tests; the package has none, so it records
+    // the hash of what it holds. The check above has made sure the build is of these files.
+    const { computeCardDataHash } = require(path.join(stagedEngine, 'scripts', 'cardDataHash.js'));
+    fs.writeFileSync(path.join(stagedEngine, 'build', 'server', 'card-data-hash.txt'), computeCardDataHash(stagedEngine));
 }
 
 console.log('  the interface');

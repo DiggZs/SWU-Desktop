@@ -1,7 +1,13 @@
 // The card data: every card's text and stats, from FFG's own card database (back.starwarsunlimited.com). SWU Desktop
-// never ships it: each copy downloads it itself with Karabast's script (engine\scripts\cardData\fetchCardData.ts, the
-// one behind `npm run get-cards`, run the same way: from its TypeScript source with ts-node) into
+// never holds or ships it: each copy downloads it itself with Karabast's script (engine\scripts\cardData\fetchCards.ts,
+// the one behind `npm run fetch-cards`, run the same way: from its TypeScript source with ts-node) into
 // .app-data\card-data, which updates leave alone. The launcher gives the game server that folder (SWU_CARD_DATA_DIR).
+//
+// Karabast keeps FFG's records in its repository (engine\card-data\official) and generates the card data from them;
+// SWU Desktop leaves that folder out (tools\check-karabast-branch.js). The script writes the records it downloads to
+// `sources\official` in the download's folder instead, and generates the card data from them there. The rest of
+// card-data\ that the records are read with (defineCard.ts, and the mocks of cards FFG has not published yet) is copied
+// beside them first; the patches are read from the engine.
 //
 // The first start downloads it before the game server starts. After that the server starts at once on the copy it
 // has. Once a day, while the app runs, it asks FFG whether any card changed (two small requests: the latest change and
@@ -37,7 +43,7 @@ function folders(root) {
 
 /**
  * The hash the game server accepts: the one its build recorded (build\server\card-data-hash.txt, the hash of the card
- * script it was built with), so a copy made by another version of the script is downloaded again.
+ * script, mocks and patches it was built with), so a copy made by another version of those is downloaded again.
  */
 function expectedHash(engineDir) {
     try {
@@ -147,17 +153,32 @@ function stop() {
     return running?.done ?? Promise.resolve();
 }
 
+/** Puts what FFG's records are read with (see the top of this file) in a new download's `sources` folder. */
+function prepareSources(engineDir, newDir) {
+    const from = path.join(engineDir, 'card-data');
+    const to = path.join(newDir, 'sources');
+    fs.mkdirSync(to, { recursive: true });
+    fs.copyFileSync(path.join(from, 'defineCard.ts'), path.join(to, 'defineCard.ts'));
+    fs.cpSync(path.join(from, 'mocks'), path.join(to, 'mocks'), { recursive: true });
+}
+
 /** Downloads the card data into the `-new` folder; true if a finished download is there, null if it was stopped. */
 async function download(root, engineDir, log) {
     await stop();
     const { newDir, logFile } = folders(root);
     fs.rmSync(newDir, { recursive: true, force: true });
+    try {
+        prepareSources(engineDir, newDir);
+    } catch (error) {
+        log(`card data: could not prepare the download (${error.message})`);
+        return false;
+    }
     fs.mkdirSync(path.dirname(logFile), { recursive: true });
     const out = fs.openSync(logFile, 'w');
     const entry = { child: null, done: null, stopped: false };
     entry.done = new Promise((resolve) => {
-        // as `npm run get-cards` runs it (engine\package.json)
-        const child = spawn(process.execPath, ['node_modules/ts-node/dist/bin.js', '--transpile-only', 'scripts/cardData/fetchCardData.ts'], {
+        // as `npm run fetch-cards` runs it (engine\package.json)
+        const child = spawn(process.execPath, ['node_modules/ts-node/dist/bin.js', '--transpile-only', 'scripts/cardData/fetchCards.ts'], {
             cwd: engineDir,
             env: { ...process.env, SWU_CARD_DATA_DIR: newDir },
             stdio: ['ignore', out, out],

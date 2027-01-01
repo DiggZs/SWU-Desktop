@@ -75,10 +75,14 @@ jobs:
         id: card-data
         uses: actions/cache@v5
         with:
-          path: engine/test/json
-          key: card-data-${{ hashFiles('engine/card-data-version.txt', 'engine/scripts/mockdata.js', 'engine/scripts/cardData/**') }}
+          # FFG's records as downloaded, and the card data generated from them: a build generates it again from the
+          # records whenever they are not the ones it was generated from
+          path: |
+            engine/card-data/official
+            engine/test/json
+          key: card-data-${{ hashFiles('engine/card-data/**', 'engine/scripts/cardData/**', 'engine/scripts/cardDataHash.js', 'engine/server/utils/deck/SwuSetData.ts') }}
       - if: steps.card-data.outputs.cache-hit != 'true'
-        run: npm run get-cards
+        run: npm run fetch-cards
       - id: ready
         run: echo ready
       # each check runs even when one before it failed, so one run shows everything that is wrong
@@ -122,10 +126,14 @@ jobs:
         id: card-data
         uses: actions/cache@v5
         with:
-          path: engine/test/json
-          key: card-data-${{ hashFiles('engine/card-data-version.txt', 'engine/scripts/mockdata.js', 'engine/scripts/cardData/**') }}
+          # FFG's records as downloaded, and the card data generated from them: a build generates it again from the
+          # records whenever they are not the ones it was generated from
+          path: |
+            engine/card-data/official
+            engine/test/json
+          key: card-data-${{ hashFiles('engine/card-data/**', 'engine/scripts/cardData/**', 'engine/scripts/cardDataHash.js', 'engine/server/utils/deck/SwuSetData.ts') }}
       - if: steps.card-data.outputs.cache-hit != 'true'
-        run: npm run get-cards
+        run: npm run fetch-cards
       - name: game tests with undo
         run: npm run test-parallel-undo
 

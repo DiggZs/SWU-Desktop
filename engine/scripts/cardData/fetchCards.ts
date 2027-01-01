@@ -38,7 +38,8 @@ import { cardDataRoot, loadCardDataSources } from './sources';
 
 const projectRoot = path.join(__dirname, '../..');
 const officialFolder = path.join(cardDataRoot, 'official');
-const outputFolder = path.join(projectRoot, 'test/json');
+// SWU Desktop: an installed copy downloads its own card data into its data folder (tools/card-data.js sets this)
+const outputFolder = process.env.SWU_CARD_DATA_DIR ? path.resolve(process.env.SWU_CARD_DATA_DIR) : path.join(projectRoot, 'test/json');
 const responseCachePath = path.join(projectRoot, '.cache/fetch-cards/response.json');
 
 // ############################# The response #############################

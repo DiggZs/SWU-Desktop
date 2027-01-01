@@ -37,4 +37,5 @@ endorsed or supported by either.
 - **Rules documents:** not part of this repository or of any package. The app's Rules menu opens FFG's own rules
   pages.
 - **Card data:** not part of this repository or of any package. Each copy of the app downloads it from FFG's own card
-  database when it starts (`tools\card-data.js`), as Karabast's `npm run get-cards` does.
+  database when it starts (`tools\card-data.js`), with Karabast's `npm run fetch-cards`. Karabast keeps FFG's card
+  records in its repository; SWU Desktop leaves them out.

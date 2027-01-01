@@ -12,7 +12,9 @@ import type { ICardDataSources, ISourceFile } from './generate';
 import { checkMock, checkMockReprints, mockInternalName, mockReprintsFileName } from './mocks';
 import { checkOfficialCard, checkSets, setsFileName } from './officialFiles';
 
-export const cardDataRoot = path.join(__dirname, '../../card-data');
+// SWU Desktop: an installed copy downloads its own card data into its data folder (tools/card-data.js sets this), and
+// keeps FFG's records in `sources` there, with the mocks beside them
+export const cardDataRoot = process.env.SWU_CARD_DATA_DIR ? path.join(path.resolve(process.env.SWU_CARD_DATA_DIR), 'sources') : path.join(__dirname, '../../card-data');
 
 /** Loads a file of card-data/ and returns its exports. */
 export type ModuleLoader = (absolutePath: string) => Record<string, unknown>;

@@ -28,6 +28,7 @@ node_modules/
 /client/public/rules/
 /rules/
 /engine/test/json/
+/engine/card-data/official/
 /tools/bench-decks/*/
 /tools/asset-problems.txt
 
