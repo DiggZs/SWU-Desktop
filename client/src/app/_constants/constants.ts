@@ -46,9 +46,7 @@ export enum ServerRole {
 }
 
 /** The server's feature flags. Admins assign them from the mod page; `user.featureFlags` has the ones sent to the client. */
-export enum FeatureFlag {
-    FauxSunsAccess = 'fauxSunsAccess',
-}
+export enum FeatureFlag {}
 
 export enum GamesToWinMode {
     BestOfOne = 'bestOfOne',
@@ -118,7 +116,7 @@ export const LobbyFormatConfigs: IFormatModeConfig[] = [
     { format: SwuGameFormat.Open, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne, GamesToWinMode.BestOfThree] },
     { format: SwuGameFormat.Limited, cardPools: [CardPool.Current, CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne, GamesToWinMode.BestOfThree] },
     { format: SwuGameFormat.TwinSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne] },
-    { format: SwuGameFormat.FauxSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne, GamesToWinMode.BestOfThree] },
+    { format: SwuGameFormat.FauxSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne] },
 ];
 
 /**
@@ -153,9 +151,7 @@ export const FormatPlayerCounts: Partial<Record<SwuGameFormat, number[]>> = {
 };
 
 /** Lobby formats only some users may create, with the feature flag that lets them. The server refuses them to everyone else. */
-const LobbyFormatFeatureFlags: Partial<Record<SwuGameFormat, FeatureFlag>> = {
-    [SwuGameFormat.FauxSuns]: FeatureFlag.FauxSunsAccess,
-};
+const LobbyFormatFeatureFlags: Partial<Record<SwuGameFormat, FeatureFlag>> = {};
 
 /**
  * The lobby formats this user may create: every one in `LobbyFormatConfigs` that needs no feature flag, or whose flag
@@ -182,6 +178,10 @@ export const getFormatsFromConfig = (configs: IFormatModeConfig[]): SwuGameForma
 export const getFormatConfig = (configs: IFormatModeConfig[], format: SwuGameFormat): IFormatModeConfig | undefined =>
     configs.find((c) => c.format === format);
 
+/** Whether a lobby of this format may play a best-of-three set. The server refuses to convert a game of any other to one. */
+export const isBestOfThreeFormat = (format: SwuGameFormat): boolean =>
+    getFormatConfig(LobbyFormatConfigs, format)?.gamesToWinModes.includes(GamesToWinMode.BestOfThree) ?? false;
+
 export const GamesToWinModeLabels: Record<GamesToWinMode, string> = {
     [GamesToWinMode.BestOfOne]: 'Best-of-One',
     [GamesToWinMode.BestOfThree]: 'Best-of-Three',
@@ -200,6 +200,7 @@ export const FormatLabels: Record<SwuGameFormat, string> = {
     [SwuGameFormat.Limited]: 'Limited',
     [SwuGameFormat.FauxSuns]: 'Faux Suns',
     [SwuGameFormat.TwinSuns]: 'Twin Suns',
+    [SwuGameFormat.FauxSuns]: '1v1 Twin Suns',
 };
 
 export const FormatTagLabels: Record<SwuGameFormat, string> = {
@@ -209,6 +210,7 @@ export const FormatTagLabels: Record<SwuGameFormat, string> = {
     [SwuGameFormat.Limited]: 'Limited',
     [SwuGameFormat.FauxSuns]: 'Faux Suns',
     [SwuGameFormat.TwinSuns]: 'Twin Suns',
+    [SwuGameFormat.FauxSuns]: '1v1 Twin Suns',
 };
 
 export const SupportedDeckSources: readonly string[] = supportedDeckHosts;

@@ -51,6 +51,7 @@ import type { DiscordDispatcher } from './DiscordDispatcher';
 import type { Player } from '../game/core/Player';
 import { PromptType } from '../game/core/gameSteps/PromptInterfaces';
 import type { IQueueFormatKey } from './QueueHandler';
+import { isBestOfThreeFormat } from './MatchConfigurations';
 import type { IMatchmakingSearchContext } from './MatchmakingRules';
 import { SimpleActionTimer } from '../game/core/actionTimer/SimpleActionTimer';
 import { PlayerTimeRemainingStatus } from '../game/core/actionTimer/IActionTimer';
@@ -1510,6 +1511,11 @@ export class Lobby {
                     mode !== RematchMode.Reset || this.matchmakingType !== MatchmakingType.Quick,
                     CommandRejectionReason.NotAllowed,
                     'a quick rematch is not offered after a quick match'
+                );
+                rejectCommandUnless(
+                    mode !== RematchMode.Bo1ConvertToBo3 || isBestOfThreeFormat(this.format),
+                    CommandRejectionReason.NotAllowed,
+                    'this format is not played as a best-of-three set'
                 );
                 rejectCommandUnless(
                     mode !== RematchMode.Bo1ConvertToBo3 || this.mayBecomeBestOfThree,
