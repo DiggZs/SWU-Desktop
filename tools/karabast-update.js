@@ -7,7 +7,8 @@
 //
 // 1. The branch `karabast` holds Karabast's files and nothing else; nothing is ever changed on it here. Each update
 //    adds one commit "Karabast @ <date>" with their latest engine (SWU-Karabast/forceteki) and client
-//    (SWU-Karabast/forceteki-client), naming the commits they came from. Its first commit is the repository's first
+//    (SWU-Karabast/forceteki-client), naming the commits they came from. Only FFG's card data is left out
+//    (engine/card-data/official, see leftOut in tools\check-karabast-branch.js): each copy downloads its own. Its first commit is the repository's first
 //    commit (Karabast as SWU Desktop started from it). Before anything is added, tools\check-karabast-branch.js checks
 //    that the branch is still exactly Karabast's commits; if it is not, nothing is done.
 // 2. That commit is merged into the branch `karabast-update` (made from main) in a folder of its own,
@@ -97,7 +98,7 @@ function snapshot(previousTip, latest, changed) {
             let tree = `${previousTip}:${part.folder}`;
             if (changed.includes(part)) {
                 git(['fetch', '--quiet', '--no-tags', '--depth=1', `https://github.com/${part.repo}.git`, latest[part.folder]]);
-                tree = `${latest[part.folder]}^{tree}`;
+                tree = check.vendorTree(part, `${latest[part.folder]}^{tree}`);
             }
             git(['read-tree', `--prefix=${part.folder}/`, tree], { env });
         }
@@ -105,7 +106,8 @@ function snapshot(previousTip, latest, changed) {
         const date = localDate();
         const message = [`Karabast @ ${date}`, '',
             ...parts.map((part) => `${part.folder}/: ${part.repo} @ ${latest[part.folder]}`), '',
-            'Karabast\'s files only, unchanged (MIT licensed). Merged into SWU Desktop through the branch karabast-update.'].join('\n');
+            `Karabast's files only, unchanged (MIT licensed), without ${check.leftOut.join(', ')} (FFG's card data).`,
+            'Merged into SWU Desktop through the branch karabast-update.'].join('\n');
         const commit = git(['commit-tree', tree, '-p', previousTip, '-m', message]);
         git(['update-ref', `refs/heads/${vendorBranch}`, commit, previousTip]);
         return commit;

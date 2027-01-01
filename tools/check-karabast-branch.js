@@ -12,9 +12,11 @@
 //   - it has at most one parent (nothing is ever merged into the branch) and the branch starts at the repository's
 //     first commit, so git's three-way merges see Karabast's previous version of each file;
 //   - its top level is exactly engine/ and client/;
+//   - it holds none of the folders left out (leftOut below: FFG's card data, which Karabast keeps in its repository
+//     and SWU Desktop never does);
 //   - its message names the Karabast commit each folder came from, in the repositories below.
 // --upstream fetches those Karabast commits from GitHub and checks that each folder is byte for byte that commit's
-// files: nobody changed the branch by hand.
+// files, but for the folders left out: nobody changed the branch by hand.
 //
 // The divergence is measured from the newest Karabast commit that the commit checked (HEAD) is built on: the Karabast
 // files SWU Desktop changes, and how many of them are card files. Each such file is one Karabast may change too, which
@@ -31,6 +33,12 @@ const parts = [
     { folder: 'engine', repo: 'SWU-Karabast/forceteki', branch: 'main' },
     { folder: 'client', repo: 'SWU-Karabast/forceteki-client', branch: 'main' },
 ];
+/**
+ * Karabast's folders the branch never takes. engine/card-data/official is FFG's card data (every card's text and
+ * stats, written by Karabast's `npm run fetch-cards`): SWU Desktop never holds or ships it, each copy downloads its
+ * own from FFG (tools\card-data.js).
+ */
+const leftOut = ['engine/card-data/official'];
 const cardFolder = 'engine/server/game/cards/';
 
 function git(args, { env = {}, allowFail = false } = {}) {
@@ -70,14 +78,33 @@ function recordedCommits(commit) {
     return found;
 }
 
-/** Whether `folder` of `commit` is exactly the files of Karabast's commit `sha` (fetched from GitHub to see). */
+/** `tree` (Karabast's files for `part`) as the branch holds it: without the folders left out. */
+function vendorTree(part, tree) {
+    const inside = leftOut.filter((folder) => folder.startsWith(`${part.folder}/`)).map((folder) => folder.slice(part.folder.length + 1));
+    if (inside.length === 0) {
+        return git(['rev-parse', tree]);
+    }
+    // put together in a private index, from stored objects only: no working folder is touched
+    const gitDir = path.resolve(root, git(['rev-parse', '--git-common-dir']));
+    const env = { GIT_INDEX_FILE: path.join(gitDir, 'karabast-tree-index') };
+    try {
+        git(['read-tree', '--empty'], { env });
+        git(['read-tree', tree], { env });
+        git(['rm', '-r', '-f', '--cached', '--quiet', '--ignore-unmatch', '--', ...inside.map((folder) => `:(top)${folder}`)], { env });
+        return git(['write-tree'], { env });
+    } finally {
+        fs.rmSync(env.GIT_INDEX_FILE, { force: true });
+    }
+}
+
+/** Whether `folder` of `commit` is exactly the files of Karabast's commit `sha` (fetched from GitHub to see), but for the folders left out. */
 function matchesUpstream(commit, part, sha) {
     const gitDir = path.resolve(root, git(['rev-parse', '--git-common-dir']));
     const shallowFile = path.join(gitDir, 'shallow');
     const wasShallow = fs.existsSync(shallowFile);
     try {
         git(['fetch', '--quiet', '--no-tags', '--depth=1', `https://github.com/${part.repo}.git`, sha]);
-        return git(['rev-parse', `${sha}^{tree}`]) === git(['rev-parse', `${commit}:${part.folder}`]);
+        return vendorTree(part, `${sha}^{tree}`) === git(['rev-parse', `${commit}:${part.folder}`]);
     } finally {
         // Karabast's commits are only read for their files: forget them again, as tools\karabast-update.js does
         fs.rmSync(path.join(gitDir, 'FETCH_HEAD'), { force: true });
@@ -109,6 +136,9 @@ function checkBranch({ upstream = 'none', head = 'HEAD' } = {}) {
         }).sort();
         if (top.join(',') !== 'tree client,tree engine') {
             problems.push(`${name} holds ${top.map((entry) => entry.split(' ')[1]).join(', ')}; it may hold only engine/ and client/`);
+        }
+        for (const folder of leftOut.filter((folder) => succeeds(['rev-parse', '--verify', '-q', `${commit}:${folder}`]))) {
+            problems.push(`${name} holds ${folder}, which the branch never takes`);
         }
         const recorded = recordedCommits(commit);
         for (const part of parts) {
@@ -194,7 +224,7 @@ function divergenceLines(found) {
     ];
 }
 
-module.exports = { checkBranch, divergence, divergenceLines, karabastBase, sharedChanges, recordedCommits, vendorRef, parts };
+module.exports = { checkBranch, divergence, divergenceLines, karabastBase, sharedChanges, recordedCommits, vendorRef, vendorTree, parts, leftOut };
 
 if (require.main === module) {
     const args = process.argv.slice(2);
