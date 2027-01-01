@@ -21,9 +21,10 @@ class GameFlowWrapper {
      * @param {UndoMode} undoMode
      * @param {boolean} enableConfirmationToUndo
      * @param {ReadonlySet<string>} [legalCardTitles] restricts "name a card" options; all titles when omitted
-     * @param {{ useActionTimer?: boolean, scheduler?: import('../../server/utils/IScheduler').IScheduler, pushUpdate?: () => void }} [liveGameOptions]
-     *   for a game played over the server (a scripted game): action timers, the scheduler they run on, and how the game
-     *   pushes a change to the players. Omitted, the game is untimed, on a scheduler that never fires, and pushes nothing.
+     * @param {{ useActionTimer?: boolean, scheduler?: import('../../server/utils/IScheduler').IScheduler, pushUpdate?: () => void, onBo3SetForfeit?: (losingPlayerId: string, game: Game) => void }} [liveGameOptions]
+     *   for a game played over the server (a scripted game): action timers, the scheduler they run on, how the game
+     *   pushes a change to the players, and, in a best-of-three set, what a player running out of time does to the set.
+     *   Omitted, the game is untimed, on a scheduler that never fires, and pushes nothing.
      * @param {PlayerInfo[]} [additionalPlayerInfos] the third and fourth players of a multiplayer (Twin Suns) game, in seat order
      */
     constructor(cardDataGetter, router, player1Info, player2Info, undoMode = UndoMode.Free, legalCardTitles = undefined, liveGameOptions = undefined, additionalPlayerInfos = []) {
@@ -41,6 +42,7 @@ class GameFlowWrapper {
             pushUpdate: liveGameOptions?.pushUpdate ?? (() => true),
             scheduler: liveGameOptions?.scheduler ?? new NoopScheduler(),
             useActionTimer: liveGameOptions?.useActionTimer ?? false,
+            onBo3SetForfeit: liveGameOptions?.onBo3SetForfeit,
             undoMode
         };
 
