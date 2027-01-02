@@ -65,7 +65,7 @@ export const featuredFormats: IFormatInfo[] = [
 export const otherFormats: IFormatInfo[] = [
     { format: SwuGameFormat.Open, name: 'Open', players: '1 v 1', summary: 'Anything goes, including cards that are not released yet.' },
     { format: SwuGameFormat.Limited, name: 'Limited', players: '1 v 1', summary: 'Sealed and draft decks: 30+ cards.' },
-    { format: SwuGameFormat.FauxSuns, name: 'Faux Suns', players: '1 v 1', summary: 'A Twin Suns deck played head to head.' },
+    { format: SwuGameFormat.FauxSuns, name: '1v1 Twin Suns', players: '1 v 1', summary: 'A Twin Suns deck played head to head.' },
 ];
 
 export const allFormats: IFormatInfo[] = [...featuredFormats, ...otherFormats];
