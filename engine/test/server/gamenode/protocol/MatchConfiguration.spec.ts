@@ -31,8 +31,8 @@ const expectedLobbies = combinations([
     { format: SwuGameFormat.Eternal, cardPools: [CardPool.Current, CardPool.NextSet], gamesToWinModes: bothModes },
     { format: SwuGameFormat.Open, cardPools: [CardPool.Unlimited], gamesToWinModes: bothModes },
     { format: SwuGameFormat.Limited, cardPools: [CardPool.Current, CardPool.NextSet, CardPool.Unlimited], gamesToWinModes: bothModes },
-    { format: SwuGameFormat.FauxSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: bothModes },
     { format: SwuGameFormat.TwinSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne] },
+    { format: SwuGameFormat.FauxSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne] },
 ]);
 
 /**
@@ -57,11 +57,6 @@ function hasNoDeckToPlay({ format, cardPool }: IQueueFormatKey): boolean {
     return format === SwuGameFormat.Limited && cardPool === CardPool.NextSet && !isLimitedNextSetPlayable;
 }
 
-/** Formats whose lobbies a feature flag gates (checked in the feature flag specs), so no lobby opens for them here. */
-function isFeatureFlagged({ format }: IQueueFormatKey): boolean {
-    return format === SwuGameFormat.FauxSuns || format === SwuGameFormat.TwinSuns;
-}
-
 /** Every combination of format, card pool and best-of mode `expected` does not list. */
 function combinationsNotIn(expected: IQueueFormatKey[]): IQueueFormatKey[] {
     return Object.values(SwuGameFormat).flatMap((format) => Object.values(CardPool).flatMap((cardPool) => Object.values(GamesToWinMode)
@@ -76,9 +71,9 @@ const describeCombination = ({ format, cardPool, gamesToWinMode }: IQueueFormatK
  * The match configuration a client sends to `create-lobby` and `enter-queue`: that each field is checked (the
  * protocol-surface area's row P10), and that each route allows exactly the combinations of format, card pool and best-of
  * mode decision 1 has for it, and refuses every other (P11). The tables are written out here rather than read from the
- * server, so a change to either table fails a spec until decision 1 is changed with it. A Faux Suns lobby also needs its
- * feature flag, so `FeatureFlags` creates those. Outside a Limited preview, Limited's next-set pool has no set, so its
- * specs check instead that the table lets it through and deck validation refuses the deck.
+ * server, so a change to either table fails a spec until decision 1 is changed with it. Outside a Limited preview,
+ * Limited's next-set pool has no set, so its specs check instead that the table lets it through and deck validation
+ * refuses the deck.
  */
 describe('Match configuration', function () {
     serverIntegration(function (contextRef) {
@@ -194,7 +189,7 @@ describe('Match configuration', function () {
                 });
             }
 
-            for (const lobby of expectedLobbies.filter((configuration) => !isFeatureFlagged(configuration) && !hasNoDeckToPlay(configuration))) {
+            for (const lobby of expectedLobbies.filter((configuration) => !hasNoDeckToPlay(configuration))) {
                 it(`can be created: ${describeCombination(lobby)}`, async function () {
                     const { harness } = contextRef;
 
