@@ -18,15 +18,15 @@ describe('AI player look-ahead', function () {
             tools = { builder, cardDataGetter: builder.cardDataGetter };
 
             // the search stops at its depth long before this; a tight budget would make the specs depend on the machine
-            savedBudget = process.env.BOT_SEARCH_MS;
-            process.env.BOT_SEARCH_MS = '20000';
+            savedBudget = process.env.BOT_SEARCH_STEPS;
+            process.env.BOT_SEARCH_STEPS = '10000';
         });
 
         afterAll(function () {
             if (savedBudget === undefined) {
-                delete process.env.BOT_SEARCH_MS;
+                delete process.env.BOT_SEARCH_STEPS;
             } else {
-                process.env.BOT_SEARCH_MS = savedBudget;
+                process.env.BOT_SEARCH_STEPS = savedBudget;
             }
         });
 
@@ -370,11 +370,11 @@ describe('AI player look-ahead', function () {
             it('stops at the last look it finished when time runs out', async function () {
                 await contextRef.setupTestAsync(board);
                 const { context } = contextRef;
-                process.env.BOT_SEARCH_MS = '1';
+                process.env.BOT_SEARCH_STEPS = '1';
 
                 const brain = new BotBrain(BotDifficulty.Hard);
                 const command = await brain.chooseCommandAsync(context.game, context.player1Object, tools);
-                process.env.BOT_SEARCH_MS = '20000';
+                process.env.BOT_SEARCH_STEPS = '10000';
 
                 expect(command).not.toBeNull();
                 expect(depthOf(brain)).toBe(1);

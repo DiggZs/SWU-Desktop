@@ -326,7 +326,8 @@ cannot see.
   neither takes the initiative or passes while the other still has something useful to do.
 
 Switches (environment variables for the engine; none is needed for normal play): `BOT_SEARCH=false` turns the
-planning off, `BOT_SEARCH_MS` and `BOT_SEARCH_DEPTH` change how long and how far it thinks, `BOT_TRACE=true`
+planning off, `BOT_SEARCH_MS` and `BOT_SEARCH_DEPTH` change how long and how far it thinks (`BOT_SEARCH_STEPS`
+gives it an amount of work instead of a time, which the tests use: the same on every machine), `BOT_TRACE=true`
 logs every AI decision (with the depth each search reached and the action each look settled on),
 `BOT_SEARCH_DEBUG=true` prints the lines it compared, and `BOT_PLAYOUT=true` or `false` makes Hard play its
 lines out to the end of the round in every mode or in none.

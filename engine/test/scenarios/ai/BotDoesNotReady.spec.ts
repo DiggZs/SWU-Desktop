@@ -19,15 +19,15 @@ describe('AI player with a unit that does not ready at the regroup phase', funct
 
             // time enough to look as deep as Hard looks: with the 4 seconds of a real game the look ahead below is cut
             // short on a busy machine (it takes about that long here), and what it finds then depends on the clock
-            savedBudget = process.env.BOT_SEARCH_MS;
-            process.env.BOT_SEARCH_MS = '20000';
+            savedBudget = process.env.BOT_SEARCH_STEPS;
+            process.env.BOT_SEARCH_STEPS = '10000';
         });
 
         afterAll(function () {
             if (savedBudget === undefined) {
-                delete process.env.BOT_SEARCH_MS;
+                delete process.env.BOT_SEARCH_STEPS;
             } else {
-                process.env.BOT_SEARCH_MS = savedBudget;
+                process.env.BOT_SEARCH_STEPS = savedBudget;
             }
         });
 

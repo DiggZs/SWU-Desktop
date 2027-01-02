@@ -19,17 +19,17 @@ describe('AI player and cards it may play from its discard pile', function () {
             tools = { builder, cardDataGetter: builder.cardDataGetter };
 
             // a fixed depth, so that the specs do not depend on the machine
-            savedBudget = process.env.BOT_SEARCH_MS;
+            savedBudget = process.env.BOT_SEARCH_STEPS;
             savedDepth = process.env.BOT_SEARCH_DEPTH;
-            process.env.BOT_SEARCH_MS = '20000';
+            process.env.BOT_SEARCH_STEPS = '10000';
             process.env.BOT_SEARCH_DEPTH = '2';
         });
 
         afterAll(function () {
             if (savedBudget === undefined) {
-                delete process.env.BOT_SEARCH_MS;
+                delete process.env.BOT_SEARCH_STEPS;
             } else {
-                process.env.BOT_SEARCH_MS = savedBudget;
+                process.env.BOT_SEARCH_STEPS = savedBudget;
             }
             if (savedDepth === undefined) {
                 delete process.env.BOT_SEARCH_DEPTH;

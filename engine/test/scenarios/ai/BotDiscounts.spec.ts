@@ -21,15 +21,15 @@ describe('AI player with a deck that plays its cards for less', function () {
             const builder = new GameStateBuilder();
             tools = { builder, cardDataGetter: builder.cardDataGetter };
 
-            savedBudget = process.env.BOT_SEARCH_MS;
-            process.env.BOT_SEARCH_MS = '4000';
+            savedBudget = process.env.BOT_SEARCH_STEPS;
+            process.env.BOT_SEARCH_STEPS = '2000';
         });
 
         afterAll(function () {
             if (savedBudget === undefined) {
-                delete process.env.BOT_SEARCH_MS;
+                delete process.env.BOT_SEARCH_STEPS;
             } else {
-                process.env.BOT_SEARCH_MS = savedBudget;
+                process.env.BOT_SEARCH_STEPS = savedBudget;
             }
         });
 

@@ -280,7 +280,10 @@ export class BotBrain {
         }
     }
 
-    /** How hard this bot looks ahead. `BOT_SEARCH_MS` and `BOT_SEARCH_DEPTH` override it, for experiments. */
+    /**
+     * How hard this bot looks ahead. `BOT_SEARCH_MS` and `BOT_SEARCH_DEPTH` override it, for experiments, and
+     * `BOT_SEARCH_STEPS` gives it a budget of answers played instead of a time, for tests (see `budgetSteps`).
+     */
     private searchSettings(game: Game, player: Player): IBotSearchSettings {
         // the same breadth for both: what Hard adds is depth, and the time that takes. A table of three or four players
         // takes about twice as long to play a line out on, so Normal gets the time its two actions need there.
@@ -295,6 +298,10 @@ export class BotBrain {
         const budgetMs = Number(process.env.BOT_SEARCH_MS);
         if (Number.isFinite(budgetMs) && budgetMs > 0) {
             settings.budgetMs = budgetMs;
+        }
+        const budgetSteps = Number(process.env.BOT_SEARCH_STEPS);
+        if (Number.isInteger(budgetSteps) && budgetSteps > 0) {
+            settings.budgetSteps = budgetSteps;
         }
         const maxDepth = Number(process.env.BOT_SEARCH_DEPTH);
         if (Number.isInteger(maxDepth) && maxDepth > 0) {
@@ -464,7 +471,7 @@ export class BotBrain {
             if (process.env.BOT_SEARCH_DEBUG === 'true' && (result.linesTried <= 1 || answers.length === 0)) {
                 console.log(`THIN SEARCH (${result.linesTried} lines, ${answers.length} answers) SETUP ${JSON.stringify(sandbox.debugSetup)}`);
             }
-            this.lastSearchSummary = `${result.linesTried} lines, depth ${result.depthReached}, ${result.elapsedMs} ms, score ${result.score.toFixed(1)}`;
+            this.lastSearchSummary = `${result.linesTried} lines, ${result.stepsPlayed} steps, depth ${result.depthReached}, ${result.elapsedMs} ms, score ${result.score.toFixed(1)}`;
             if (result.playouts > 0) {
                 this.lastSearchSummary += `, ${result.playouts} played out in ${result.playoutMs} ms`;
             }
@@ -545,8 +552,11 @@ export class BotBrain {
      * it takes the one that does best across the two looks.
      */
     private async searchWithGuessesAsync(game: Game, player: Player, tools: ISimulationTools, settings: IBotSearchSettings, guesses: Map<string, string[]>): Promise<ISearchRun | null> {
-        const plainBudget = Math.max(1, Math.round(settings.budgetMs * BotBrain.plainLookShare));
-        const plain = await this.runSearchAsync(game, player, tools, { ...settings, budgetMs: plainBudget }, null);
+        // the budget's share for each look: of the time, and of the answers played when that is the budget
+        const plainShareOf = (budget: number) => Math.max(1, Math.round(budget * BotBrain.plainLookShare));
+        const plainBudget = plainShareOf(settings.budgetMs);
+        const plainSteps = settings.budgetSteps == null ? undefined : plainShareOf(settings.budgetSteps);
+        const plain = await this.runSearchAsync(game, player, tools, { ...settings, budgetMs: plainBudget, budgetSteps: plainSteps }, null);
         if (!plain) {
             return null;
         }
@@ -570,7 +580,8 @@ export class BotBrain {
             .filter((uuid) => uuid != null)
             .map((uuid) => plain.sandbox.liveUuidOf(uuid))
             .filter((uuid) => uuid != null));
-        const guessed = await this.runSearchAsync(game, player, tools, { ...settings, budgetMs: Math.max(1, settings.budgetMs - plainBudget) },
+        const guessedBudget = { budgetMs: Math.max(1, settings.budgetMs - plainBudget), budgetSteps: plainSteps == null ? undefined : Math.max(1, settings.budgetSteps - plainSteps) };
+        const guessed = await this.runSearchAsync(game, player, tools, { ...settings, ...guessedBudget },
             (opponent) => guesses.get(opponent.id) ?? [], firstCards);
         if (!guessed) {
             return plain;

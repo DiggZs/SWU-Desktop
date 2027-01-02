@@ -17,19 +17,19 @@ describe('AI player in a position where every action loses to the reply', functi
             const builder = new GameStateBuilder();
             tools = { builder, cardDataGetter: builder.cardDataGetter };
 
-            // Time for the whole of it on a slow machine. What it has left once the opponent's replies are known goes to
-            // telling its own first actions apart, one after another, and the one that sets up the win is not the first
-            // looked at: with 8 s, GitHub's machine (four test workers sharing it, some four times slower than a desktop)
-            // ran out before it got there, and the test failed there now and then.
-            savedBudget = process.env.BOT_SEARCH_MS;
-            process.env.BOT_SEARCH_MS = '20000';
+            // Enough for the whole of it. What it has left once the opponent's replies are known goes to telling its own
+            // first actions apart, one after another, and the one that sets up the win is not the first looked at. As a
+            // time (8 s, then 20 s) this ran out now and then on GitHub's machine, four test workers sharing it and some
+            // four times slower than a desktop; as a number of answers played it is the same on every machine.
+            savedBudget = process.env.BOT_SEARCH_STEPS;
+            process.env.BOT_SEARCH_STEPS = '10000';
         });
 
         afterAll(function () {
             if (savedBudget === undefined) {
-                delete process.env.BOT_SEARCH_MS;
+                delete process.env.BOT_SEARCH_STEPS;
             } else {
-                process.env.BOT_SEARCH_MS = savedBudget;
+                process.env.BOT_SEARCH_STEPS = savedBudget;
             }
         });
 

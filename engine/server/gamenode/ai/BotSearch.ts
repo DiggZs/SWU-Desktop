@@ -26,6 +26,13 @@ export interface IBotSearchSettings {
     budgetMs: number;
 
     /**
+     * Instead of `budgetMs`: how many answers the look may play in its copy of the game before it stops. The clock is
+     * then not read at all, so the look finds the same on a slow machine as on a fast one, only later. The tests give
+     * it this (`BOT_SEARCH_STEPS`): a time that is plenty on a desktop runs out on a shared test machine.
+     */
+    budgetSteps?: number;
+
+    /**
      * Doubles: whether the AI player's own first action may be left to its teammate (when the rules still allow it),
      * so that the search weighs the teammate's actions against its own. On by default.
      */
@@ -115,6 +122,9 @@ export interface ISearchResult {
     steps: IPlanStep[];
     score: number;
     linesTried: number;
+
+    /** The answers played in the copy of the game on the way: what `budgetSteps` counts. */
+    stepsPlayed: number;
     depthReached: number;
     elapsedMs: number;
 
@@ -287,8 +297,10 @@ export class BotSearch {
     private readonly freeForAll: boolean;
     private readonly meIndex: number;
 
+    /** Where the budget ends, on the measure {@link spent} reads: a time, or a number of answers played. */
     private deadline = 0;
     private linesTried = 0;
+    private stepsPlayed = 0;
     private slowestStepMs = 0;
     private slowestStep = '';
     private playouts = 0;
@@ -324,7 +336,8 @@ export class BotSearch {
     /** The best line found for the sandbox's player from where the sandbox stands, or null when none could be played. */
     public run(): ISearchResult | null {
         const startedAt = Date.now();
-        this.deadline = startedAt + this.settings.budgetMs;
+        this.stepsPlayed = 0;
+        this.deadline = this.settings.budgetSteps ?? startedAt + this.settings.budgetMs;
         this.linesTried = 0;
         this.linesByPath.clear();
 
@@ -361,6 +374,7 @@ export class BotSearch {
             steps: best.steps,
             score: best.scores[this.meIndex],
             linesTried: this.linesTried,
+            stepsPlayed: this.stepsPlayed,
             depthReached,
             elapsedMs: Date.now() - startedAt,
             slowestStepMs: this.slowestStepMs,
@@ -378,7 +392,7 @@ export class BotSearch {
         let depthReached = 0;
         let rootLines: IRootLine[] = [];
         for (let depthLimit = 1; depthLimit <= this.settings.maxDepth; depthLimit++) {
-            const lookStartedAt = Date.now();
+            const lookStartedAt = this.spent();
             this.depthLimit = depthLimit;
             this.depthSeen = 0;
             this.ranOutOfTime = false;
@@ -408,7 +422,7 @@ export class BotSearch {
             }
 
             // no line goes on any further, or there is no time for another look (it takes at least as long as the last)
-            const now = Date.now();
+            const now = this.spent();
             if (!this.couldGoDeeper || this.ranOutOfTime || this.deadline - now < now - lookStartedAt) {
                 break;
             }
@@ -685,8 +699,13 @@ export class BotSearch {
         return actor.teammate;
     }
 
+    /** How much of the budget is used up: the answers played in the copy of the game, or else the time now. */
+    private spent(): number {
+        return this.settings.budgetSteps != null ? this.stepsPlayed : Date.now();
+    }
+
     private timeIsUp(): boolean {
-        return Date.now() >= this.deadline;
+        return this.spent() >= this.deadline;
     }
 
     /**
@@ -850,6 +869,7 @@ export class BotSearch {
             if (!command) {
                 break;
             }
+            this.stepsPlayed++;
             if (!this.sandbox.apply(waitingOn.id, command)) {
                 // the copy of the game failed on it: what it holds now is not a position to score
                 this.playoutMs += Date.now() - startedAt;
@@ -1103,6 +1123,7 @@ export class BotSearch {
 
         const startedAt = Date.now();
         const command = BotSearch.commandFor(step, game, player, this.advisor, step.cardUuid);
+        this.stepsPlayed++;
         const applied = command != null && this.sandbox.apply(player.id, command);
         const took = Date.now() - startedAt;
         if (took > this.slowestStepMs) {

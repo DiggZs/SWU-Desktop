@@ -16,15 +16,15 @@ describe('AI player with units that do something when they are played', function
         beforeAll(function () {
             const builder = new GameStateBuilder();
             tools = { builder, cardDataGetter: builder.cardDataGetter };
-            savedBudget = process.env.BOT_SEARCH_MS;
-            process.env.BOT_SEARCH_MS = '20000';
+            savedBudget = process.env.BOT_SEARCH_STEPS;
+            process.env.BOT_SEARCH_STEPS = '10000';
         });
 
         afterAll(function () {
             if (savedBudget === undefined) {
-                delete process.env.BOT_SEARCH_MS;
+                delete process.env.BOT_SEARCH_STEPS;
             } else {
-                process.env.BOT_SEARCH_MS = savedBudget;
+                process.env.BOT_SEARCH_STEPS = savedBudget;
             }
         });
 

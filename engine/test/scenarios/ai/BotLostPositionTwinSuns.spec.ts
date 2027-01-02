@@ -17,15 +17,15 @@ describe('AI player at a Twin Suns table where every action loses', function () 
             tools = { builder, cardDataGetter: builder.cardDataGetter };
 
             // the search stops at its depth long before this; a tight budget would make the specs depend on the machine
-            savedBudget = process.env.BOT_SEARCH_MS;
-            process.env.BOT_SEARCH_MS = '20000';
+            savedBudget = process.env.BOT_SEARCH_STEPS;
+            process.env.BOT_SEARCH_STEPS = '10000';
         });
 
         afterAll(function () {
             if (savedBudget === undefined) {
-                delete process.env.BOT_SEARCH_MS;
+                delete process.env.BOT_SEARCH_STEPS;
             } else {
-                process.env.BOT_SEARCH_MS = savedBudget;
+                process.env.BOT_SEARCH_STEPS = savedBudget;
             }
         });
 
