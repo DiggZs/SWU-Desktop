@@ -47,7 +47,7 @@ import { NotStoredAdminError, ServerRoleUsersCache } from '../utils/ServerRoleUs
 import { ServerSettingsCache } from '../utils/ServerSettingsCache';
 import { FeatureFlagsCache, type IFeatureFlagState } from '../utils/featureFlags/FeatureFlagsCache';
 import type { FeatureFlagDefinitions, FeatureFlagName } from '../utils/featureFlags/FeatureFlags';
-import { FeatureFlag, featureFlagDefinitions, getClientFeatureFlagNames, isDefinedFeatureFlag } from '../utils/featureFlags/FeatureFlags';
+import { featureFlagDefinitions, getClientFeatureFlagNames, isDefinedFeatureFlag } from '../utils/featureFlags/FeatureFlags';
 import { signInRefusalCode, UserFactory } from '../utils/user/UserFactory';
 import { validateUsernameFormat } from '../utils/user/UsernameRules';
 import { DeckService } from '../utils/deck/DeckService';
@@ -1860,11 +1860,6 @@ export class GameServer {
                 if (!isLobbyFormatKey({ format, cardPool, gamesToWinMode })) {
                     logger.warn(`GameServer (create-lobby): User ${user.getId()} asked for a lobby that cannot be created: ${format} / ${cardPool} / ${gamesToWinMode}`);
                     return res.status(400).json({ success: false, message: 'A lobby cannot be created for that format, card pool and best-of mode' });
-                }
-
-                if (format === SwuGameFormat.TwinSuns && !this.isFeatureEnabledFor(FeatureFlag.TwinSunsAccess, user)) {
-                    logger.info(`GameServer (create-lobby): User ${user.getId()} blocked from creating a Twin Suns lobby`);
-                    return res.status(403).json({ success: false, message: 'Twin Suns is not available yet' });
                 }
 
                 // Check Bo3 access restrictions for anonymous users

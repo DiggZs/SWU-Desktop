@@ -3,9 +3,7 @@
  * admin panel; adding a flag here and to {@link featureFlagDefinitions} is what makes it exist. To retire
  * a flag, remove it from both and remove the code that reads it. Its stored item is then ignored.
  */
-export enum FeatureFlag {
-    TwinSunsAccess = 'twinSunsAccess',
-}
+export enum FeatureFlag {}
 
 /**
  * The type of a flag's name in production code, so that only a member of {@link FeatureFlag} compiles. Use this
@@ -32,13 +30,7 @@ export interface IFeatureFlagDefinition {
 /** The flags a server knows, by name. Production's are {@link featureFlagDefinitions}; specs pass their own. */
 export type FeatureFlagDefinitions<TFlag extends string = FeatureFlagName> = Readonly<Record<TFlag, IFeatureFlagDefinition>>;
 
-export const featureFlagDefinitions: FeatureFlagDefinitions = {
-    [FeatureFlag.TwinSunsAccess]: {
-        description: 'Can create 3-4 player Twin Suns lobbies',
-        defaultEnabled: false,
-        exposeToClient: true,
-    },
-};
+export const featureFlagDefinitions: FeatureFlagDefinitions = {};
 
 /** Whether `flag` names one of `definitions`. */
 export function isDefinedFeatureFlag<TFlag extends string>(flag: string, definitions: FeatureFlagDefinitions<TFlag>): flag is TFlag {

@@ -31,7 +31,6 @@ const expectedLobbies = combinations([
     { format: SwuGameFormat.Eternal, cardPools: [CardPool.Current, CardPool.NextSet], gamesToWinModes: bothModes },
     { format: SwuGameFormat.Open, cardPools: [CardPool.Unlimited], gamesToWinModes: bothModes },
     { format: SwuGameFormat.Limited, cardPools: [CardPool.Current, CardPool.NextSet, CardPool.Unlimited], gamesToWinModes: bothModes },
-    { format: SwuGameFormat.FauxSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: bothModes },
     { format: SwuGameFormat.TwinSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne] },
     { format: SwuGameFormat.FauxSuns, cardPools: [CardPool.Unlimited], gamesToWinModes: [GamesToWinMode.BestOfOne] },
 ]);
@@ -56,11 +55,6 @@ const isLimitedNextSetPlayable = canPlayLimitedNextSet();
  */
 function hasNoDeckToPlay({ format, cardPool }: IQueueFormatKey): boolean {
     return format === SwuGameFormat.Limited && cardPool === CardPool.NextSet && !isLimitedNextSetPlayable;
-}
-
-/** Formats whose lobbies a feature flag gates (checked in the feature flag specs), so no lobby opens for them here. */
-function isFeatureFlagged({ format }: IQueueFormatKey): boolean {
-    return format === SwuGameFormat.FauxSuns || format === SwuGameFormat.TwinSuns;
 }
 
 /** Every combination of format, card pool and best-of mode `expected` does not list. */
@@ -195,7 +189,7 @@ describe('Match configuration', function () {
                 });
             }
 
-            for (const lobby of expectedLobbies.filter((configuration) => !isFeatureFlagged(configuration) && !hasNoDeckToPlay(configuration))) {
+            for (const lobby of expectedLobbies.filter((configuration) => !hasNoDeckToPlay(configuration))) {
                 it(`can be created: ${describeCombination(lobby)}`, async function () {
                     const { harness } = contextRef;
 
