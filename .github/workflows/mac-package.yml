@@ -43,6 +43,9 @@ jobs:
           # the game server's settings, which every package carries: the development defaults, as npm run dev makes them
           cp .env.example .env
           npm ci --no-audit --no-fund
+          # the build generates the card data from FFG's card records, which this repository never holds: download them
+          # first, as the checks do (checks.yml). The package never takes them (tools/package/build-package.js).
+          npm run fetch-cards
           npm run build
           # the AI's sandbox builds games with the test tools' GameStateBuilder while the app runs
           npx tsc -p ./test/tsconfig.json || test -f build/test/helpers/GameStateBuilder.js
