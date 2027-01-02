@@ -24,6 +24,9 @@ const checkAfterMs = 24 * 60 * 60 * 1000;
 // copy is downloaded again after a week whatever the check says
 const fullRefreshAfterMs = 7 * 24 * 60 * 60 * 1000;
 const downloadTimeoutMs = 10 * 60 * 1000;
+// a download the game server cannot start without is tried again before the start is given up: FFG's server is now and
+// then not found or not answering for a moment (seen on GitHub's Macs, where the first start of a package is checked)
+const retryDownloadAfterMs = [10 * 1000, 30 * 1000];
 const checkTimeoutMs = 30 * 1000;
 const hashFile = 'card-data-hash.txt';
 const fingerprintFile = 'ffg-fingerprint.json';
@@ -261,7 +264,16 @@ async function prepare(root, engineDir, log) {
     // asked alongside the download, and before it ends: a card changed while it ran is downloaded at the next check
     const fingerprint = ffgFingerprint(log);
     const { newDir } = folders(root);
-    const downloaded = await download(root, engineDir, log);
+    let downloaded = await download(root, engineDir, log);
+    // false: it failed (null: it was stopped, as the app closed)
+    for (const waitMs of retryDownloadAfterMs) {
+        if (downloaded !== false) {
+            break;
+        }
+        log(`card data: the download failed (see logs\\card-data.log); trying again in ${waitMs / 1000}s`);
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        downloaded = await download(root, engineDir, log);
+    }
     if (downloaded) {
         keepFingerprint(newDir, await fingerprint, log);
     }
