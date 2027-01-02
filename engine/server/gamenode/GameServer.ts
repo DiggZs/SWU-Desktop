@@ -2803,12 +2803,13 @@ export class GameServer {
     }
 
     /**
-     * The deck simulator: AI against AI in 1v1 formats, played in worker processes (see `sim/SimulationManager`).
+     * The deck simulator: AI against AI in the two-player formats, played in worker processes (see `sim/SimulationManager`).
      * Limits on how much a user may simulate come from `simulator-settings.json`.
      */
     private registerSimulationRoutes(app: express.Application) {
         const simulator = () => (this.simulationManager ??= new SimulationManager());
-        const simulationFormats = new Set<string>([SwuGameFormat.Premier, SwuGameFormat.Eternal, SwuGameFormat.Open]);
+        const simulationFormats = new Set<string>([SwuGameFormat.Premier, SwuGameFormat.Eternal, SwuGameFormat.FauxSuns, SwuGameFormat.Open]);
+        const notASimulationFormat = 'Simulations are for two-player formats: Premier, Eternal, 1v1 Twin Suns or Open';
 
         // every route is a POST: an anonymous caller is known by the user it sends in the body
         app.post('/api/simulations/settings', this.buildAuthMiddleware(), (req, res) => {
@@ -2842,7 +2843,7 @@ export class GameServer {
             try {
                 const { format, cardPool, games, parallelGames, processorShare, decks } = req.body ?? {};
                 if (!simulationFormats.has(format)) {
-                    return res.status(400).json({ success: false, message: 'Simulations are for 1v1 formats: Premier, Eternal or Open' });
+                    return res.status(400).json({ success: false, message: notASimulationFormat });
                 }
                 if (!EnumHelpers.isEnumValue(cardPool, CardPool)) {
                     return res.status(400).json({ success: false, message: `Invalid card pool '${cardPool}'` });
@@ -2875,7 +2876,7 @@ export class GameServer {
             try {
                 const { format, cardPool } = req.body ?? {};
                 if (!simulationFormats.has(format) || !EnumHelpers.isEnumValue(cardPool, CardPool)) {
-                    return res.status(400).json({ success: false, message: 'Choose a 1v1 format and card pool' });
+                    return res.status(400).json({ success: false, message: 'Choose a two-player format and card pool' });
                 }
                 const opponents = [];
                 for (const opponent of listSimulationOpponents(format)) {
@@ -2885,7 +2886,7 @@ export class GameServer {
                         name: opponent.name,
                         author: opponent.author,
                         team: opponent.team,
-                        leader: await this.cardTitleAsync(opponent.decklist.leader),
+                        leader: await this.leaderTitlesAsync(opponent.decklist),
                         base: await this.cardTitleAsync(opponent.decklist.base),
                         legal: Object.keys(failures).length === 0,
                     });
@@ -2939,7 +2940,7 @@ export class GameServer {
             try {
                 const { format, cardPool, games, parallelGames, processorShare, deck, opponents, opponentDifficulty } = req.body ?? {};
                 if (!simulationFormats.has(format)) {
-                    return res.status(400).json({ success: false, message: 'Simulations are for 1v1 formats: Premier, Eternal or Open' });
+                    return res.status(400).json({ success: false, message: notASimulationFormat });
                 }
                 if (!EnumHelpers.isEnumValue(cardPool, CardPool)) {
                     return res.status(400).json({ success: false, message: `Invalid card pool '${cardPool}'` });
@@ -3009,7 +3010,7 @@ export class GameServer {
                         side: deck.side,
                         name: withoutSideMark(deck.name),
                         difficulty: deck.difficulty,
-                        leader: await this.cardTitleAsync(deck.decklist.leader),
+                        leader: await this.leaderTitlesAsync(deck.decklist),
                         base: await this.cardTitleAsync(deck.decklist.base),
                         cards: await describeDeckCardsAsync(deck.decklist.deck, this.cardDataGetter),
                     });
@@ -3141,6 +3142,12 @@ export class GameServer {
         }
     }
 
+    /** A deck's leader by name; both leaders of a Twin Suns deck, as "one + the other". */
+    private async leaderTitlesAsync(decklist: ISwuDbFormatDecklist): Promise<string> {
+        const leader = await this.cardTitleAsync(decklist.leader);
+        return decklist.secondleader ? `${leader} + ${await this.cardTitleAsync(decklist.secondleader)}` : leader;
+    }
+
     /**
      * One deck of a simulation, from what the page sent (`deck` or `swudbLink`, `name`, `difficulty`): fetched,
      * checked against the format, and named. Null when it cannot be used, the answer then already sent (naming the
@@ -3177,7 +3184,7 @@ export class GameServer {
             return null;
         }
 
-        const titles = { leader: await this.cardTitleAsync(decklist.leader), base: await this.cardTitleAsync(decklist.base) };
+        const titles = { leader: await this.leaderTitlesAsync(decklist), base: await this.cardTitleAsync(decklist.base) };
         const requestedName = typeof requested?.name === 'string' ? requested.name.trim().slice(0, 60) : '';
         return {
             deck: {

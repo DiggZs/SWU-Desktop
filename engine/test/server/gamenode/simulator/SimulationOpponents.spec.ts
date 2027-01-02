@@ -17,6 +17,7 @@ describe('Simulation opponents', function() {
         writeList('premier', 'aaa', 'Zeta list', 'Writer');
         writeList('premier', 'bbb', 'Alpha list', 'Writer');
         writeList('eternal', 'ccc', 'Eternal list', 'Someone');
+        writeList('twinSuns', 'ddd', 'Twin Suns list', 'Someone');
         fs.writeFileSync(path.join(dir, 'premier', 'notes.txt'), 'not a list');
         fs.writeFileSync(path.join(dir, 'sources.json'), JSON.stringify([{ id: 'aaa', team: 'A Team' }]));
     });
@@ -34,8 +35,10 @@ describe('Simulation opponents', function() {
         expect(opponents[0].decklist.leader.id).toBe('SOR_001');
     });
 
-    it('gives Open the Eternal lists, and other formats none', function() {
+    it('gives Open the Eternal lists, 1v1 Twin Suns the Twin Suns lists, and other formats none', function() {
         expect(listSimulationOpponents(SwuGameFormat.Open, dir).map((opponent) => opponent.id)).toEqual(['eternal/ccc']);
+        expect(listSimulationOpponents(SwuGameFormat.FauxSuns, dir).map((opponent) => opponent.id)).toEqual(['twinSuns/ddd']);
+        // a simulation is between two decks: the Twin Suns table of three or four has none
         expect(listSimulationOpponents(SwuGameFormat.TwinSuns, dir)).toEqual([]);
     });
 

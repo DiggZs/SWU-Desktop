@@ -341,7 +341,7 @@ of your hand. `AI_REVIEW=false` turns it off; in tests and AI self-play it is of
 ## Deck simulator
 
 **Simulator** on the home screen plays two decks against each other, both run by the AI, as many times as you ask
-(Premier, Eternal or Open; 1 v 1 only). Each deck can be played by Normal or Hard (Hard takes about a minute a
+(Premier, Eternal, 1v1 Twin Suns or Open; two players only). Each deck can be played by Normal or Hard (Hard takes about a minute a
 game against Normal's 7 seconds, so the page warns before a long Hard run and gives an estimate). Each AI knows
 both decks' lists but not the other's hand, as in the rest of the app, and the first player alternates game by game. The
 games run on the game server in processes of their own, one processor core per game at once (2 at once unless

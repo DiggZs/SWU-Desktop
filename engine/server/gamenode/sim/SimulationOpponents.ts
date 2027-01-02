@@ -22,11 +22,15 @@ interface IDeckSource {
     name?: string;
 }
 
-/** The folder of lists for each format; Open allows any card, so the Eternal lists (every set) suit it. */
+/**
+ * The folder of lists for each format. Open allows any card, so the Eternal lists (every set) suit it; 1v1 Twin Suns is
+ * played with Twin Suns decks.
+ */
 const folderByFormat: Partial<Record<SwuGameFormat, string>> = {
     [SwuGameFormat.Premier]: 'premier',
     [SwuGameFormat.Eternal]: 'eternal',
     [SwuGameFormat.Open]: 'eternal',
+    [SwuGameFormat.FauxSuns]: 'twinSuns',
 };
 
 export function getSimulationOpponentsDir(): string {

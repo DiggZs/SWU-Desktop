@@ -23,10 +23,11 @@ import { ISimulationLimits, ISimulationOpponent, ISimulationRunSummary, ISimulat
 import { IRunForecast, clockTime, forecastGroup, formatDuration, gauntletTaken, plannedSeconds, processorLoads, secondsTaken, secondsUntilFreePlace, useMinuteForecast } from './simulationForecast';
 import RunForecastLine from './RunForecastLine';
 
-/** The 1v1 formats a simulation can be played in. */
+/** The two-player formats a simulation can be played in. */
 const simulationFormats: { format: SwuGameFormat; name: string }[] = [
     { format: SwuGameFormat.Premier, name: 'Premier' },
     { format: SwuGameFormat.Eternal, name: 'Eternal' },
+    { format: SwuGameFormat.FauxSuns, name: '1v1 Twin Suns' },
     { format: SwuGameFormat.Open, name: 'Open' },
 ];
 
@@ -71,7 +72,7 @@ const shortTaken = (run: ISimulationRunSummary) => {
 
 /**
  * The deck simulator: two decks, each played by the AI at the level chosen for it, play each other as many times as
- * asked (1v1 only), on the game server in processes of their own. Neither AI is told the other deck's list. Shows
+ * asked (two players only), on the game server in processes of their own. Neither AI is told the other deck's list. Shows
  * the report of the run chosen from the history: win rates, game length, turn 1 plays, card impact, openings, the
  * strongest and weakest plays, and the records of the biggest win and the worst loss.
  */
@@ -707,7 +708,7 @@ const Simulator: React.FC = () => {
                                     </ButtonBase>
                                 ))}
                             </Box>
-                            <Typography sx={styles.dimText}>1 v 1 only. The first player alternates game by game.</Typography>
+                            <Typography sx={styles.dimText}>Two players only. The first player alternates game by game.</Typography>
                         </Box>
                         <Box sx={styles.deckGrid}>{decks.map(renderDeck)}</Box>
                         <Typography sx={homeStyles.hint}>
