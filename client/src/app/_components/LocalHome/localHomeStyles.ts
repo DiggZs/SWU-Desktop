@@ -91,7 +91,8 @@ export const homeStyles = {
     },
     featuredGrid: {
         display: 'grid',
-        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' },
+        // five games: the three for two players in one row, the two four-seat tables in the next
+        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' },
         gap: '0.7rem',
     },
     formatGrid: {

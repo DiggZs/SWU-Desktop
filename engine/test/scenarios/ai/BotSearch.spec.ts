@@ -544,5 +544,108 @@ describe('AI player look-ahead', function () {
                 context.ignoreUnresolvedActionPhasePrompts = true;
             });
         });
+
+        // 1v1 Twin Suns (the format the engine calls Faux Suns): two players with Twin Suns decks, two leaders each,
+        // and the Plan and Blast counters beside the initiative
+        describe('1v1 Twin Suns', function () {
+            const oneOnOneTwinSunsSetup = (overrides: Record<string, any> = {}) => ({
+                phase: 'action',
+                format: 'fauxSuns',
+                player1: {
+                    leader: 'luke-skywalker#faithful-friend',
+                    secondLeader: 'saw-gerrera#bring-down-the-empire',
+                    base: 'kestro-city',
+                    hand: [],
+                    resources: 0,
+                    deck: ['pyke-sentinel', 'daring-raid', 'echo-base-defender', 'moment-of-peace'],
+                    hasInitiative: true,
+                    ...overrides.player1,
+                },
+                player2: {
+                    leader: 'darth-vader#dark-lord-of-the-sith',
+                    secondLeader: 'grand-inquisitor#hunting-the-jedi',
+                    base: 'administrators-tower',
+                    hand: ['vanquish', 'daring-raid'],
+                    resources: 3,
+                    deck: ['consular-security-force', 'superlaser-technician', 'tie-advanced'],
+                    ...overrides.player2,
+                },
+            });
+
+            it('copies the game with both leaders of each player and the counters already taken', async function () {
+                await contextRef.setupTestAsync(oneOnOneTwinSunsSetup({ player2: { groundArena: ['wampa'] } }));
+                const { context } = contextRef;
+
+                // player1 takes the Blast counter: 1 damage to the other base, and their round is over
+                context.player1.clickPrompt('Claim Blast');
+                expect(context.player2).toBeActivePlayer();
+
+                const sandbox = await BotSandbox.createAsync(tools, context.game, context.player2Object, Math.random);
+                expect(sandbox).not.toBeNull();
+                const sim = sandbox.game;
+                const me = sandbox.me;
+
+                expect(sim.format).toBe(context.game.format);
+                expect(sim.getPlayers().length).toBe(2);
+                expect(sim.getActivePlayer()).toBe(me);
+                expect(sim.isBlastCounterClaimed).toBeTrue();
+                expect(sim.blastCounterClaimedByPlayer.id).toBe(context.player1Object.id);
+                expect(sim.isPlanCounterClaimed).toBeFalse();
+                expect(me.base.damage).toBe(1);
+                const leaderNames = (player: any) => player.getAllDeckLeaders().map((leader: any) => leader.internalName);
+                expect(leaderNames(me)).toEqual(['darth-vader#dark-lord-of-the-sith', 'grand-inquisitor#hunting-the-jedi']);
+                expect(leaderNames(me.opponent)).toEqual(['luke-skywalker#faithful-friend', 'saw-gerrera#bring-down-the-empire']);
+
+                const buttons = me.promptState.buttons.filter((button) => !button.disabled).map((button) => button.text);
+                expect(buttons).toContain('Claim Plan');
+                expect(buttons).toContain('Claim Initiative');
+                expect(buttons).not.toContain('Claim Blast');
+            });
+
+            it('with a memory, expects no further copies of a card: the deck holds one of each', async function () {
+                await contextRef.setupTestAsync(oneOnOneTwinSunsSetup({
+                    player2: { groundArena: ['wampa'], discard: ['cartel-spacer'] },
+                }));
+                const { context } = contextRef;
+
+                const memory = new BotMemory();
+                memory.observe(context.game, context.player1Object);
+                expect(memory.hasSeen(context.wampa)).toBeTrue();
+                expect(memory.likelyUnseenCopies(context.player2Object)).toEqual([]);
+            });
+
+            for (const difficulty of [BotDifficulty.Normal, BotDifficulty.Hard]) {
+                it(`(${difficulty}) takes the win when it is on the board`, async function () {
+                    await contextRef.setupTestAsync(oneOnOneTwinSunsSetup({
+                        player1: { groundArena: ['wampa'] },
+                        player2: { base: { card: 'administrators-tower', damage: 27 }, hand: [], resources: 0 },
+                    }));
+                    const { context } = contextRef;
+
+                    const clicked = await playActionAsync(context, new BotBrain(difficulty, () => 0.5), context.player1Object);
+
+                    expect(clicked).toEqual(['wampa', 'administrators-tower']);
+                    expect(context.game.isEnded).toBeTrue();
+                    expect(context.game.winnerNames).toEqual(['player1']);
+                    context.ignoreUnresolvedActionPhasePrompts = true;
+                });
+            }
+
+            it('takes the Blast counter when its damage wins the game', async function () {
+                // nothing to play and nothing to attack with: the action is to take a counter, and Blast's 1 damage is the
+                // last HP of the other base
+                await contextRef.setupTestAsync(oneOnOneTwinSunsSetup({
+                    player2: { base: { card: 'administrators-tower', damage: 29 }, hand: [], resources: 0 },
+                }));
+                const { context } = contextRef;
+
+                const clicked = await playActionAsync(context, new BotBrain(BotDifficulty.Normal, () => 0.5), context.player1Object);
+
+                expect(clicked).toEqual(['[claimBlast]']);
+                expect(context.game.isEnded).toBeTrue();
+                expect(context.game.winnerNames).toEqual(['player1']);
+                context.ignoreUnresolvedActionPhasePrompts = true;
+            });
+        });
     });
 });

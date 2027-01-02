@@ -3,7 +3,7 @@
 # SWU Desktop
 
 Star Wars: Unlimited on this computer, against local AI players. Formats: Premier, Eternal, Twin Suns
-(3 or 4 players) and the others the engine knows, plus the Doubles (2 v 2) game mode. Everything runs locally;
+(3 or 4 players), 1v1 Twin Suns and the others the engine knows, plus the Doubles (2 v 2) game mode. Everything runs locally;
 nothing is published anywhere.
 
 It is built on the open-source Karabast simulator (engine `forceteki`, client `forceteki-client`, both MIT),
@@ -32,7 +32,7 @@ Desktop to the Bin (Trash), and that folder too if you do not want your decks ke
 | | |
 | --- | --- |
 | ![The New game screen: the format, the AI's difficulty and a map of the table](.github/screenshots/new-game.png) | ![The Deck selection screen: a seat for each player, each with its deck](.github/screenshots/deck-selection.png) |
-| **New game** - pick the format (Premier, Eternal, Twin Suns for 3-4 players, Doubles 2 v 2) and how hard the AI plays. | **Deck selection** - a deck for every seat: one you kept, a deck link, or a sample deck; then one click on **Play**. |
+| **New game** - pick the format (Premier, Eternal, 1v1 Twin Suns, Twin Suns for 3-4 players, Doubles 2 v 2) and how hard the AI plays. | **Deck selection** - a deck for every seat: one you kept, a deck link, or a sample deck; then one click on **Play**. |
 | ![A game in progress against the Normal AI](.github/screenshots/table.png) | ![The Deck simulator: two decks, played by the AI against each other](.github/screenshots/simulator.png) |
 | **The table** - a game against the AI, with the game log beside it. | **Deck simulator** - two decks played by the AI against each other, as many games as you like, with a report. |
 
@@ -130,8 +130,9 @@ copies installed from a published setup look for updates (`--no-mac` publishes i
 
 The home screen sets up one game:
 
-1. **Format** - Premier, Eternal, Twin Suns or **Doubles** (2 v 2, with Premier or Eternal decks; see below).
-   More formats are under *More formats*.
+1. **Format** - Premier, Eternal, 1v1 Twin Suns (a Twin Suns deck against one opponent, with the Plan and Blast
+   counters), Twin Suns or **Doubles** (2 v 2, with Premier or Eternal decks; see below). More formats are under
+   *More formats*.
 2. **Your deck** - pick one you kept earlier, or paste a deck link from **swudb.com** or **swustats.net**
    (tick *Keep in my decks* to have it listed next time).
 3. **Opponents** - for Twin Suns choose a table of 3 or 4; in Doubles the first seat is your ally, played by an AI

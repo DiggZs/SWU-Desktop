@@ -54,10 +54,14 @@ export interface IFormatInfo {
     summary: string;
 }
 
-/** The formats offered up front, in the order they are shown. */
+/**
+ * The formats offered up front, in the order they are shown: the two-player games in the first row of the Play
+ * screen, the four-seat tables (Twin Suns, and Doubles after it) in the second.
+ */
 export const featuredFormats: IFormatInfo[] = [
     { format: SwuGameFormat.Premier, name: 'Premier', players: '1 v 1', summary: 'The standard constructed format: one leader, one base, 50+ cards.' },
     { format: SwuGameFormat.Eternal, name: 'Eternal', players: '1 v 1', summary: 'Constructed with every set legal.' },
+    { format: SwuGameFormat.FauxSuns, name: '1v1 Twin Suns', players: '1 v 1', summary: 'Twin Suns head to head: the same decks, with the Plan and Blast counters.' },
     { format: SwuGameFormat.TwinSuns, name: 'Twin Suns', players: '3-4 players', summary: 'Free-for-all: two leaders, an 80+ card deck with one copy of each card.' },
 ];
 
@@ -65,7 +69,6 @@ export const featuredFormats: IFormatInfo[] = [
 export const otherFormats: IFormatInfo[] = [
     { format: SwuGameFormat.Open, name: 'Open', players: '1 v 1', summary: 'Anything goes, including cards that are not released yet.' },
     { format: SwuGameFormat.Limited, name: 'Limited', players: '1 v 1', summary: 'Sealed and draft decks: 30+ cards.' },
-    { format: SwuGameFormat.FauxSuns, name: '1v1 Twin Suns', players: '1 v 1', summary: 'A Twin Suns deck played head to head.' },
 ];
 
 export const allFormats: IFormatInfo[] = [...featuredFormats, ...otherFormats];

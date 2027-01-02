@@ -1,14 +1,17 @@
 import type { Game } from '../../game/core/Game';
 import type { Player } from '../../game/core/Player';
 import type { Card } from '../../game/core/card/Card';
-import { EventName, SwuGameFormat, ZoneName } from '../../game/core/Constants';
+import { EventName, ZoneName } from '../../game/core/Constants';
+import { formatRules } from '../../utils/deck/SwuSetData';
 
 /** The zones whose cards every player can see. */
 const publicZones = new Set<string>([ZoneName.GroundArena, ZoneName.SpaceArena, ZoneName.Discard, ZoneName.Capture]);
 
-/** How many copies of one card a deck may hold: three, but one in Twin Suns, where every card of a deck is different. */
+/**
+ * How many copies of one card a deck holds where the format's own rules set no limit. The formats that set one say
+ * so themselves: three, but one in Twin Suns and 1v1 Twin Suns, where every card of a deck is different.
+ */
 const copyLimit = 3;
-const singletonCopyLimit = 1;
 
 /**
  * What one AI player has seen of the other players' cards during a game: every card that has been in play or in a
@@ -67,10 +70,11 @@ export class BotMemory {
 
     /**
      * The cards `player` probably still has unseen copies of, by name: for every card of theirs that has been seen,
-     * the copies a deck could hold beyond the ones seen. None in Twin Suns, where a deck holds one copy of a card.
+     * the copies a deck could hold beyond the ones seen. None in Twin Suns or 1v1 Twin Suns, where a deck holds one
+     * copy of a card.
      */
     public likelyUnseenCopies(player: Player): string[] {
-        const limit = this.game?.format === SwuGameFormat.TwinSuns ? singletonCopyLimit : copyLimit;
+        const limit = (this.game ? formatRules.get(this.game.format)?.maxCardCopies : undefined) ?? copyLimit;
         const seenCopies = new Map<string, number>();
         for (const card of (this.game?.allCards ?? []) as Card[]) {
             if (this.seen.has(card.uuid) && card.owner === player) {
