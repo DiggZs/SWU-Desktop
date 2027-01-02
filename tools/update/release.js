@@ -20,8 +20,10 @@
 // did not change stays in the release that first had it, and the signed manifest says where each part is (so those
 // older releases must not be deleted while a later one still refers to them). It is put up as a draft and made the
 // latest only once every file is there, so no copy ever sees half a release. It publishes only when everything is
-// committed and this copy is at main on GitHub, and tags that commit, so each release matches a commit. Releases are
-// made and signed here, never by a GitHub workflow: the signing keys stay on this computer.
+// committed and this copy is at main on GitHub, and tags that commit, so each release matches a commit. It also waits
+// for GitHub's checks of that commit (.github\workflows\checks.yml, and mac-package.yml unless --no-mac) and publishes
+// only once they have passed, so a release is never found broken after it is out. Releases are made and signed here,
+// never by a GitHub workflow: the signing keys stay on this computer.
 //
 // A published release also carries the Mac builds (Apple silicon and Intel: tools\update\release-mac.js), made from the
 // same folder, in the same draft, so the latest release always has them: Mac copies look for their updates there, and
@@ -119,6 +121,63 @@ function publishedCommit() {
     return head;
 }
 
+/** The workflows a commit must have passed before it is published: the file of each, and what to call it. */
+const requiredWorkflows = [
+    { file: 'checks.yml', name: 'checks' },
+    ...(withMac ? [{ file: 'mac-package.yml', name: 'Mac packages check' }] : []),
+];
+const checksPollMs = 30 * 1000;
+// a run GitHub has not listed yet, just after a push, is waited for this long before it counts as missing
+const checksAppearMs = 3 * 60 * 1000;
+const checksTimeoutMs = 90 * 60 * 1000;
+
+/** How a workflow's runs on `commit` stand: { state: 'passed' | 'failed' | 'running' | 'none', url }. */
+function workflowOn(workflow, commit) {
+    const listed = gh(['run', 'list', '--repo', githubRepo, '--workflow', workflow, '--commit', commit, '--json', 'status,conclusion,url,createdAt', '--limit', '20']);
+    const runs = JSON.parse(listed.stdout).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    // a run that passed stands, whatever another run of the same commit did (one stopped by GitHub, then run again)
+    const passed = runs.find((run) => run.status === 'completed' && run.conclusion === 'success');
+    if (passed) {
+        return { state: 'passed', url: passed.url };
+    }
+    if (runs.length === 0) {
+        return { state: 'none' };
+    }
+    return runs[0].status === 'completed' ? { state: 'failed', url: runs[0].url } : { state: 'running', url: runs[0].url };
+}
+
+/** Waits until GitHub's checks have passed on `commit`; does not publish a commit they failed on, or never ran on. */
+async function waitForChecks(commit) {
+    const startedAt = Date.now();
+    let said = '';
+    for (;;) {
+        const states = requiredWorkflows.map((workflow) => ({ ...workflow, ...workflowOn(workflow.file, commit) }));
+        const failed = states.find((workflow) => workflow.state === 'failed');
+        if (failed) {
+            fail(`not published: GitHub's ${failed.name} did not pass on ${commit.slice(0, 7)} (${failed.url}). Fix what it found and push, or run it again\n`
+                + 'there if the failure was GitHub\'s own, then release again');
+        }
+        const missing = states.find((workflow) => workflow.state === 'none');
+        if (missing && Date.now() - startedAt > checksAppearMs) {
+            fail(`not published: GitHub has not run its ${missing.name} on ${commit.slice(0, 7)} (.github\\workflows\\${missing.file} runs on a push to main)`);
+        }
+        const waitingFor = states.filter((workflow) => workflow.state !== 'passed');
+        if (waitingFor.length === 0) {
+            console.log(`GitHub's ${states.map((workflow) => workflow.name).join(' and ')} passed on ${commit.slice(0, 7)}`);
+            return;
+        }
+        if (Date.now() - startedAt > checksTimeoutMs) {
+            fail(`not published: GitHub's ${waitingFor[0].name} on ${commit.slice(0, 7)} had not finished after ${checksTimeoutMs / 60000} minutes (${waitingFor[0].url ?? 'no run listed'})`);
+        }
+        const saying = `Waiting for GitHub's ${waitingFor.map((workflow) => workflow.name).join(' and ')} on ${commit.slice(0, 7)} to pass before publishing`;
+        if (saying !== said) {
+            console.log(saying);
+            said = saying;
+        }
+        await new Promise((resolve) => setTimeout(resolve, checksPollMs));
+    }
+}
+
 /** Whether a file of an earlier published release can still be downloaded. */
 async function stillPublished(url) {
     try {
@@ -173,6 +232,7 @@ async function main() {
             fail(`the GitHub command line (gh) cannot make releases in ${githubRepo}: sign in with "gh auth login" to an account that can`);
         }
         commit = publishedCommit();
+        await waitForChecks(commit);
     }
 
     // ------------------------------------------------------------ the app as it would be packaged

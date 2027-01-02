@@ -1,6 +1,7 @@
-# SWU Desktop's checks: the one workflow of this repository. GitHub runs it on every push to any branch, on pull
-# requests from other people's copies (forks), and by hand from the Actions tab. Karabast's own workflows in
-# engine/.github and client/.github never run here: GitHub only reads workflows from the top of a repository.
+# SWU Desktop's checks. GitHub runs them on every push to any branch, on pull requests from other people's copies
+# (forks), and by hand from the Actions tab; not on a release tag, which names a commit of main they have checked.
+# Karabast's own workflows in engine/.github and client/.github never run here: GitHub only reads workflows from the
+# top of a repository.
 #
 #   karabast branch   the branch still holds Karabast's files only, the same as Karabast's own commits
 #                     (tools/check-karabast-branch.js), and how far SWU Desktop has moved away from them
@@ -15,12 +16,14 @@
 # karabast branch job checks it from every other push instead.
 #
 # It signs and publishes nothing. Releases are made and signed on the maintainer's computer
-# (tools\update\release.js --publish), and the signing keys are never given to GitHub. The card data the tests need
+# (tools\update\release.js --publish, which publishes a commit only once these checks and the Mac packages workflow,
+# mac-package.yml, have passed on it), and the signing keys are never given to GitHub. The card data the tests need
 # is downloaded from FFG's card database and kept in GitHub's cache between runs, only for the checks.
 name: SWU Desktop checks
 
 on:
   push:
+    branches: ['**']
   # a branch of this repository is already checked by its pushes; only other people's copies need the pull request run
   pull_request:
   workflow_dispatch:
