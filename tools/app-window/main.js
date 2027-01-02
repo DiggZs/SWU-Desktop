@@ -55,6 +55,34 @@ if (connection) {
 }
 const iconFile = path.join(root, 'tools', 'app-window', 'icon.ico');
 
+/**
+ * The window's own log, logs\window.log: when a page or one of the window's helper programs stops, when the window
+ * hangs, and how it closed. It is what tells a window that failed from one that was closed or ended from outside (that
+ * one's log simply stops). Begun anew at each start; tools\launcher.js keeps the one of the start before. A window
+ * program started only to bring the open window to the front writes nothing.
+ */
+const windowLogFile = path.join(root, 'logs', 'window.log');
+function logWindow(message) {
+    if (!connection) {
+        return;
+    }
+    try {
+        fs.appendFileSync(windowLogFile, `${new Date().toISOString()} ${message}\n`);
+    } catch {
+        // no log folder (the window was started without the launcher): nothing is written
+    }
+}
+if (connection) {
+    try {
+        fs.writeFileSync(windowLogFile, '');
+    } catch {
+        // as above
+    }
+    logWindow('window program started');
+}
+// a fault in this program is written down; the window stays open, as it does after Electron's own message for one
+process.on('uncaughtException', (error) => logWindow(`error in the window program: ${error?.stack ?? error}`));
+
 // for testing the app: SWU_MUTE=true starts it without sound, SWU_DEBUG_PORT=<port> lets a test read its pages
 if (process.env.SWU_MUTE === 'true') {
     app.commandLine.appendSwitch('mute-audio');
@@ -149,6 +177,9 @@ function createWindow() {
     });
     window.removeMenu();
     window.once('ready-to-show', () => window.show());
+    window.on('unresponsive', () => logWindow('the window stopped answering'));
+    window.on('responsive', () => logWindow('the window answers again'));
+    window.on('close', () => logWindow('the window was closed'));
 
     // the game's own pages stay in the window; anything else opens in the normal browser
     window.webContents.on('will-navigate', (event, url) => {
@@ -263,6 +294,7 @@ if (!app.requestSingleInstanceLock({ replaces: connection !== null })) {
         if (additionalData?.replaces === true) {
             // after this handler has answered the new window: one that gets no answer takes the window's place
             // itself, as if none were open
+            logWindow('a new start of the app takes this window\'s place');
             setTimeout(() => app.exit(0), 250);
             return;
         }
@@ -281,6 +313,20 @@ if (!app.requestSingleInstanceLock({ replaces: connection !== null })) {
     app.on('web-contents-created', (event, contents) => {
         contents.on('context-menu', (menuEvent, params) => showTextFieldMenu(contents, params));
     });
+    // a page of the game, or one of the window's helper programs (graphics, network), stopping: the reason is Electron's
+    // own word for it (crashed, oom for out of memory, killed, launch-failed, ...). One that ended as it should
+    // (clean-exit, as when a page is closed) is not worth a line.
+    app.on('render-process-gone', (event, contents, details) => {
+        if (details.reason !== 'clean-exit') {
+            logWindow(`a page of the app stopped: ${details.reason} (exit code ${details.exitCode})`);
+        }
+    });
+    app.on('child-process-gone', (event, details) => {
+        if (details.reason !== 'clean-exit') {
+            logWindow(`the window's ${details.type} program stopped: ${details.reason} (exit code ${details.exitCode})`);
+        }
+    });
+    app.on('quit', (event, exitCode) => logWindow(`window program ended (exit code ${exitCode})`));
     app.whenReady().then(async () => {
         limitPermissions();
         sendAccessKey();

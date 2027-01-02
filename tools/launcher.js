@@ -9,7 +9,9 @@
 // The servers listen on 127.0.0.1 at ports picked free at each start, and answer only the app's window: each start makes
 // a new access key that only the servers and the window get (tools\server-guard.js, tools\app-ports.js).
 //
-// Logs go to logs\engine.log, logs\client.log and logs\launcher.log.
+// Logs go to logs\engine.log, logs\client.log, logs\launcher.log and logs\window.log (the window's own). Each start
+// begins them anew and keeps the ones of the start before it as <name>.previous.log, so what the app wrote before it
+// stopped can still be read after it has been opened again.
 
 const { spawn, execFileSync } = require('child_process');
 const crypto = require('crypto');
@@ -112,6 +114,37 @@ function log(message) {
     const line = `${new Date().toISOString()} ${message}`;
     console.log(line);
     launcherLog.write(line + '\n');
+}
+
+/** The logs of one start: this launcher's, the two servers' and the window's (tools\app-window\main.js writes that one). */
+const startLogs = ['launcher.log', 'engine.log', 'client.log', 'window.log'];
+
+/**
+ * Keeps the logs of the start before this one as <name>.previous.log, before this start empties them, and returns
+ * whether that start closed down as it should. It did not if it was ended from outside (its programs stopped by
+ * something else, the computer switched off) or crashed: then its launcher never wrote that it was shutting down.
+ */
+function keepPreviousLogs() {
+    let endedNormally = true;
+    for (const name of startLogs) {
+        const file = path.join(logsDir, name);
+        try {
+            if (name === 'launcher.log') {
+                const previous = fs.readFileSync(file, 'utf8');
+                // a start that got as far as its servers says so; one that only brought the open window forward does not
+                endedNormally = !previous.includes(' starting (pid ') || /shutting down \(|update: handing over to /.test(previous);
+            }
+            fs.copyFileSync(file, path.join(logsDir, name.replace(/\.log$/, '.previous.log')));
+        } catch {
+            // no such log yet (a first start), or it cannot be read: nothing to keep
+        }
+    }
+    return endedNormally;
+}
+
+/** How a program this launcher started ended, for the log: its exit code, and the signal that ended it if one did. */
+function describeExit(code, signal) {
+    return signal ? `signal ${signal}` : `code ${code}`;
 }
 
 /**
@@ -291,7 +324,9 @@ function stopProcessTree(pid) {
 function startServer(name, args, cwd, logFile, extraEnv = {}) {
     const out = fs.openSync(path.join(logsDir, logFile), 'w');
     const child = spawn(nodeExe, args, { cwd, env: { ...childEnv, ...extraEnv }, stdio: ['ignore', out, out], windowsHide: true, detached: isMac });
-    child.on('exit', (code) => log(`${name} exited (code ${code})`));
+    // a server that ends while the app is open was not stopped by this launcher: the log says so, since the window
+    // then has nothing to talk to
+    child.on('exit', (code, signal) => log(`${name} exited (${describeExit(code, signal)})${shuttingDown ? '' : ' while the app was open: this launcher did not stop it'}`));
     owned.push({ name, child });
     log(`${name} starting (pid ${child.pid})`);
 }
@@ -536,6 +571,18 @@ function closeAppWindow(appWindow) {
 
 process.on('SIGINT', () => shutdown('interrupted'));
 process.on('SIGTERM', () => shutdown('terminated'));
+// Windows: the console this launcher runs in was closed, or the user is signing out
+process.on('SIGHUP', () => shutdown('its console was closed'));
+process.on('SIGBREAK', () => shutdown('interrupted (break)'));
+// a fault in the launcher itself is written down before it closes the app, instead of ending it without a word
+process.on('uncaughtException', (error) => {
+    log(`launcher error: ${error?.stack ?? error}`);
+    shutdown('error');
+});
+process.on('unhandledRejection', (reason) => {
+    log(`launcher error (unhandled rejection): ${reason?.stack ?? reason}`);
+    shutdown('error');
+});
 
 (async () => {
     if (!(await takeLauncherLock())) {
@@ -547,9 +594,13 @@ process.on('SIGTERM', () => shutdown('terminated'));
         launcherLog.end(() => process.exit(0));
         return;
     }
-    // a new log for each start, once this start is the one that runs
+    // a new log for each start, once this start is the one that runs; the logs of the start before are kept first
+    const previousStartEndedNormally = keepPreviousLogs();
     fs.truncateSync(launcherLogFile);
     log(`SWU Desktop starting from ${root}`);
+    if (!previousStartEndedNormally) {
+        log('the start before this one did not close down itself: it was ended from outside or crashed (its logs are kept as logs\\*.previous.log)');
+    }
     if (!fs.existsSync(electronExe)) {
         log(`the app window is missing (${electronExe}): in tools\\app-window run npm install, then node node_modules\\electron\\install.js`);
         shutdown('no app window');
@@ -570,7 +621,8 @@ process.on('SIGTERM', () => shutdown('terminated'));
         carryOverEdgeData();
         log('opening the app window');
         appWindow = spawnWindow(true);
-        appWindow.on('exit', () => shutdown('the app window was closed'));
+        // closed by the player it ends with code 0; anything else is the window program failing or being ended
+        appWindow.on('exit', (code, signal) => shutdown(code === 0 ? 'the app window was closed' : `the app window ended by itself, ${describeExit(code, signal)}: see logs\\window.log`));
     }
 
     if (checksForUpdates) {
